@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=20261129-pv-side" />
+  <link rel="stylesheet" href="/css/style.css?v=20261130-lc-intraday" />
   <link rel="stylesheet" href="/css/ai-page.css?v=20261022-risk-q4" />
 </head>
 <body class="app-shell company-page-root company-charts-on">
@@ -66,7 +66,7 @@
         </div>
         <div id="lineComparePage" class="line-compare-page">
           <div class="line-compare-board">
-            <section class="line-compare-index" aria-label="指数走势">
+            <section class="line-compare-index" aria-label="指数走势与实时分时">
               <article class="chart-card chart-card--kline" aria-label="指数走势">
                 <header class="chart-card__head">
                   <div class="chart-card__title">
@@ -97,6 +97,22 @@
                     />
                   </div>
                 </footer>
+              </article>
+              <article class="chart-card chart-card--lc-intraday" aria-label="实时走势">
+                <header class="chart-card__head">
+                  <div class="chart-card__title">
+                    <span class="chart-card__mark" aria-hidden="true"></span>
+                    <h3>实时</h3>
+                  </div>
+                  <p id="lcIntradayMeta" class="chart-card__meta muted">点击日K查看当日分时</p>
+                  <div id="lcIntradayHoverCard" class="chart-ticks-hover chart-hover-card hidden" aria-hidden="true"></div>
+                </header>
+                <div class="chart-card__stage">
+                  <div id="lcIntradayWrap" class="chart-canvas-wrap">
+                    <canvas id="lcIntradayChart" width="720" height="280" aria-label="实时分时走势"></canvas>
+                    <p id="lcIntradayEmpty" class="muted chart-empty hidden">暂无分时数据</p>
+                  </div>
+                </div>
               </article>
             </section>
             <div class="line-compare-side" aria-label="四价前低与四价波动">
@@ -1567,6 +1583,6 @@
   <script src="/js/shared/company-analysis.js?v=20261027-deal-analysis"></script>
   <script src="/js/shared/line-compare.js?v=20261129-no-trader"></script>
   <script src="/js/company/ths-auth.js?v=ths-auth-20261117-deal-stats"></script>
-  <script src="/js/company.js?v=20261129-pv-side"></script>
+  <script src="/js/company.js?v=20261130-lc-intraday"></script>
 </body>
 </html>

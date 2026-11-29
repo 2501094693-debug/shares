@@ -16959,6 +16959,11 @@ const lcEls = {
   indexChartHoverCard: document.getElementById("lcIndexChartHoverCard"),
   indexChartAxisScroll: document.getElementById("lcIndexChartAxisScroll"),
   indexChartScrollBar: document.getElementById("lcIndexChartScrollBar"),
+  intradayChart: document.getElementById("lcIntradayChart"),
+  intradayWrap: document.getElementById("lcIntradayWrap"),
+  intradayEmpty: document.getElementById("lcIntradayEmpty"),
+  intradayMeta: document.getElementById("lcIntradayMeta"),
+  intradayHoverCard: document.getElementById("lcIntradayHoverCard"),
   comboMetricSelect: document.getElementById("lcComboMetricSelect"),
   comboMetricWrap: document.getElementById("lcComboMetricWrap"),
   compareIndexWrap: document.getElementById("lcCompareIndexWrap"),
@@ -17001,6 +17006,19 @@ const lcChartState = {
   bound: false,
   /** 日K点选区间：先后两根蜡烛的 YYYY-MM-DD */
   rangePick: { a: null, b: null },
+};
+
+/** 研判·K线分析左下角：单日分时（同花顺 single_trend） */
+const lcIntradayState = {
+  day: "",
+  items: [],
+  preClose: null,
+  source: "",
+  loading: false,
+  loadGen: 0,
+  hoverIndex: null,
+  bound: false,
+  code: "",
 };
 
 let lcComboMetricState = "macd";
@@ -19168,6 +19186,9 @@ function handleLcRangeTap(viewIndex) {
   const day = String(items[viewIndex]?.time || "").slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
 
+  // 左下角实时分时跟随点选日（与区间起止选择并行）
+  void applyLcIntradayDay(day);
+
   const pick = lcChartState.rangePick || (lcChartState.rangePick = { a: null, b: null });
   if (!pick.a || (pick.a && pick.b)) {
     pick.a = day;
@@ -19197,6 +19218,271 @@ function handleLcRangeTap(viewIndex) {
   if (typeof run === "function") {
     Promise.resolve(run({ beg: lo, end: hi })).catch(() => {});
   }
+}
+
+/** 同花顺分时行 → 左下角实时图画点（保留均价，与 App 橙色均线一致） */
+function lcIntradayTrendToItem(row) {
+  const stamp = String(row?.stamp || "");
+  const time = stamp ? stamp.slice(0, 5) : String(row?.time || "").slice(11, 16);
+  const avg = Number(row?.avg_price);
+  return {
+    time,
+    price: Number(row?.price) || 0,
+    volume: Number(row?.volume_lots ?? row?.volume) || 0,
+    avg_price: Number.isFinite(avg) && avg > 0 ? avg : null,
+  };
+}
+
+function lcLatestTradeDay() {
+  const all = lcChartState.allItems || [];
+  for (let i = all.length - 1; i >= 0; i -= 1) {
+    const day = String(all[i]?.time || "").slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
+  }
+  return cnSessionDay();
+}
+
+function setLcIntradayStatus(message, { empty = false } = {}) {
+  if (lcEls.intradayMeta) lcEls.intradayMeta.textContent = message || "";
+  if (lcEls.intradayEmpty) {
+    lcEls.intradayEmpty.textContent = empty ? message || "暂无分时数据" : "暂无分时数据";
+    lcEls.intradayEmpty.classList.toggle("hidden", !empty);
+  }
+}
+
+function hideLcIntradayHoverCard() {
+  const card = lcEls.intradayHoverCard;
+  if (!card) return;
+  card.classList.add("hidden");
+  card.setAttribute("aria-hidden", "true");
+  card.innerHTML = "";
+}
+
+function fillLcIntradayHoverCard(item) {
+  const card = lcEls.intradayHoverCard;
+  if (!card) return;
+  if (!item) {
+    hideLcIntradayHoverCard();
+    return;
+  }
+  const price = Number(item.price);
+  const avg = Number(item.avg_price);
+  const vol = Number(item.volume) || 0;
+  const ref = Number(lcIntradayState.preClose);
+  const pct =
+    Number.isFinite(ref) && ref > 0 && Number.isFinite(price)
+      ? ((price - ref) / ref) * 100
+      : null;
+  const pctCls = changeClass(pct);
+  const pctText =
+    pct == null ? "-" : `${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`;
+  const day = lcIntradayState.day || "";
+  card.innerHTML = `<div class="chart-hover-card-time">${escapeHtml(day)} ${escapeHtml(item.time || "")}</div>
+    <div class="chart-hover-card-rows chart-hover-card-rows--inline">
+      <span class="chart-ticks-quote"><span class="k">现</span><span class="v chart-hover-item--price ${pctCls}">${escapeHtml(fmtNum(price))}</span><span class="chart-hover-pct ${pctCls}">${escapeHtml(pctText)}</span></span>
+      <span><span class="k">均</span><span class="v">${escapeHtml(fmtNum(avg))}</span></span>
+      <span><span class="k">量</span><span class="v">${escapeHtml(fmtVol(vol))}</span></span>
+    </div>`;
+  card.classList.remove("hidden");
+  card.setAttribute("aria-hidden", "false");
+}
+
+function lcIntradayIndexAtClient(clientX, clientY) {
+  const wrap = lcEls.intradayWrap;
+  const canvas = lcEls.intradayChart;
+  const items = lcIntradayState.items || [];
+  if (!wrap || !canvas || !items.length) return null;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  if (clientY < rect.top || clientY > rect.bottom) return null;
+  const x = clientX - rect.left;
+  const showPct = Number.isFinite(lcIntradayState.preClose) && lcIntradayState.preClose;
+  const layout = chartLayout(rect.width, rect.height, {
+    pctAxis: showPct,
+    compact: true,
+    minPriceH: 48,
+    minVolH: 20,
+  });
+  if (x < layout.price.x || x > layout.price.x + layout.price.w) return null;
+  const off = sessionOffsetAtX(x, layout, null);
+  if (off == null) return null;
+  let best = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < items.length; i += 1) {
+    const mins = parseClockMinutes(items[i].time);
+    const cur = sessionOffset(mins);
+    if (cur == null) continue;
+    const dist = Math.abs(cur - off);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = i;
+    }
+  }
+  return best;
+}
+
+function renderLcIntradayChart(hoverIndex = lcIntradayState.hoverIndex) {
+  const canvas = lcEls.intradayChart;
+  const wrap = lcEls.intradayWrap;
+  if (!canvas || !wrap) return;
+  if (!lcChartState.visible) return;
+
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = Math.max(180, wrap.clientWidth || 280);
+  const cssH = Math.max(100, wrap.clientHeight || 160);
+  canvas.width = Math.floor(cssW * dpr);
+  canvas.height = Math.floor(cssH * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const colors = chartColors();
+  paintChartFrame(ctx, cssW, cssH, colors);
+  const items = lcIntradayState.items || [];
+  const preClose = lcIntradayState.preClose;
+  const showPct = Number.isFinite(preClose) && preClose;
+  const layout = chartLayout(cssW, cssH, {
+    pctAxis: showPct,
+    compact: true,
+    minPriceH: 48,
+    minVolH: 20,
+  });
+  const hi =
+    hoverIndex == null || hoverIndex < 0 || hoverIndex >= items.length
+      ? null
+      : hoverIndex;
+  const hoverItem = hi != null ? items[hi] : null;
+  drawRealtimeChart(ctx, layout, items, preClose, "ticks", colors, hi, {
+    sessionAxis: true,
+    sessionRange: null,
+    nowMinutes:
+      lcIntradayState.day === cnSessionDay() && cnMarketPhase() === "live"
+        ? cnNowParts().minutes
+        : null,
+    hoverMinutes: hoverItem ? parseClockMinutes(hoverItem.time) : null,
+    hoverPrice: hoverItem ? Number(hoverItem.price) : null,
+    hoverVolume: hoverItem ? Number(hoverItem.volume) : null,
+  });
+  if (hoverItem) fillLcIntradayHoverCard(hoverItem);
+  else hideLcIntradayHoverCard();
+}
+
+function bindLcIntradayInteractions() {
+  if (lcIntradayState.bound) return;
+  const wrap = lcEls.intradayWrap;
+  const canvas = lcEls.intradayChart;
+  if (!wrap || !canvas) return;
+  lcIntradayState.bound = true;
+
+  const onMove = (ev) => {
+    if (!lcIntradayState.items.length) return;
+    const idx = lcIntradayIndexAtClient(ev.clientX, ev.clientY);
+    if (idx === lcIntradayState.hoverIndex) return;
+    lcIntradayState.hoverIndex = idx;
+    renderLcIntradayChart(idx);
+  };
+  const onLeave = () => {
+    if (lcIntradayState.hoverIndex == null) return;
+    lcIntradayState.hoverIndex = null;
+    renderLcIntradayChart(null);
+  };
+  canvas.addEventListener("pointermove", onMove);
+  canvas.addEventListener("pointerleave", onLeave);
+  wrap.addEventListener("pointerleave", onLeave);
+
+  if (typeof ResizeObserver !== "undefined") {
+    let roTimer = 0;
+    const ro = new ResizeObserver(() => {
+      if (!lcChartState.visible) return;
+      if (roTimer) window.clearTimeout(roTimer);
+      roTimer = window.setTimeout(() => {
+        roTimer = 0;
+        if (lcChartState.visible) renderLcIntradayChart();
+      }, 40);
+    });
+    ro.observe(wrap);
+  }
+}
+
+async function applyLcIntradayDay(iso, { force = false } = {}) {
+  let next = String(iso || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) next = lcLatestTradeDay();
+  const today = cnNowParts().dateStr;
+  if (next > today) next = today;
+  if (
+    !force &&
+    lcIntradayState.day === next &&
+    lcIntradayState.code === code &&
+    (lcIntradayState.items.length || lcIntradayState.loading)
+  ) {
+    return next;
+  }
+  return loadLcIntraday(next);
+}
+
+async function loadLcIntraday(day) {
+  if (!code || !lcEls.intradayChart) return "";
+  const target = String(day || lcLatestTradeDay()).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(target)) return "";
+  const gen = ++lcIntradayState.loadGen;
+  lcIntradayState.loading = true;
+  lcIntradayState.code = code;
+  lcIntradayState.day = target;
+  lcIntradayState.hoverIndex = null;
+  hideLcIntradayHoverCard();
+  setLcIntradayStatus(`${target} · 加载分时…`);
+  try {
+    const qs = new URLSearchParams({ code, day: target });
+    const json = await api(`/api/stocks/intraday?${qs.toString()}`);
+    if (gen !== lcIntradayState.loadGen) return target;
+    const data = json.data || {};
+    const trends = Array.isArray(data.trends) ? data.trends : [];
+    const items = trends.map(lcIntradayTrendToItem);
+    let preClose = null;
+    for (const t of trends) {
+      const base = toFiniteOrNull(t?.base_price);
+      if (base != null) {
+        preClose = base;
+        break;
+      }
+    }
+    lcIntradayState.items = items;
+    lcIntradayState.preClose = preClose;
+    lcIntradayState.source = String(data.source || "");
+    if (!items.length) {
+      const msg =
+        String(data.error || "").trim() || `${target} 暂无分时数据`;
+      setLcIntradayStatus(msg, { empty: true });
+      renderLcIntradayChart(null);
+      return target;
+    }
+    const last = items[items.length - 1];
+    const src = lcIntradayState.source ? ` · ${lcIntradayState.source}` : "";
+    setLcIntradayStatus(
+      `${target} · ${items.length}点 · 末 ${fmtNum(last?.price)}${src}`,
+    );
+    if (lcEls.intradayEmpty) lcEls.intradayEmpty.classList.add("hidden");
+    renderLcIntradayChart(null);
+    return target;
+  } catch (err) {
+    if (gen !== lcIntradayState.loadGen) return target;
+    lcIntradayState.items = [];
+    lcIntradayState.preClose = null;
+    setLcIntradayStatus(err.message || "分时加载失败", { empty: true });
+    renderLcIntradayChart(null);
+    return target;
+  } finally {
+    if (gen === lcIntradayState.loadGen) lcIntradayState.loading = false;
+  }
+}
+
+function ensureLcIntradayDefault() {
+  if (!lcChartState.visible) return;
+  const day = lcIntradayState.day && lcIntradayState.code === code
+    ? lcIntradayState.day
+    : lcLatestTradeDay();
+  void applyLcIntradayDay(day, {
+    force: lcIntradayState.code !== code || !lcIntradayState.items.length,
+  });
 }
 
 function lcIndexDay(value) {
@@ -19260,7 +19546,15 @@ function syncLcIndexCanvasAspect() {
   // 日K：画布顶≈表头底 → 成交量底；指数非 combo 时成交量底 = h - pad.bottom
   const daySpan = dayLayout.volume.y + dayLayout.volume.h;
   const padBottom = Number(dayLayout.pad?.bottom) || 22;
-  const h = Math.max(120, Math.round((iw * daySpan) / dw + padBottom));
+  let h = Math.max(120, Math.round((iw * daySpan) / dw + padBottom));
+  // 左栏下方要留给「实时」分时：指数高度不超过栏高约 55%
+  const col = idxWrap.closest(".line-compare-index");
+  const colH = Math.round(col?.clientHeight || 0);
+  if (colH > 200) {
+    const headFoot = 56;
+    const maxH = Math.max(120, Math.floor(colH * 0.55) - headFoot);
+    h = Math.min(h, maxH);
+  }
   const next = `${h}px`;
   if (idxWrap.style.height === next) return false;
   idxWrap.style.height = next;
@@ -19890,6 +20184,7 @@ async function loadLcChart({ force = false } = {}) {
     syncLcComboLegend();
     hideLcHoverCard();
     void refreshLcUndulate();
+    ensureLcIntradayDefault();
     if (lcComboMetricState === "compare") {
       await refreshLcComparePane();
     } else if (isLcMacdFamily()) {
@@ -20033,12 +20328,17 @@ function setupLcChart() {
     });
   }
 
+  bindLcIntradayInteractions();
+
   if (typeof ResizeObserver !== "undefined" && lcEls.chartWrap) {
     let lcAspectFrame = 0;
     const ro = new ResizeObserver(() => {
       window.cancelAnimationFrame(lcAspectFrame);
       lcAspectFrame = window.requestAnimationFrame(() => {
-        if (syncLcIndexCanvasAspect()) renderLcChart();
+        if (syncLcIndexCanvasAspect()) {
+          renderLcChart();
+          renderLcIntradayChart();
+        }
       });
     });
     ro.observe(lcEls.chartWrap);
@@ -20092,11 +20392,13 @@ window.CompanyLcKline = {
     const sameCode = String(lcChartState.code || "") === String(code || "");
     const loaded = sameCode && (lcChartState.allItems || []).length > 0;
     syncLcComboLegend();
+    bindLcIntradayInteractions();
     if (loaded) {
       // 再次进入：尺寸未变则完全跳过重绘（canvas bitmap 仍在）；变了再拆帧补画
       return Promise.resolve().then(() => {
         requestAnimationFrame(() => {
           if (!lcChartState.visible) return;
+          ensureLcIntradayDefault();
           const wrap = lcEls.chartWrap;
           const w = Math.round(wrap?.clientWidth || 0);
           const h = Math.round(wrap?.clientHeight || 0);
@@ -20107,6 +20409,7 @@ window.CompanyLcKline = {
             dealPaintSizeClose(lcSurfacePaint.h, h)
           ) {
             syncLcChartScrollBar();
+            renderLcIntradayChart();
             return;
           }
           // 刚从停泊态出来尺寸可能仍是 0，再等一帧
@@ -20122,10 +20425,12 @@ window.CompanyLcKline = {
                 dealPaintSizeClose(lcSurfacePaint.h, h2)
               ) {
                 syncLcChartScrollBar();
+                renderLcIntradayChart();
                 return;
               }
               syncLcChartScrollBar();
               renderLcChart();
+              renderLcIntradayChart();
               requestAnimationFrame(() => {
                 if (!lcChartState.visible) return;
                 renderLcEvaluate();
@@ -20136,6 +20441,7 @@ window.CompanyLcKline = {
           }
           syncLcChartScrollBar();
           renderLcChart();
+          renderLcIntradayChart();
           requestAnimationFrame(() => {
             if (!lcChartState.visible) return;
             renderLcEvaluate();
@@ -20155,6 +20461,7 @@ window.CompanyLcKline = {
         void refreshLcEvaluate();
         scheduleExtremaForVisible();
         scheduleLcSections();
+        renderLcIntradayChart();
       });
     });
   },
@@ -20171,6 +20478,7 @@ window.CompanyLcKline = {
     if (!lcChartState.visible) return Promise.resolve();
     clearLcSections();
     clearLcRangePick({ silent: true });
+    lcIntradayState.code = "";
     return loadLcChart({ force: true });
   },
   render: refreshLcChartIfVisible,
