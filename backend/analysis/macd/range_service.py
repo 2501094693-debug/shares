@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 import threading
 import time
 from typing import Any
@@ -23,6 +26,7 @@ from analysis.macd.config import (
     RANGE_CACHE_TAG,
 )
 from analysis.macd.range_scan import screen_macd_range
+from analysis.macd.rank import current_weights
 from analysis.persist import (
     KIND_MACD_RANGE,
     JobSlot,
@@ -32,6 +36,18 @@ from analysis.persist import (
     save_disk,
 )
 from company.analysis.line.undulate.service import _iso
+
+
+def rank_weight_tag() -> str:
+    """当前排序权重的短指纹：权重重拟合后旧缓存自动失效。"""
+    try:
+        weights = current_weights().get("weights") or {}
+    except Exception:  # noqa: BLE001
+        return "na"
+    payload = json.dumps(
+        {str(k): round(float(v), 4) for k, v in weights.items()}, sort_keys=True
+    )
+    return hashlib.md5(payload.encode("utf-8")).hexdigest()[:8]
 
 
 class MacdRangeScreenService:
@@ -56,6 +72,7 @@ class MacdRangeScreenService:
         w_prior: float,
         w_div: float,
         cross_type: str = DEFAULT_CROSS_TYPE,
+        rk_w: str = "",
     ) -> str:
         band_s = f"{float(band):.4g}".replace(".", "p")
         near_s = f"{float(near_ratio):.4g}".replace(".", "p")
@@ -64,10 +81,11 @@ class MacdRangeScreenService:
         start_s = str(start or "").strip() or "na"
         end_s = str(end or "").strip() or "latest"
         ct_s = str(cross_type or "").strip().lower() or DEFAULT_CROSS_TYPE
+        rk_s = f"_rk{rk_w}" if rk_w else ""
         return (
             f"s{start_s}_e{end_s}_b{band_s}_i{index}_f{factor}"
             f"_l{lookback}_adj{adjust}_n{near_s}_m{fast}-{slow}-{signal}"
-            f"_w{wp}-{wd}_ct{ct_s}_{RANGE_CACHE_TAG}"
+            f"_w{wp}-{wd}_ct{ct_s}{rk_s}_{RANGE_CACHE_TAG}"
         )
 
     def _progress(self, raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -99,8 +117,14 @@ class MacdRangeScreenService:
             return payload
 
         if slot.result is not None and slot.status in ("running", "done"):
-            payload["data"] = slot.result
-            payload["progress"] = self._progress(slot.result)
+            # running 时 worker 仍可能改写 result；拷贝后再交给 FastAPI 序列化
+            data = (
+                copy.deepcopy(slot.result)
+                if slot.status == "running"
+                else slot.result
+            )
+            payload["data"] = data
+            payload["progress"] = self._progress(data)
 
         if slot.status == "running":
             progress = payload.get("progress") or {}
@@ -108,7 +132,7 @@ class MacdRangeScreenService:
             done = int(progress.get("done") or 0)
             total = int(progress.get("total") or 0)
             days_total = int(progress.get("days_total") or 0)
-            found = int((slot.result or {}).get("result_count") or 0)
+            found = int((payload.get("data") or {}).get("result_count") or 0)
             if phase == "gains":
                 payload["message"] = "正在计算事后最大涨幅…"
             elif total:
@@ -157,6 +181,7 @@ class MacdRangeScreenService:
             w_prior=w_prior,
             w_div=w_div,
             cross_type=cross_type,
+            rk_w=rank_weight_tag(),
         )
 
         with self._lock:

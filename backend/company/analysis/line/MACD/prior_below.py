@@ -1,20 +1,30 @@
-"""金叉前 DIF<DEA 段：相对对数匀速路径的偏离累加（纯函数）。
+"""金叉前区间：相对对数匀速路径的偏离累加（纯函数）。
 
-对水下金叉 / 即将水下金叉信号日前一段连续 ``DIF < DEA``：
+对水下金叉 / 即将水下金叉，先定位连续 ``DIF < DEA`` 核段，再扩成分析窗：
+
+``[核段前一交易日, 信号日]``
+
+（水下金叉信号日已 DIF≥DEA；即将水下金叉信号日仍 DIF<DEA。）
+
+在该窗内：
 
 1. 以收盘最低日为谷底，劈成下跌腿、上涨腿；
-2. 每腿按对数直线做「按比例匀速」参考价；
-3. 主指标 ``s = Σ(ln P − ln P_匀)``（不除以天数）；
-4. ``down_accel = −s_down``（正数=前程更急 / 先砸后磨），
-   ``up_accel = −s_up``（正数=后程更急 / 先磨后拉）。
+2. 每腿涨跌幅 ``chg = end_close / beg_close − 1``（下跌腿通常为负，上涨腿通常为正）；
+3. 每腿按对数直线做「按比例匀速」参考价；
+4. 主指标 ``s = Σ(ln P − ln P_匀)``（不除以天数）；
+5. ``down_accel = −s_down``（正数=前程更急 / 先砸后磨），
+   ``up_accel = −s_up``（正数=后程更急 / 先磨后拉）；
+6. 上涨腿另算相对指数：``up_edge=Σ(股日涨跌−指日涨跌)``，
+   ``up_mean_abs_dif=mean(|dif|)``（日序列为谷底次日→信号日）。
 """
 
 from __future__ import annotations
 
 import math
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from core.fmt import to_float
+from company.analysis.line.compare.relative import score_relative
 
 # 与 analysis.macd.signals 文案一致；此处自持常量，避免 company→analysis 循环导入
 SIGNAL_UNDER_CROSS = "水下金叉"
@@ -59,6 +69,7 @@ def _empty_leg(*, reason: str = "") -> dict[str, Any]:
         "days": 0,
         "beg_close": None,
         "end_close": None,
+        "chg": None,
         "log_move": None,
         "sum_dev": None,
         "accel": None,
@@ -81,10 +92,60 @@ def _empty_prior(*, reason: str = "") -> dict[str, Any]:
         "trough_close": None,
         "down": _empty_leg(reason=reason),
         "up": _empty_leg(reason=reason),
+        "down_chg": None,
+        "up_chg": None,
         "down_accel": None,
         "up_accel": None,
+        "up_edge": None,
+        "up_mean_abs_dif": None,
         "reason": reason or None,
     }
+
+
+def _empty_relative() -> dict[str, Any]:
+    return {"edge": None, "mean_abs_dif": None, "count": 0}
+
+
+def leg_relative_vs_index(
+    items: Sequence[dict[str, Any]],
+    beg_idx: int,
+    end_idx: int,
+    index_closes: Mapping[str, float] | None,
+) -> dict[str, Any]:
+    """腿内日级股−指相对强弱：``edge`` / ``mean_abs_dif``。
+
+    对 ``(beg_idx, end_idx]`` 每个交易日：股、指均用相对前收的收盘涨跌幅。
+    上涨腿传入 ``beg_idx=谷底``，即从谷底次日计到信号日。
+    """
+    if not index_closes or end_idx <= beg_idx:
+        return _empty_relative()
+
+    rows: list[dict[str, float]] = []
+    for i in range(int(beg_idx) + 1, int(end_idx) + 1):
+        prev = items[i - 1]
+        cur = items[i]
+        d_prev = str(prev.get("date") or "")[:10]
+        d_cur = str(cur.get("date") or "")[:10]
+        if not d_prev or not d_cur:
+            continue
+        s0 = _bar_close(prev)
+        s1 = _bar_close(cur)
+        b0 = _num(index_closes.get(d_prev))
+        b1 = _num(index_closes.get(d_cur))
+        if s0 is None or s1 is None or b0 is None or b1 is None:
+            continue
+        if s0 <= 0 or b0 <= 0:
+            continue
+        rs = float(s1) / float(s0) - 1.0
+        rb = float(b1) / float(b0) - 1.0
+        rows.append({"rs": rs, "rb": rb, "dif": rs - rb})
+
+    if not rows:
+        return _empty_relative()
+    try:
+        return score_relative(rows)
+    except ValueError:
+        return _empty_relative()
 
 
 def find_dif_below_span(
@@ -262,6 +323,9 @@ def _pack_leg(
     )
     sum_dev = raw.get("sum_dev")
     accel = None if sum_dev is None else round(float(accel_sign) * float(sum_dev), 8)
+    p0 = float(closes[0])
+    p1 = float(closes[-1])
+    chg = None if p0 == 0 else round(p1 / p0 - 1.0, 6)
     return {
         "found": bool(raw.get("ok")),
         "beg_idx": beg_idx,
@@ -270,8 +334,9 @@ def _pack_leg(
         "end": str(items[end_idx].get("date") or "")[:10] or None,
         "count": int(raw.get("count") or 0),
         "days": int(raw.get("days") or 0),
-        "beg_close": raw.get("beg_close"),
-        "end_close": raw.get("end_close"),
+        "beg_close": round(p0, 6),
+        "end_close": round(p1, 6),
+        "chg": chg,
         "log_move": raw.get("log_move"),
         "sum_dev": sum_dev,
         "accel": accel,
@@ -288,11 +353,18 @@ def analyze_prior_below(
     include_signal: bool | None = None,
     min_bars: int = DEFAULT_MIN_BARS,
     min_log_move: float = DEFAULT_MIN_LOG_MOVE,
+    index_closes: Mapping[str, float] | None = None,
 ) -> dict[str, Any]:
-    """分析信号日前序 DIF<DEA 段的对数匀速偏离加速度。
+    """分析 ``[核段前一日, 信号日]`` 窗内的腿涨跌幅与对数匀速偏离加速度。
 
-    ``include_signal`` 可显式传入；若省略则按 ``signal`` 推断：
-    即将水下金叉含信号日，水下金叉不含。
+    先用 ``find_dif_below_span`` 找连续 ``DIF < DEA`` 核段（``include_signal``
+    控制核段是否含信号日：即将=含，已金叉=不含），再扩成：
+
+    - 起点 = 核段起点的前一个交易日
+    - 终点 = 信号日（水下金叉 / 即将水下金叉均含）
+
+    传入 ``index_closes``（日期→收盘）时，上涨腿额外给出 ``up_edge`` /
+    ``up_mean_abs_dif``。无核段前一交易日则 ``found=False``。
     """
     sig = str(signal or "").strip() or None
     if include_signal is None:
@@ -301,7 +373,7 @@ def analyze_prior_below(
         elif sig == SIGNAL_UNDER_CROSS:
             include_signal = False
         else:
-            # 未标明信号时：若信号日仍 DIF<DEA 则含当日，否则不含
+            # 未标明信号时：若信号日仍 DIF<DEA 则核段含当日，否则不含
             if 0 <= signal_idx < len(items):
                 row = items[signal_idx]
                 include_signal = _dif_below(
@@ -310,17 +382,47 @@ def analyze_prior_below(
             else:
                 include_signal = False
 
-    span = find_dif_below_span(
+    core = find_dif_below_span(
         items, signal_idx, include_signal=bool(include_signal)
     )
-    if not span.get("found"):
-        out = _empty_prior(reason=str(span.get("reason") or "无 DIF<DEA 段"))
+    if not core.get("found"):
+        out = _empty_prior(reason=str(core.get("reason") or "无 DIF<DEA 段"))
         out["signal"] = sig
         out["include_signal"] = bool(include_signal)
         return out
 
-    beg_idx = int(span["beg_idx"])
-    end_idx = int(span["end_idx"])
+    core_beg = int(core["beg_idx"])
+    if core_beg <= 0:
+        out = _empty_prior(reason="无 DIF<DEA 段前一交易日")
+        out["signal"] = sig
+        out["include_signal"] = bool(include_signal)
+        out.update(
+            {
+                "beg_idx": None,
+                "end_idx": signal_idx if 0 <= signal_idx < len(items) else None,
+                "beg": None,
+                "end": (
+                    str(items[signal_idx].get("date") or "")[:10] or None
+                    if 0 <= signal_idx < len(items)
+                    else None
+                ),
+                "count": 0,
+            }
+        )
+        return out
+
+    if signal_idx < core_beg or signal_idx >= len(items):
+        out = _empty_prior(reason="信号下标无效")
+        out["signal"] = sig
+        out["include_signal"] = bool(include_signal)
+        return out
+
+    # 分析窗：[核段前一日, 信号日]
+    beg_idx = core_beg - 1
+    end_idx = int(signal_idx)
+    beg_date = str(items[beg_idx].get("date") or "")[:10] or None
+    end_date = str(items[end_idx].get("date") or "")[:10] or None
+    count = end_idx - beg_idx + 1
 
     trough_idx = beg_idx
     trough_px = _bar_close(items[beg_idx])
@@ -332,9 +434,9 @@ def analyze_prior_below(
             {
                 "beg_idx": beg_idx,
                 "end_idx": end_idx,
-                "beg": span.get("beg"),
-                "end": span.get("end"),
-                "count": span.get("count") or 0,
+                "beg": beg_date,
+                "end": end_date,
+                "count": count,
             }
         )
         return out
@@ -349,9 +451,9 @@ def analyze_prior_below(
                 {
                     "beg_idx": beg_idx,
                     "end_idx": end_idx,
-                    "beg": span.get("beg"),
-                    "end": span.get("end"),
-                    "count": span.get("count") or 0,
+                    "beg": beg_date,
+                    "end": end_date,
+                    "count": count,
                 }
             )
             return out
@@ -376,23 +478,38 @@ def analyze_prior_below(
         min_bars=min_bars,
         min_log_move=min_log_move,
     )
+    up_rel = leg_relative_vs_index(
+        items, trough_idx, end_idx, index_closes
+    )
+    up = {
+        **up,
+        "edge": up_rel.get("edge"),
+        "mean_abs_dif": up_rel.get("mean_abs_dif"),
+        "relative_count": up_rel.get("count") or 0,
+    }
 
     return {
         "found": True,
         "signal": sig,
         "include_signal": bool(include_signal),
+        "core_beg": str(items[core_beg].get("date") or "")[:10] or None,
+        "core_end": str(core.get("end") or "")[:10] or None,
         "beg_idx": beg_idx,
         "end_idx": end_idx,
-        "beg": span.get("beg"),
-        "end": span.get("end"),
-        "count": int(span.get("count") or 0),
+        "beg": beg_date,
+        "end": end_date,
+        "count": count,
         "trough_idx": trough_idx,
         "trough_date": str(items[trough_idx].get("date") or "")[:10] or None,
         "trough_close": round(float(trough_px), 6),
         "down": down,
         "up": up,
+        "down_chg": down.get("chg"),
+        "up_chg": up.get("chg"),
         "down_accel": down.get("accel"),
         "up_accel": up.get("accel"),
+        "up_edge": up_rel.get("edge"),
+        "up_mean_abs_dif": up_rel.get("mean_abs_dif"),
         "reason": None,
     }
 
@@ -403,5 +520,6 @@ __all__ = [
     "UNDER_SIGNALS",
     "analyze_prior_below",
     "find_dif_below_span",
+    "leg_relative_vs_index",
     "log_uniform_sum_dev",
 ]

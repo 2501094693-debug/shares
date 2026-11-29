@@ -1,7 +1,8 @@
-"""命令行看最近几天涨停 / 跌停。
+"""命令行看最近几天涨停 / 跌停（同花顺主源，约一年）。
 
     python -m market.steep
     python -m market.steep --days 8
+    python -m market.steep --days 60
     python -m market.steep --json
 """
 
@@ -24,13 +25,16 @@ def _print_stocks(rows: list[dict], kind: str) -> None:
         print(f"  {kind}  无")
         return
     print(f"  {kind}  {len(rows)}")
-    print(f"    {'代码':<8} {'名称':<10} {'涨跌%':>8} {'板':>4}  一级 / 二级 / 三级")
+    print(f"    {'代码':<8} {'名称':<10} {'涨跌%':>8} {'板':>8}  行业 / 原因")
     for row in rows:
         chg = row.get("change_pct")
         chg_text = f"{chg:.2f}" if isinstance(chg, (int, float)) else ""
-        board = row.get("board_count")
-        if board is None:
-            board = row.get("down_days") or 0
+        board = str(row.get("high_days") or "").strip()
+        if not board:
+            value = row.get("board_count")
+            if value is None:
+                value = row.get("down_days") or 0
+            board = str(value)
         name = str(row.get("name") or "")[:10]
         sw = " / ".join(
             part
@@ -41,8 +45,10 @@ def _print_stocks(rows: list[dict], kind: str) -> None:
             )
             if part
         )
+        reason = str(row.get("reason_type") or "").strip()
+        tail = " / ".join(part for part in (sw, reason) if part)
         print(
-            f"    {row.get('code', ''):<8} {name:<10} {chg_text:>8} {board:>4}  {sw}"
+            f"    {row.get('code', ''):<8} {name:<10} {chg_text:>8} {board:>8}  {tail}"
         )
 
 

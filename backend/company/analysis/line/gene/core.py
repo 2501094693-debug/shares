@@ -389,6 +389,8 @@ def _empty_prior_extrema() -> dict[str, Any]:
         "gap_pct": None,
         "abs_gap": None,
         "abs_gap_pct": None,
+        "span": None,
+        "span_pct": None,
     }
 
 
@@ -422,13 +424,17 @@ def nearest_prior_extrema(
     close: float | None,
     date: str,
     extrema: Sequence[dict[str, Any]] | None,
+    *,
+    trough_before_peak: bool = False,
 ) -> dict[str, Any]:
     """金叉日收盘相对此前最近峰 / 谷的贴近度。
 
-    - 在三级（或多层）峰谷序列中，取时间上晚于区间起点、严格早于金叉日、
-      且离金叉日最近的峰值与谷值各一个；
+    - 默认：取 ``date < 金叉日`` 的最近峰与最近谷各一个（彼此独立）；
+    - ``trough_before_peak=True``：先取 ``date < 金叉日`` 的最近峰，
+      再取 ``date < 峰日`` 的最近谷（无峰则无谷）；
     - 用绝对价距判断更接近哪一侧；相等时取二者中日期更近者，再相等则记谷；
-    - ``gap`` / ``gap_pct`` 为相对更近一侧的有符号差距（收盘 − 参照价）。
+    - ``gap`` / ``gap_pct`` 为相对更近一侧的有符号差距（收盘 − 参照价）；
+    - ``span`` / ``span_pct`` 为最近峰价相对最近谷价的差距（峰 − 谷）。
     """
     out = _empty_prior_extrema()
     day = str(date or "")[:10]
@@ -437,7 +443,14 @@ def nearest_prior_extrema(
         return out
 
     peak = _pick_nearest_prior(extrema, day, "peak")
-    trough = _pick_nearest_prior(extrema, day, "trough")
+    if trough_before_peak:
+        trough = (
+            _pick_nearest_prior(extrema, str(peak["date"]), "trough")
+            if peak is not None
+            else None
+        )
+    else:
+        trough = _pick_nearest_prior(extrema, day, "trough")
     if peak is not None:
         out["peak_date"] = peak["date"]
         out["peak_price"] = round(float(peak["price"]), 4)
@@ -446,6 +459,13 @@ def nearest_prior_extrema(
         out["trough_date"] = trough["date"]
         out["trough_price"] = round(float(trough["price"]), 4)
         out["dist_trough"] = round(abs(float(base) - float(trough["price"])), 6)
+    if peak is not None and trough is not None:
+        peak_px = float(peak["price"])
+        trough_px = float(trough["price"])
+        span = peak_px - trough_px
+        out["span"] = round(span, 6)
+        if trough_px != 0:
+            out["span_pct"] = round(span / abs(trough_px), 6)
 
     closer: dict[str, Any] | None = None
     if peak is not None and trough is not None:

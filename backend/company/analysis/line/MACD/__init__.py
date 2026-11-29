@@ -2,7 +2,8 @@
 
 - ``compute_macd``  纯函数：在日线序列上算 DIF / DEA / MACD
 - ``analyze_macd``  主入口：拉日线后调用 ``compute_macd``
-- ``analyze_prior_below``  金叉前 DIF<DEA 段相对对数匀速路径的偏离加速度
+- ``analyze_prior_below``  前序窗[核段前一日,信号日]的腿涨跌幅/加速度；
+  上涨腿可附 ``up_edge`` / ``up_mean_abs_dif``（相对指数）
 
 默认参数：快线 10、慢线 20、信号线 7；价格默认收盘价。
 """
@@ -23,6 +24,7 @@ from company.analysis.line.MACD.prior_below import (
     UNDER_SIGNALS,
     analyze_prior_below,
     find_dif_below_span,
+    leg_relative_vs_index,
     log_uniform_sum_dev,
 )
 from company.analysis.line.MACD.service import analyze_macd
@@ -40,5 +42,6 @@ __all__ = [
     "analyze_prior_below",
     "compute_macd",
     "find_dif_below_span",
+    "leg_relative_vs_index",
     "log_uniform_sum_dev",
 ]

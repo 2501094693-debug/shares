@@ -50,18 +50,6 @@
     rangeEnd: "",
   };
 
-  /** 聪明投机者：首日低买，其后每日高卖低买 → 期末股数 / 均价 */
-  const trader = {
-    key: "",
-    beg: "",
-    end: "",
-    loading: false,
-    error: "",
-    pack: null,
-    abort: null,
-  };
-  let traderHeadObserver = null;
-
   const pane = {
     index: PANE_DEFAULT_INDEX,
     indexName: "上证指数",
@@ -928,189 +916,6 @@
     };
   }
 
-  /* ---------- 聪明投机者（期末股数 / 均价） ---------- */
-
-  function traderKey(code, beg, end) {
-    if (!code || !beg) return "";
-    return `${code}|${beg}|${end || ""}|0.01|qfq`;
-  }
-
-  function abortTrader() {
-    if (trader.abort) {
-      trader.abort.abort();
-      trader.abort = null;
-    }
-  }
-
-  function clearTrader() {
-    abortTrader();
-    trader.key = "";
-    trader.beg = "";
-    trader.end = "";
-    trader.loading = false;
-    trader.error = "";
-    trader.pack = null;
-    renderTrader();
-  }
-
-  function fmtTraderShares(value) {
-    // 后端 shares 单位为股；前端展示换算为手（1 手 = 100 股）
-    const shares = Number(value);
-    if (!Number.isFinite(shares)) return "—";
-    const lots = shares / 100;
-    const abs = Math.abs(lots);
-    if (abs >= 1e8) return `${(lots / 1e8).toFixed(2)}亿手`;
-    if (abs >= 1e4) return `${(lots / 1e4).toFixed(2)}万手`;
-    if (abs >= 100) return `${lots.toFixed(1)}手`;
-    return `${lots.toFixed(2)}手`;
-  }
-
-  function fmtTraderPrice(value) {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return "—";
-    return n >= 100 ? n.toFixed(2) : n.toFixed(3);
-  }
-
-  function fmtTraderPnl(value) {
-    const n = Number(value);
-    if (!Number.isFinite(n)) return { text: "—", tone: "" };
-    const abs = Math.abs(n);
-    let body;
-    if (abs >= 1e8) body = `${(abs / 1e8).toFixed(2)}亿`;
-    else if (abs >= 1e4) body = `${(abs / 1e4).toFixed(2)}万`;
-    else body = abs.toFixed(0);
-    const sign = n > 0 ? "+" : n < 0 ? "-" : "";
-    const tone = n > 0 ? "is-up" : n < 0 ? "is-down" : "";
-    return { text: `${sign}${body}`, tone };
-  }
-
-  function syncTraderBoxHeight() {
-    const box = $("lcTraderBox");
-    const head = document.querySelector("#lineCompareKline > .chart-card__head");
-    if (!box || !head) return;
-    const h = Math.round(head.getBoundingClientRect().height);
-    // 只对齐最小高度；内容（2×2 指标格）可高于表头，避免被 overflow 裁切成「无数据」
-    if (h > 0) {
-      box.style.minHeight = `${h}px`;
-      box.style.height = "auto";
-    }
-  }
-
-  function ensureTraderHeadObserver() {
-    if (traderHeadObserver) return;
-    const head = document.querySelector("#lineCompareKline > .chart-card__head");
-    if (!head || typeof ResizeObserver === "undefined") {
-      syncTraderBoxHeight();
-      return;
-    }
-    traderHeadObserver = new ResizeObserver(() => syncTraderBoxHeight());
-    traderHeadObserver.observe(head);
-    syncTraderBoxHeight();
-  }
-
-  function setTraderTone(tone) {
-    const box = $("lcTraderBox");
-    if (!box) return;
-    box.dataset.tone = tone || "";
-  }
-
-  function renderTrader() {
-    const body = $("lcTraderBody");
-    const rangeEl = $("lcTraderRange");
-    const beg = toDateInput(trader.pack?.beg) || toDateInput(trader.beg) || "";
-    const end = toDateInput(trader.pack?.end) || toDateInput(trader.end) || beg;
-    if (rangeEl) {
-      const text = beg ? (end && end !== beg ? `${beg.slice(5)}~${end.slice(5)}` : beg.slice(5)) : "";
-      rangeEl.textContent = text;
-      rangeEl.hidden = !text;
-    }
-    if (!body) return;
-    if (trader.loading && !trader.pack) {
-      setTraderTone("");
-      body.innerHTML = `<p class="muted lc-undulate-note">计算中…</p>`;
-      return;
-    }
-    if (trader.error && !trader.pack) {
-      setTraderTone("");
-      body.innerHTML = `<p class="error lc-undulate-note">${esc(trader.error)}</p>`;
-      return;
-    }
-    if (!trader.pack) {
-      setTraderTone("");
-      body.innerHTML = `<p class="muted lc-undulate-note">点选日K区间…</p>`;
-      return;
-    }
-    const shares = fmtTraderShares(trader.pack.shares);
-    const avg = fmtTraderPrice(trader.pack.avg_price);
-    const netAvg = fmtTraderPrice(trader.pack.net_avg_price);
-    const pnl = fmtTraderPnl(trader.pack.pnl);
-    const tone = pnl.tone === "is-up" ? "up" : pnl.tone === "is-down" ? "down" : "";
-    setTraderTone(tone);
-    const loadHint = trader.loading ? `<span class="muted"> ·</span>` : "";
-    const pnlClass = ["line-compare-trader-cell", "is-pnl", tone ? `is-${tone}` : ""].filter(Boolean).join(" ");
-    body.innerHTML =
-      `<div class="line-compare-trader-grid">` +
-      `<div class="line-compare-trader-cell"><span class="k">持股</span><span class="v">${esc(shares)}${loadHint}</span></div>` +
-      `<div class="line-compare-trader-cell"><span class="k">均价</span><span class="v">${esc(avg)}</span></div>` +
-      `<div class="line-compare-trader-cell"><span class="k">净成本</span><span class="v">${esc(netAvg)}</span></div>` +
-      `<div class="${pnlClass}"><span class="k">盈亏</span><span class="v ${pnl.tone}">${esc(pnl.text)}</span></div>` +
-      `</div>`;
-  }
-
-  async function loadTrader({ code, beg, end, force = false } = {}) {
-    const stock = String(code || state.code || "").trim();
-    const b = toDateInput(beg);
-    const e = toDateInput(end) || b;
-    if (!stock || !b) {
-      clearTrader();
-      return null;
-    }
-    const key = traderKey(stock, b, e);
-    if (trader.loading && trader.key === key) return trader.pack || null;
-    if (!force && key === trader.key && trader.pack) {
-      renderTrader();
-      return trader.pack;
-    }
-    abortTrader();
-    const ac = new AbortController();
-    trader.abort = ac;
-    trader.key = key;
-    trader.beg = b;
-    trader.end = e;
-    trader.loading = true;
-    trader.error = "";
-    renderTrader();
-    try {
-      const qs = new URLSearchParams({
-        code: stock,
-        beg: b,
-        end: e,
-        ratio: "0.01",
-        adjust: "qfq",
-      });
-      const res = await fetch(`/api/stocks/line-trader?${qs}`, { signal: ac.signal });
-      const json = await res.json();
-      if (!json.ok) throw new Error(json.error || "投机持仓失败");
-      if (trader.abort !== ac) return null;
-      trader.pack = json.data || null;
-      trader.error = "";
-      return trader.pack;
-    } catch (err) {
-      if (err?.name === "AbortError") return null;
-      if (trader.abort !== ac) return null;
-      trader.pack = null;
-      trader.key = "";
-      trader.error = err.message || String(err);
-      return null;
-    } finally {
-      if (trader.abort === ac) {
-        trader.loading = false;
-        trader.abort = null;
-        renderTrader();
-      }
-    }
-  }
-
   function renderResult() {
     /* 左侧强弱面板已移除；仍同步区间与口径，供右侧股指对比使用 */
     const pack = state.pack;
@@ -1159,7 +964,6 @@
     else syncFactorSelect(chartFactorKey());
     setRangeValues(beg, end || beg);
     void loadUndulate({ code: state.code, beg, end: end || beg });
-    void loadTrader({ code: state.code, beg, end: end || beg });
 
     if (state.abort) state.abort.abort();
     const ac = new AbortController();
@@ -1236,7 +1040,6 @@
   function bind() {
     if (state.bound) return;
     state.bound = true;
-    ensureTraderHeadObserver();
     $("lcUndulateStats")?.addEventListener("click", onUndulateClick);
     $("lcUndulateRefresh")?.addEventListener("click", () => {
       const beg = toDateInput($("lcBeg")?.value) || visibleWindowRange()?.beg || "";
@@ -1307,9 +1110,7 @@
       pane.end = "";
       pane.error = "";
       clearUndulate();
-      clearTrader();
     }
-    ensureTraderHeadObserver();
     if (window.CompanyLcKline?.show) {
       await window.CompanyLcKline.show({
         code: state.code,
@@ -1328,7 +1129,7 @@
       pane.abort.abort();
       pane.abort = null;
     }
-    // 不 abort undulate/trader、不 destroy 对比图；也不改 page.hidden（由 family CSS 停泊）
+    // 不 abort undulate、不 destroy 对比图；也不改 page.hidden（由 family CSS 停泊）
     window.CompanyLcKline?.hide?.();
   }
 
@@ -1348,7 +1149,6 @@
       pane.beg = "";
       pane.end = "";
       clearUndulate();
-      clearTrader();
       renderResult();
       window.CompanyLcKline?.sync?.()?.catch?.(() => {});
     } else {
@@ -1412,19 +1212,6 @@
         code: undulate.index.pack?.code || "",
         name: undulate.index.pack?.name || "",
       },
-    }),
-    loadTrader,
-    clearTrader,
-    syncTraderBoxHeight,
-    traderMeta: () => ({
-      key: trader.key,
-      loading: trader.loading,
-      error: trader.error,
-      beg: trader.beg || trader.pack?.beg || "",
-      end: trader.end || trader.pack?.end || "",
-      pack: trader.pack,
-      name: trader.pack?.name || state.name || state.code || "",
-      code: trader.pack?.code || state.code || "",
     }),
     fillIndexSelect: fillPaneIndexSelect,
     fillFactorSelect: fillPaneFactorSelect,

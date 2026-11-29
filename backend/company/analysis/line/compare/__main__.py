@@ -5,6 +5,7 @@
     python -m company.analysis.line.compare 600519 --beg 2026-01-01
     python -m company.analysis.line.compare 600519 --beg 20260101 --indices 000300,000905
     python -m company.analysis.line.compare 600519 --beg 2026-01-01 --end 2026-03-01 --json
+    python -m company.analysis.line.compare 600519 --beg 2026-01-01 --relative --index 000300
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ if str(_BACKEND) not in sys.path:
     sys.path.insert(0, str(_BACKEND))
 
 from company.analysis.line.compare.codes import FACTOR_LABELS, FACTORS
+from company.analysis.line.compare.relative_service import relative_strength
 from company.analysis.line.compare.service import (
     available_indices,
     compare_stock_vs_indices,
@@ -67,6 +69,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--json", action="store_true", help="输出完整 JSON")
     p.add_argument("--meta", action="store_true", help="只打印可选指数目录")
+    p.add_argument(
+        "--relative",
+        action="store_true",
+        help="只算 edge=Σdif 与 mean_abs_dif=mean(|dif|)",
+    )
+    p.add_argument(
+        "--index",
+        default="000300",
+        help="--relative 时对比的单只指数，默认 000300",
+    )
+    p.add_argument(
+        "--factor",
+        default="close",
+        choices=FACTORS,
+        help="--relative 口径，默认 close",
+    )
     args = p.parse_args(argv)
 
     if args.meta:
@@ -77,17 +95,26 @@ def main(argv: list[str] | None = None) -> int:
         p.error("须提供 code 与 --beg")
 
     try:
-        pack = compare_stock_vs_indices(
-            args.code,
-            beg=args.beg,
-            end=args.end,
-            indices=args.indices or None,
-        )
+        if args.relative:
+            pack = relative_strength(
+                args.code,
+                args.index,
+                beg=args.beg,
+                end=args.end,
+                factor=args.factor,
+            )
+        else:
+            pack = compare_stock_vs_indices(
+                args.code,
+                beg=args.beg,
+                end=args.end,
+                indices=args.indices or None,
+            )
     except Exception as exc:  # noqa: BLE001
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    if args.json:
+    if args.json or args.relative:
         print(json.dumps(pack, ensure_ascii=False, indent=2))
     else:
         _print_text(pack)

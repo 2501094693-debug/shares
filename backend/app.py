@@ -48,7 +48,7 @@ from company.analysis.line.compare.api import router as line_compare_router
 from company.analysis.line.local_extrema.api import router as line_local_extrema_router
 from company.analysis.line.undulate.api import router as line_undulate_router
 from company.analysis.line.section.api import router as line_section_router
-from company.analysis.line.T.api import router as line_trader_router
+from company.analysis.line.speculation.api import router as line_speculation_router
 from company.analysis.line.MACD.api import router as line_macd_router
 from company.analysis.line.MACDP.api import router as line_macdp_router
 from company.analysis.line.gene.api import router as line_gene_router
@@ -233,7 +233,7 @@ app.include_router(line_compare_router)
 app.include_router(line_local_extrema_router)
 app.include_router(line_undulate_router)
 app.include_router(line_section_router)
-app.include_router(line_trader_router)
+app.include_router(line_speculation_router)
 app.include_router(line_macd_router)
 app.include_router(line_macdp_router)
 app.include_router(line_gene_router)

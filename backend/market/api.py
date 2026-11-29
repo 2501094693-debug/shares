@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query
 
 from core.api import err, ok
 from market.shares.service import service as shares_service
-from market.steep.service import DEFAULT_DAYS, service as steep_service
+from market.steep.service import DEFAULT_DAYS, MAX_DAYS as STEEP_MAX_DAYS, service as steep_service
 from market.sw.history import load_history
 from market.sw.service import service
 
@@ -115,11 +115,14 @@ def market_shares(
 
 @router.get("/api/market/steep")
 def market_steep(
-    days: int = Query(DEFAULT_DAYS, description="最近几个交易日，默认 15，最大 30（东财池历史窗口）"),
+    days: int = Query(
+        DEFAULT_DAYS,
+        description=f"最近几个交易日，默认 {DEFAULT_DAYS}，最大 {STEEP_MAX_DAYS}（同花顺约一年）",
+    ),
     refresh: str = Query("0"),
     lite: str = Query("0", description="1=只带最近一天名单，其余天只返回家数"),
 ):
-    """最近几个交易日的涨停 / 跌停名单，按天分组。"""
+    """最近几个交易日的涨停 / 跌停名单，按天分组（同花顺主源）。"""
     try:
         data = steep_service.recent(
             days=days, force=refresh == "1", lite=lite == "1"

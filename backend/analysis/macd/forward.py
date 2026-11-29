@@ -95,6 +95,16 @@ def _empty(
         "last_close_gain": None,
         "last_date": None,
         "asof": None,
+        # 新增：自信号日到数据最新交易日（截止日，含）的完整区间，不受 DIF<DEA 截断
+        "asof_end_date": None,
+        "asof_max_close_gain": None,
+        "asof_max_close_date": None,
+        "asof_max_close_price": None,
+        "asof_max_close_drop": None,
+        "asof_max_close_drop_date": None,
+        "asof_max_close_drop_price": None,
+        "asof_end_close": None,
+        "asof_end_close_gain": None,
     }
 
 
@@ -162,6 +172,17 @@ def forward_gains_after_signal(
         items, break_idx, base_close=float(base_close)
     )
 
+    # 新增：自 beg_idx（信号日）到数据最新交易日（截止日，含）的完整区间，
+    # 不受“首次 DIF<DEA”提前截断，用于看信号后的全程表现。
+    last_idx = len(items) - 1
+    asof_extremes = interval_close_extremes(
+        items, beg_idx, last_idx, base_close=float(base_close)
+    )
+    asof_last_row = items[last_idx]
+    asof_date = str(asof_last_row.get("date") or "")[:10] or None
+    asof_close = _num(asof_last_row.get("close"))
+    asof_gain = None if asof_close is None else asof_close / float(base_close) - 1.0
+
     def _r(v: float | None) -> float | None:
         return None if v is None else round(float(v), 6)
 
@@ -192,6 +213,15 @@ def forward_gains_after_signal(
         "last_close_gain": _r(end_gain),
         "last_date": end_date,
         "asof": end_date,
+        "asof_end_date": asof_date,
+        "asof_max_close_gain": asof_extremes.get("max_close_gain"),
+        "asof_max_close_date": asof_extremes.get("max_close_date"),
+        "asof_max_close_price": asof_extremes.get("max_close_price"),
+        "asof_max_close_drop": asof_extremes.get("max_close_drop"),
+        "asof_max_close_drop_date": asof_extremes.get("max_close_drop_date"),
+        "asof_max_close_drop_price": asof_extremes.get("max_close_drop_price"),
+        "asof_end_close": None if asof_close is None else round(float(asof_close), 4),
+        "asof_end_close_gain": _r(asof_gain),
     }
 
 

@@ -7,12 +7,20 @@
 - close 收盘涨跌幅
 
 每日输出方向（同涨 / 同跌 / 股涨指跌 / 股跌指涨）与股−指差值。
+区间两指标见 ``score_relative`` / ``relative_strength``：
+``edge=Σdif``，``mean_abs_dif=mean(|dif|)``。
+
 数据源：个股 ``company.line.fetcher.fetch_kline``；
 指数 ``exponent.fetch_kline``（同花顺优先，东财 / 缓存 / 腾讯兜底）。
 """
 
 from __future__ import annotations
 
+from company.analysis.line.compare.relative import score_relative
+from company.analysis.line.compare.relative_service import (
+    relative_from_daily,
+    relative_strength,
+)
 from company.analysis.line.compare.score import score_divergence
 from company.analysis.line.compare.service import (
     available_indices,
@@ -28,5 +36,8 @@ __all__ = [
     "compare_from_bars",
     "compare_stock_vs_index",
     "compare_stock_vs_indices",
+    "relative_from_daily",
+    "relative_strength",
     "score_divergence",
+    "score_relative",
 ]

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=20261126-gene-extrema" />
+  <link rel="stylesheet" href="/css/style.css?v=20261129-pv-side" />
   <link rel="stylesheet" href="/css/ai-page.css?v=20261022-risk-q4" />
 </head>
 <body class="app-shell company-page-root company-charts-on">
@@ -66,27 +66,6 @@
         </div>
         <div id="lineComparePage" class="line-compare-page">
           <div class="line-compare-board">
-            <div class="line-compare-panels">
-              <section id="lcExtremumBox" class="line-compare-undulate" aria-label="四价前低">
-                <header class="line-compare-pane-head lc-pv-head">
-                  <div class="lc-pv-title">
-                    <span class="lc-pv-mark-dot" aria-hidden="true"></span>
-                    <h2>四价前低</h2>
-                  </div>
-                  <p id="lcExtremumMeta" class="muted lc-pv-meta">现价得分 · 全部谷值细则</p>
-                  <div class="line-compare-pane-tools">
-                    <button id="lcExtremumRefresh" type="button" class="line-compare-undulate-refresh">刷新</button>
-                  </div>
-                </header>
-                <input id="lcBeg" type="hidden" />
-                <input id="lcEnd" type="hidden" />
-                <p id="lcFormMeta" class="muted line-compare-form-meta"></p>
-                <p id="lcFormError" class="error line-compare-form-error hidden"></p>
-                <div id="lcExtremumBody" class="lc-extremum-body" aria-label="现价得分与谷值细则">
-                  <p class="muted lc-undulate-note">等待日K窗口…</p>
-                </div>
-              </section>
-            </div>
             <section class="line-compare-index" aria-label="指数走势">
               <article class="chart-card chart-card--kline" aria-label="指数走势">
                 <header class="chart-card__head">
@@ -120,27 +99,24 @@
                 </footer>
               </article>
             </section>
-            <div class="line-compare-side" aria-label="T王 · 筹码分布 · 四价波动">
-              <section id="lcTraderBox" class="line-compare-trader" aria-label="T王" data-tone="">
-                <header class="line-compare-trader-head">
-                  <div class="line-compare-trader-title">
-                    <span class="line-compare-trader-mark" aria-hidden="true"></span>
-                    <h2>T王</h2>
+            <div class="line-compare-side" aria-label="四价前低与四价波动">
+              <section id="lcExtremumBox" class="line-compare-undulate" aria-label="四价前低">
+                <header class="line-compare-pane-head lc-pv-head">
+                  <div class="lc-pv-title">
+                    <span class="lc-pv-mark-dot" aria-hidden="true"></span>
+                    <h2>四价前低</h2>
                   </div>
-                  <p id="lcTraderRange" class="line-compare-trader-range" hidden></p>
+                  <p id="lcExtremumMeta" class="muted lc-pv-meta">日期 · 价格 · 天数 · 差距 · 总分</p>
+                  <div class="line-compare-pane-tools">
+                    <button id="lcExtremumRefresh" type="button" class="line-compare-undulate-refresh">刷新</button>
+                  </div>
                 </header>
-                <div id="lcTraderBody" class="line-compare-trader-body">
-                  <p class="muted lc-undulate-note">点选日K区间…</p>
-                </div>
-              </section>
-              <section id="lcJettonPane" class="lc-jetton" aria-label="筹码分布">
-                <header class="lc-jetton-head">
-                  <h2>筹码分布</h2>
-                  <p id="lcJettonMeta" class="lc-jetton-meta muted" hidden></p>
-                </header>
-                <div id="lcJettonWrap" class="lc-jetton-wrap">
-                  <canvas id="lcJettonChart" width="160" height="360" aria-label="筹码分布"></canvas>
-                  <p id="lcJettonEmpty" class="muted chart-empty hidden">暂无筹码</p>
+                <input id="lcBeg" type="hidden" />
+                <input id="lcEnd" type="hidden" />
+                <p id="lcFormMeta" class="muted line-compare-form-meta"></p>
+                <p id="lcFormError" class="error line-compare-form-error hidden"></p>
+                <div id="lcExtremumBody" class="lc-extremum-body" aria-label="谷值日期价格天数差距总分">
+                  <p class="muted lc-undulate-note">等待日K窗口…</p>
                 </div>
               </section>
               <section id="lcUndulateBox" class="line-compare-extremum" aria-label="四价波动">
@@ -1589,8 +1565,8 @@
   <script src="/js/shared/mine-add-group.js?v=mine-add-fix-20261023"></script>
   <script src="/js/shared/ai-modes.js?v=20261022-risk-meta"></script>
   <script src="/js/shared/company-analysis.js?v=20261027-deal-analysis"></script>
-  <script src="/js/shared/line-compare.js?v=20261026-lc-trader-fix"></script>
+  <script src="/js/shared/line-compare.js?v=20261129-no-trader"></script>
   <script src="/js/company/ths-auth.js?v=ths-auth-20261117-deal-stats"></script>
-  <script src="/js/company.js?v=20261126-gene-break"></script>
+  <script src="/js/company.js?v=20261129-pv-side"></script>
 </body>
 </html>

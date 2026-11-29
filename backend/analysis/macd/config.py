@@ -37,8 +37,37 @@ PROGRESS_EVERY = 5
 
 # 区间回测：最多覆盖的交易日数（逐日全市场扫描很重；约覆盖默认「最近两个月」）
 MAX_RANGE_DAYS = 50
-# 区间回测落盘键版本（r7：down_accel=−s_down，正=先砸后磨）
-RANGE_CACHE_TAG = "r7"
+# 区间回测落盘键版本（r21：评分加入峰谷/炒作/收盘排名/近谷结构因子）
+RANGE_CACHE_TAG = "r21"
+
+# 各金叉日：取 date≤信号日 的最近 N 根算三级交替峰谷；
+# 再取 date<信号日 的最近峰，以及 date<峰日 的最近谷
+RANGE_EXTREMA_BARS = 240
+RANGE_EXTREMA_LAYERS = 3
+RANGE_EXTREMA_SMOOTH = 1
+RANGE_EXTREMA_SERIES = "close"
+# 拉日线用的自然日余量（交易日×日历近似 + 缓冲），保证首个信号日也有约 N 根
+RANGE_EXTREMA_CALENDAR_DAYS = int(RANGE_EXTREMA_BARS * 365 / 252) + 60
+
+# 金叉日收盘在截至当日最近 N 个交易日收盘中的从高到低名次（1 = 最高）
+RANGE_CLOSE_RANK_BARS = 480
+RANGE_CLOSE_RANK_CALENDAR_DAYS = int(RANGE_CLOSE_RANK_BARS * 365 / 252) + 60
+
+# 排序评分：当日截面分位与全样本分位的混合系数
+# z = w_day * z_day + (1 - w_day) * z_pool，w_day = n_day / (n_day + K)
+RANK_DAY_K = 5.0
+# 权重拟合门槛：可用交易日数 / 最小 |Rank IC| / 最小 |ICIR|
+RANK_MIN_IC_DAYS = 10
+RANK_MIN_IC = 0.02
+RANK_MIN_ICIR = 0.15
+# 结构因子阈值：峰谷距软/硬分界；炒作触板中性档
+RANK_SPAN_SOFT = 0.30
+RANK_SPAN_HARD = 0.60
+RANK_BOARD_NEUTRAL = 1
+RANK_BOARD_BAD = 2
+# 旧 prior 因子块 / 新结构因子块权重合计
+RANK_OLD_BLOCK_WEIGHT = 0.30
+RANK_NEW_BLOCK_WEIGHT = 0.70
 
 # 落盘键版本，算法变更后与旧缓存隔离
 CACHE_TAG = "m3"
@@ -76,4 +105,21 @@ __all__ = [
     "MIN_WORKERS",
     "PROGRESS_EVERY",
     "RANGE_CACHE_TAG",
+    "RANGE_CLOSE_RANK_BARS",
+    "RANGE_CLOSE_RANK_CALENDAR_DAYS",
+    "RANGE_EXTREMA_BARS",
+    "RANGE_EXTREMA_CALENDAR_DAYS",
+    "RANGE_EXTREMA_LAYERS",
+    "RANGE_EXTREMA_SERIES",
+    "RANGE_EXTREMA_SMOOTH",
+    "RANK_BOARD_BAD",
+    "RANK_BOARD_NEUTRAL",
+    "RANK_DAY_K",
+    "RANK_MIN_IC",
+    "RANK_MIN_IC_DAYS",
+    "RANK_MIN_ICIR",
+    "RANK_NEW_BLOCK_WEIGHT",
+    "RANK_OLD_BLOCK_WEIGHT",
+    "RANK_SPAN_HARD",
+    "RANK_SPAN_SOFT",
 ]

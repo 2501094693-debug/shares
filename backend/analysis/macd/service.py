@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import threading
 import time
 from typing import Any
@@ -83,15 +84,20 @@ class MacdStableScreenService:
             return payload
 
         if slot.result is not None and slot.status in ("running", "done"):
-            payload["data"] = slot.result
-            payload["progress"] = self._progress(slot.result)
+            data = (
+                copy.deepcopy(slot.result)
+                if slot.status == "running"
+                else slot.result
+            )
+            payload["data"] = data
+            payload["progress"] = self._progress(data)
 
         if slot.status == "running":
             progress = payload.get("progress") or {"done": 0, "total": 0}
             done = progress.get("done") or 0
             total = progress.get("total") or 0
             if total:
-                found = int((slot.result or {}).get("found_count") or 0)
+                found = int((payload.get("data") or {}).get("found_count") or 0)
                 payload["message"] = f"已分析 {done}/{total}，命中 {found}"
             else:
                 payload["message"] = "正在加载股票索引…"

@@ -1,14 +1,15 @@
 (() => {
   const PAGE_DAYS = 15;
   const STEP_DAYS = 15;
-  // 东财涨停/跌停池大约只保留近 30 个交易日
-  const MAX_DAYS = 30;
+  // 同花顺涨停聚焦大约保留近一年（按交易日上限）
+  const MAX_DAYS = 240;
   const POLL_MS = 30000;
   const LIVE_POLL_MS = 15000;
   const WEEK = "日一二三四五六";
   const VIEW_KEY = "steep-view";
   const FOLD_KEY = "steep-row-fold";
   const DATE_KEY = "steep-selected-date";
+  const KLINE_MOUNT_CONCURRENCY = 2;
 
   const state = {
     items: [],
@@ -30,6 +31,9 @@
     liveQuotes: {},
     pinDateScroll: false,
     dayFetching: "",
+    klineMountQueue: [],
+    klineMountActive: 0,
+    klineObservers: [],
   };
 
   const $ = (id) => document.getElementById(id);
@@ -153,21 +157,32 @@
   }
 
   function boardText(row, kind) {
-    const board = kind === "up" ? row.board_count : row.down_days;
-    if (!board) return "—";
-    return kind === "up" ? `${board}板` : `${board}天`;
+    if (kind === "up") {
+      const high = String(row.high_days || "").trim();
+      if (high) return high;
+      const board = Number(row.board_count);
+      return Number.isFinite(board) && board > 0 ? `${board}板` : "—";
+    }
+    const days = Number(row.down_days);
+    return Number.isFinite(days) && days > 0 ? `${days}天` : "—";
   }
 
   function industryText(row) {
     return [row.l1_name, row.l2_name, row.l3_name].filter(Boolean).join(" / ") || "—";
   }
 
+  function reasonText(row) {
+    return String(row.reason_type || "").trim();
+  }
+
   function stockRow(row, kind) {
+    const reason = reasonText(row);
     return `<tr class="is-row is-stock" data-code="${row.code || ""}" data-industry="${row.l3_code || ""}">
       <td>
         <span class="market-stock-name">${row.name || ""}</span>
         <span class="market-stock-code">${row.code || ""}</span>
         <span class="steep-sw-line">${industryText(row)}</span>
+        ${reason ? `<span class="steep-reason-line">${reason}</span>` : ""}
       </td>
       ${extraCells(row, kind)}
       <td class="num steep-board-n" data-tone="${tone(row.change_pct)}">${boardText(row, kind)}</td>
@@ -242,13 +257,15 @@
   function stockCard(row, kind) {
     const code = row.code || "";
     const chgTone = tone(row.change_pct);
+    const reason = reasonText(row);
     const addBtn = window.OrbitMineAdd?.buttonHtml({ code, name: row.name || "" }) || "";
-    return `<article class="screen-card is-stock" data-code="${code}" data-industry="${row.l3_code || ""}" tabindex="0">
+    return `<article class="screen-card is-stock" data-code="${code}" data-industry="${row.l3_code || ""}" data-kline-new="1" tabindex="0">
       <a class="screen-card-head" href="${stockHref(row)}" title="打开公司详情">
         <div class="screen-card-name">
           <strong>${row.name || "—"}</strong>
           <span>${code}</span>
           <em>${industryText(row)}</em>
+          ${reason ? `<em class="steep-reason-line">${reason}</em>` : ""}
         </div>
         <div class="screen-card-score">
           <b data-tone="${chgTone}">${fmtPct(row.change_pct)}</b>
@@ -260,15 +277,80 @@
     </article>`;
   }
 
+  function clearKlineMountQueue() {
+    state.klineMountQueue.length = 0;
+  }
+
+  function pumpKlineMount() {
+    while (state.klineMountActive < KLINE_MOUNT_CONCURRENCY && state.klineMountQueue.length) {
+      const job = state.klineMountQueue.shift();
+      state.klineMountActive += 1;
+      Promise.resolve()
+        .then(() => job && job())
+        .finally(() => {
+          state.klineMountActive = Math.max(0, state.klineMountActive - 1);
+          pumpKlineMount();
+        });
+    }
+  }
+
+  function enqueueKlineMount(job) {
+    state.klineMountQueue.push(job);
+    pumpKlineMount();
+  }
+
+  function disconnectKlineObservers() {
+    for (const ob of state.klineObservers || []) {
+      try {
+        ob.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    state.klineObservers = [];
+    clearKlineMountQueue();
+  }
+
   function mountCardKline(card) {
     const kline = card.querySelector(".chart-card--kline");
     const code = kline && kline.dataset.klineCode;
-    if (kline && code && window.OrbitKline) window.OrbitKline.mount(kline, { code, carousel: true });
+    if (!kline || !code || !window.OrbitKline) return;
+    enqueueKlineMount(() => {
+      if (!card.isConnected || !kline.isConnected) return;
+      window.OrbitKline.mount(kline, { code, carousel: true });
+    });
   }
 
   function mountOpenKlines() {
+    disconnectKlineObservers();
     if (state.view !== "cards" || !window.OrbitKline) return;
-    document.querySelectorAll(".steep-pane-scroll .screen-card.is-stock").forEach(mountCardKline);
+    for (const bodyId of ["upBody", "downBody"]) {
+      const track = $(bodyId)?.querySelector(".steep-stock-cards");
+      if (!track) continue;
+      const pending = [...track.querySelectorAll(".screen-card.is-stock[data-kline-new]")];
+      if (!pending.length) continue;
+      if (typeof IntersectionObserver === "undefined") {
+        pending.forEach((card) => {
+          card.removeAttribute("data-kline-new");
+          mountCardKline(card);
+        });
+        continue;
+      }
+      const observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const card = entry.target;
+            observer.unobserve(card);
+            card.removeAttribute("data-kline-new");
+            mountCardKline(card);
+          }
+        },
+        { root: track, rootMargin: "160px" }
+      );
+      state.klineObservers.push(observer);
+      pending.forEach((card) => observer.observe(card));
+    }
   }
 
   function dayTable(day, kind) {
@@ -485,7 +567,7 @@
       return `<p class="steep-dates-foot muted" aria-live="polite">加载更早交易日…</p>`;
     }
     if (!state.hasMore && state.items.length) {
-      return `<p class="steep-dates-foot muted">东财约保留近 ${MAX_DAYS} 个交易日</p>`;
+      return `<p class="steep-dates-foot muted">同花顺约保留近一年（最多 ${MAX_DAYS} 个交易日）</p>`;
     }
     if (state.hasMore && state.items.length) {
       return `<p class="steep-dates-foot muted">下滑加载更早</p>`;
@@ -552,6 +634,7 @@
   function renderDayPanel() {
     const day = selectedDay();
     const cardScrolls = captureCardScrolls();
+    disconnectKlineObservers();
     $("upBody").innerHTML = dayBody(day, "up");
     $("downBody").innerHTML = dayBody(day, "down");
     restoreCardScrolls(cardScrolls);
@@ -592,7 +675,7 @@
       state.hasMore = false;
       return;
     }
-    // 新拉到的更早交易日若涨跌停都是 0，多半已超出东财历史窗口
+    // 新拉到的更早交易日若涨跌停都是 0，多半已超出历史窗口
     const newer = (items || []).slice(prevCount);
     if (newer.length && newer.every((day) => !(day.limit_up_count || 0) && !(day.limit_down_count || 0))) {
       state.hasMore = false;
@@ -675,7 +758,7 @@
         newer.length > 0 &&
         newer.every((day) => !(day.limit_up_count || 0) && !(day.limit_down_count || 0));
       if (newerAllEmpty) {
-        // 超出东财历史窗口：不追加空日期
+        // 超出历史窗口：不追加空日期
         state.days = prevDays;
         state.hasMore = false;
       } else {

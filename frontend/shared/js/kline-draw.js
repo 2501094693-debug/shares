@@ -15,8 +15,13 @@
     return v || fallback;
   }
 
+  let colorsCache = null;
+  let colorsCacheAt = 0;
+
   function chartColors() {
-    return {
+    const now = performance.now();
+    if (colorsCache && now - colorsCacheAt < 2000) return colorsCache;
+    colorsCache = {
       accent: cssVar("--accent", "#2ad4b8"),
       muted: cssVar("--muted", "#8494a8"),
       up: cssVar("--up", "#ff5d6c"),
@@ -28,6 +33,8 @@
       ref: "rgba(132, 148, 168, 0.55)",
       cross: "rgba(232, 238, 247, 0.35)",
     };
+    colorsCacheAt = now;
+    return colorsCache;
   }
 
   function esc(value) {
@@ -295,6 +302,7 @@
     const n = items.length;
     if (!n) return;
     const viewStart = state.viewStart || 0;
+    const lite = !!state.scrubbing;
 
     const maFull = state.maFull || {};
     const maVisible = {};
@@ -302,27 +310,41 @@
       maVisible[line.key] = (maFull[line.key] || []).slice(viewStart, viewStart + n);
     }
 
-    const highs = items.map((d) => Number(d.high)).filter(Number.isFinite);
-    const lows = items.map((d) => Number(d.low)).filter(Number.isFinite);
-    const maNums = [];
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < n; i += 1) {
+      const high = Number(items[i].high);
+      const low = Number(items[i].low);
+      if (Number.isFinite(high) && high > hi) hi = high;
+      if (Number.isFinite(low) && low < lo) lo = low;
+    }
     for (const line of MA_LINES) {
       const vals = maVisible[line.key] || [];
       for (let i = 0; i < vals.length; i += 1) {
         const v = maPoint(vals, i);
-        if (v != null) maNums.push(v);
+        if (v != null) {
+          if (v > hi) hi = v;
+          if (v < lo) lo = v;
+        }
       }
     }
-    const lo = Math.min(...lows, ...(maNums.length ? maNums : lows));
-    const hi = Math.max(...highs, ...(maNums.length ? maNums : highs));
+    if (!Number.isFinite(lo) || !Number.isFinite(hi)) return;
     const { price, volume } = layout;
     const priceScale = buildPriceScale(lo, hi, {
-      tickCount: priceScaleTickCount(price.h),
+      tickCount: lite ? 4 : priceScaleTickCount(price.h),
       padRatio: 0.02,
     });
-    const vols = items.map((d) => Number(d.volume) || 0);
-    const maxVol = Math.max(...vols, 1);
+    const showVol = layout.showVolume !== false && volume.h > 0;
+    let maxVol = 1;
+    if (showVol) {
+      for (let i = 0; i < n; i += 1) {
+        const v = Number(items[i].volume) || 0;
+        if (v > maxVol) maxVol = v;
+      }
+    }
     const slot = price.w / n;
     const bodyW = Math.max(2, Math.min(14, slot * 0.62));
+    const halfBody = bodyW / 2;
     const xAt = (i) => price.x + (i + 0.5) * slot;
     const yAt = (p) =>
       price.y + ((priceScale.max - p) / (priceScale.max - priceScale.min || 1)) * price.h;
@@ -330,49 +352,92 @@
     const yTicks = (priceScale.ticks || []).map(yAt);
     const xTicks = [0, 0.5, 1].map((t) => price.x + price.w * t);
     drawGrid(ctx, price, yTicks, xTicks, colors);
-    if (layout.showVolume !== false && volume.h > 0) {
+    if (showVol) {
       drawGrid(ctx, volume, [volume.y, volume.y + volume.h], xTicks, colors);
     }
 
+    // 分色批量描边/填充，减少 beginPath 次数
+    ctx.lineWidth = 1;
+    ctx.beginPath();
     for (let i = 0; i < n; i += 1) {
       const d = items[i];
       const o = Number(d.open);
       const c = Number(d.close);
       const h = Number(d.high);
       const l = Number(d.low);
-      if (![o, c, h, l].every(Number.isFinite)) continue;
-      const up = c >= o;
-      const color = up ? colors.up : colors.down;
-      const soft = up ? colors.upSoft : colors.downSoft;
+      if (![o, c, h, l].every(Number.isFinite) || c < o) continue;
       const x = xAt(i);
-
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
       ctx.moveTo(x, yAt(h));
       ctx.lineTo(x, yAt(l));
-      ctx.stroke();
+    }
+    ctx.strokeStyle = colors.up;
+    ctx.stroke();
 
+    ctx.beginPath();
+    for (let i = 0; i < n; i += 1) {
+      const d = items[i];
+      const o = Number(d.open);
+      const c = Number(d.close);
+      const h = Number(d.high);
+      const l = Number(d.low);
+      if (![o, c, h, l].every(Number.isFinite) || c >= o) continue;
+      const x = xAt(i);
+      ctx.moveTo(x, yAt(h));
+      ctx.lineTo(x, yAt(l));
+    }
+    ctx.strokeStyle = colors.down;
+    ctx.stroke();
+
+    ctx.strokeStyle = colors.up;
+    for (let i = 0; i < n; i += 1) {
+      const d = items[i];
+      const o = Number(d.open);
+      const c = Number(d.close);
+      if (![o, c].every(Number.isFinite) || c < o) continue;
+      const x = xAt(i);
       const y1 = yAt(Math.max(o, c));
       const y2 = yAt(Math.min(o, c));
-      const bh = Math.max(1, y2 - y1);
-      if (up) ctx.strokeRect(x - bodyW / 2, y1, bodyW, bh);
-      else ctx.fillRect(x - bodyW / 2, y1, bodyW, bh);
+      ctx.strokeRect(x - halfBody, y1, bodyW, Math.max(1, y2 - y1));
+    }
 
-      if (layout.showVolume !== false && volume.h > 0) {
-        const vh = (vols[i] / maxVol) * volume.h;
-        ctx.fillStyle = soft;
-        ctx.fillRect(x - bodyW / 2, volume.y + volume.h - vh, bodyW, vh);
+    ctx.fillStyle = colors.down;
+    for (let i = 0; i < n; i += 1) {
+      const d = items[i];
+      const o = Number(d.open);
+      const c = Number(d.close);
+      if (![o, c].every(Number.isFinite) || c >= o) continue;
+      const x = xAt(i);
+      const y1 = yAt(Math.max(o, c));
+      const y2 = yAt(Math.min(o, c));
+      ctx.fillRect(x - halfBody, y1, bodyW, Math.max(1, y2 - y1));
+    }
+
+    if (showVol) {
+      ctx.fillStyle = colors.upSoft;
+      for (let i = 0; i < n; i += 1) {
+        const d = items[i];
+        const o = Number(d.open);
+        const c = Number(d.close);
+        if (![o, c].every(Number.isFinite) || c < o) continue;
+        const vh = ((Number(d.volume) || 0) / maxVol) * volume.h;
+        ctx.fillRect(xAt(i) - halfBody, volume.y + volume.h - vh, bodyW, vh);
+      }
+      ctx.fillStyle = colors.downSoft;
+      for (let i = 0; i < n; i += 1) {
+        const d = items[i];
+        const o = Number(d.open);
+        const c = Number(d.close);
+        if (![o, c].every(Number.isFinite) || c >= o) continue;
+        const vh = ((Number(d.volume) || 0) / maxVol) * volume.h;
+        ctx.fillRect(xAt(i) - halfBody, volume.y + volume.h - vh, bodyW, vh);
       }
     }
 
     drawMaLines(ctx, maVisible, yAt, xAt, n);
 
-    // 局部极值点标记（峰谷交替，主要峰谷）：只有显式开启 markExtrema 的图才标注，
-    // 日线走势图的峰谷标注只保留在 K线分析主图（company.js 自绘）
+    // 局部极值点标记：滑动中跳过；仅 markExtrema 开启时绘制
     const extrema =
-      state.markExtrema === true && Array.isArray(state.extrema) ? state.extrema : [];
+      !lite && state.markExtrema === true && Array.isArray(state.extrema) ? state.extrema : [];
     if (extrema.length) {
       const dateToLocal = new Map();
       for (let i = 0; i < n; i += 1) {
@@ -383,10 +448,10 @@
         const dkey = String(e?.date || "").slice(0, 10);
         const local = dateToLocal.has(dkey) ? dateToLocal.get(dkey) : -1;
         if (local < 0 || local >= n) continue;
-        const price = Number(e.price);
-        if (!Number.isFinite(price)) continue;
+        const px = Number(e.price);
+        if (!Number.isFinite(px)) continue;
         const x = xAt(local);
-        const y = yAt(price);
+        const y = yAt(px);
         const isPeak = String(e.type || "") === "peak";
         const color = isPeak ? colors.up : colors.down;
         ctx.save();
@@ -405,9 +470,9 @@
       }
     }
 
-    if (hoverIndex != null && hoverIndex >= 0 && hoverIndex < n) {
+    if (!lite && hoverIndex != null && hoverIndex >= 0 && hoverIndex < n) {
       const x = xAt(hoverIndex);
-      const yBottom = layout.showVolume !== false && volume.h > 0 ? volume.y + volume.h : price.y + price.h;
+      const yBottom = showVol ? volume.y + volume.h : price.y + price.h;
       ctx.save();
       ctx.strokeStyle = colors.cross;
       ctx.setLineDash([3, 3]);
@@ -418,7 +483,7 @@
       ctx.restore();
     }
 
-    drawAxesLabels(ctx, layout, priceScale, items, colors);
+    if (!lite) drawAxesLabels(ctx, layout, priceScale, items, colors);
     return { maFull, maVisible, layout };
   }
 
@@ -450,11 +515,16 @@
     if (!box) return;
     const all = state.allItems || [];
     if (absIndex == null || absIndex < 0 || absIndex >= all.length) {
-      box.classList.add("hidden");
-      box.setAttribute("aria-hidden", "true");
-      box.innerHTML = "";
+      if (state.hoverAbsIndex !== null) {
+        state.hoverAbsIndex = null;
+        box.classList.add("hidden");
+        box.setAttribute("aria-hidden", "true");
+        box.innerHTML = "";
+      }
       return;
     }
+    if (state.hoverAbsIndex === absIndex) return;
+    state.hoverAbsIndex = absIndex;
     const d = all[absIndex];
     const row = (label, valueHtml, valueCls = "") =>
       `<span class="chart-hover-item"><span class="k">${esc(label)}</span><span class="v ${valueCls}">${valueHtml}</span></span>`;
@@ -488,17 +558,44 @@
     box.setAttribute("aria-hidden", "false");
   }
 
-  function render(state, hoverIndex = null) {
+  function ensureCanvas(state) {
     const canvas = state.canvas;
     const wrap = state.wrap;
-    if (!canvas || !wrap) return;
-    const dpr = window.devicePixelRatio || 1;
+    if (!canvas || !wrap) return null;
+    // 卡片轮播图：高 DPR 像素量过大，滑动重绘会明显掉帧
+    let dpr = window.devicePixelRatio || 1;
+    if (state.carousel) dpr = Math.min(dpr, 1.25);
     const cssW = Math.max(320, wrap.clientWidth || 640);
     const cssH = Math.max(240, wrap.clientHeight || 320);
-    canvas.width = Math.floor(cssW * dpr);
-    canvas.height = Math.floor(cssH * dpr);
-    const ctx = canvas.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const nextW = Math.floor(cssW * dpr);
+    const nextH = Math.floor(cssH * dpr);
+    const resized = canvas.width !== nextW || canvas.height !== nextH;
+    if (resized) {
+      canvas.width = nextW;
+      canvas.height = nextH;
+      state.ctx = null;
+    }
+    let ctx = state.ctx;
+    if (!ctx) {
+      ctx =
+        canvas.getContext("2d", { desynchronized: true, alpha: true }) ||
+        canvas.getContext("2d");
+      state.ctx = ctx;
+    }
+    if (resized || state.cssW !== cssW || state.cssH !== cssH || state.dpr !== dpr) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    state.cssW = cssW;
+    state.cssH = cssH;
+    state.dpr = dpr;
+    return { ctx, cssW, cssH, dpr };
+  }
+
+  function render(state, hoverIndex = null) {
+    state.pendingHover = hoverIndex;
+    const ready = ensureCanvas(state);
+    if (!ready) return;
+    const { ctx, cssW, cssH } = ready;
     const colors = chartColors();
     ctx.clearRect(0, 0, cssW, cssH);
     ctx.fillStyle = "rgba(4, 8, 14, 0.15)";
@@ -516,14 +613,26 @@
     state.layout = layout;
     drawKlineChart(ctx, layout, win.items, state, colors, hoverIndex);
     syncScrollBar(state);
-    const abs =
-      hoverIndex != null && hoverIndex >= 0
-        ? win.start + hoverIndex
-        : state.allItems.length
-          ? state.allItems.length - 1
-          : null;
-    fillHover(state, abs);
+    // 拖动时间轴/平移时只重绘 K 线，跳过 hover DOM，避免每帧写 innerHTML
+    if (!state.scrubbing) {
+      const abs =
+        hoverIndex != null && hoverIndex >= 0
+          ? win.start + hoverIndex
+          : state.allItems.length
+            ? state.allItems.length - 1
+            : null;
+      fillHover(state, abs);
+    }
     if (state.markExtrema === true) scheduleExtremaForVisible(state);
+  }
+
+  function scheduleRender(state, hoverIndex = null) {
+    state.pendingHover = hoverIndex;
+    if (state.raf) return;
+    state.raf = window.requestAnimationFrame(() => {
+      state.raf = 0;
+      render(state, state.pendingHover);
+    });
   }
 
   function pointerIndex(state, evt) {
@@ -538,11 +647,13 @@
     return Math.min(items.length - 1, Math.max(0, Math.floor(t * items.length)));
   }
 
-  function setViewStart(state, nextStart, hoverIndex = null) {
+  function setViewStart(state, nextStart, hoverIndex = null, { immediate = false } = {}) {
     const win = viewWindow(state);
     const start = Math.min(Math.max(0, Math.round(nextStart)), win.maxStart);
+    if (start === state.viewStart && hoverIndex === state.pendingHover && state.raf) return;
     state.viewStart = start;
-    render(state, hoverIndex);
+    if (immediate) render(state, hoverIndex);
+    else scheduleRender(state, hoverIndex);
   }
 
   function zoomViewport(state, anchorRatio, factor) {
@@ -640,11 +751,13 @@
   function panByPixels(state, dx, canvasWidth) {
     const win = viewWindow(state);
     if (win.maxStart <= 0 || win.size <= 0) return false;
-    const layout = chartLayout(canvasWidth, 300);
-    const barW = layout.price.w / win.size;
+    const priceW = state.layout?.price?.w || chartLayout(canvasWidth, 300).price.w;
+    const barW = priceW / win.size;
     if (barW <= 0) return false;
-    const deltaBars = Math.round(-dx / barW);
+    state.panAcc = (state.panAcc || 0) - dx / barW;
+    const deltaBars = state.panAcc > 0 ? Math.floor(state.panAcc) : Math.ceil(state.panAcc);
     if (!deltaBars) return false;
+    state.panAcc -= deltaBars;
     setViewStart(state, state.viewStart + deltaBars);
     return true;
   }
@@ -652,17 +765,33 @@
   function syncScrollBar(state) {
     const bar = state.scrollBar;
     const wrap = state.scrollWrap;
-    if (!bar) return;
+    if (!bar || state.scrubbing) return;
     const { maxStart, start, total, size } = viewWindow(state);
     const canScroll = total > size && maxStart > 0;
     if (wrap) wrap.classList.toggle("is-disabled", !canScroll);
-    bar.disabled = !canScroll;
-    bar.min = "0";
-    bar.max = String(Math.max(0, maxStart));
-    bar.value = String(start);
+    const nextDisabled = !canScroll;
+    const nextMax = String(Math.max(0, maxStart));
+    const nextVal = String(start);
+    if (bar.disabled !== nextDisabled) bar.disabled = nextDisabled;
+    if (bar.min !== "0") bar.min = "0";
+    if (bar.max !== nextMax) bar.max = nextMax;
+    if (bar.value !== nextVal) bar.value = nextVal;
     const ratio = total > 0 ? Math.min(1, size / total) : 1;
     const thumbPx = Math.max(28, Math.round(48 + ratio * 72));
-    bar.style.setProperty("--thumb-w", `${thumbPx}px`);
+    if (state.thumbPx !== thumbPx) {
+      state.thumbPx = thumbPx;
+      bar.style.setProperty("--thumb-w", `${thumbPx}px`);
+    }
+  }
+
+  function endScrub(state, hoverIdx) {
+    state.scrubbing = false;
+    state.panAcc = 0;
+    if (state.raf) {
+      window.cancelAnimationFrame(state.raf);
+      state.raf = 0;
+    }
+    render(state, hoverIdx);
   }
 
   function bind(state) {
@@ -672,7 +801,19 @@
     let pan = null;
 
     if (state.scrollBar) {
+      const beginScrub = () => {
+        state.scrubbing = true;
+      };
+      const finishScrub = () => {
+        if (!state.scrubbing) return;
+        endScrub(state, null);
+      };
+      state.scrollBar.addEventListener("pointerdown", beginScrub);
+      state.scrollBar.addEventListener("pointerup", finishScrub);
+      state.scrollBar.addEventListener("pointercancel", finishScrub);
+      state.scrollBar.addEventListener("change", finishScrub);
       state.scrollBar.addEventListener("input", () => {
+        state.scrubbing = true;
         hoverIdx = null;
         setViewStart(state, Number(state.scrollBar.value) || 0);
       });
@@ -684,6 +825,7 @@
         const dx = evt.clientX - pan.lastX;
         if (Math.abs(evt.clientX - pan.originX) > 4) pan.moved = true;
         if (pan.moved && Math.abs(dx) >= 1) {
+          state.scrubbing = true;
           hoverIdx = null;
           panByPixels(state, dx, pan.width);
           pan.lastX = evt.clientX;
@@ -693,13 +835,13 @@
       const idx = pointerIndex(state, evt);
       if (idx === hoverIdx) return;
       hoverIdx = idx;
-      render(state, idx);
+      scheduleRender(state, idx);
     };
 
     const onLeave = () => {
       if (pan) return;
       hoverIdx = null;
-      render(state, null);
+      scheduleRender(state, null);
     };
 
     const onDown = (evt) => {
@@ -731,11 +873,12 @@
         /* ignore */
       }
       if (!wasPan) {
+        state.scrubbing = false;
         hoverIdx = pointerIndex(state, evt);
-        render(state, hoverIdx);
+        endScrub(state, hoverIdx);
       } else {
         hoverIdx = null;
-        render(state);
+        endScrub(state, null);
       }
     };
 
@@ -778,7 +921,11 @@
       let timer = 0;
       state.ro = new ResizeObserver(() => {
         window.clearTimeout(timer);
-        timer = window.setTimeout(() => render(state, hoverIdx), 60);
+        timer = window.setTimeout(() => {
+          state.cssW = 0;
+          state.cssH = 0;
+          scheduleRender(state, hoverIdx);
+        }, 60);
       });
       state.ro.observe(wrap);
     }
@@ -834,8 +981,9 @@
     if (!code && items == null) return null;
     if (views.has(cardEl)) {
       const prev = views.get(cardEl);
-      prev.carousel = !!carousel;
-      if (code) prev.code = code;
+      const nextCarousel = !!carousel;
+      const dprChanged = nextCarousel !== prev.carousel;
+      prev.carousel = nextCarousel;
       if (showVolume != null) prev.forceShowVolume = showVolume;
       if (markExtrema != null) {
         prev.markExtrema = Boolean(markExtrema);
@@ -846,9 +994,39 @@
         }
       }
       if (items != null) {
+        if (code) prev.code = code;
         applyItems(prev, normalizeItems(items), { metaText: meta });
-      } else {
-        render(prev);
+        return prev;
+      }
+      if (code && code !== prev.code) {
+        prev.code = code;
+        if (prev.metaEl) prev.metaEl.textContent = "加载中…";
+        if (prev.emptyEl) {
+          prev.emptyEl.textContent = "正在加载日K…";
+          prev.emptyEl.classList.remove("hidden");
+        }
+        loadDayKline(code)
+          .then((pack) => {
+            if (prev.code !== code) return;
+            const src = sourceLabel(pack.source);
+            const metaText = meta || (src ? `日K · 前复权 · ${src}` : "日K · 前复权");
+            applyItems(prev, pack.items || [], { metaText });
+          })
+          .catch((err) => {
+            if (prev.code !== code) return;
+            if (prev.emptyEl) {
+              prev.emptyEl.textContent = err.message || "暂无走势数据";
+              prev.emptyEl.classList.remove("hidden");
+            }
+            if (prev.metaEl) prev.metaEl.textContent = "加载失败";
+          });
+        return prev;
+      }
+      // 已挂载且数据在：仅 carousel/DPR 策略变化时重绘，避免滚动/resize 重复全量渲染
+      if (dprChanged) {
+        prev.cssW = 0;
+        prev.cssH = 0;
+        scheduleRender(prev, prev.pendingHover);
       }
       return prev;
     }

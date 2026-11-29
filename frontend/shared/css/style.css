@@ -8235,6 +8235,9 @@ body.app-shell.steep-page-root .steep-page.market-page {
   max-height: 100%;
   aspect-ratio: var(--steep-card-ar, 0.65);
   align-self: center;
+  content-visibility: auto;
+  contain-intrinsic-size: auto var(--steep-card-h, 70dvh);
+  contain: layout style;
 }
 
 .steep-mini {
@@ -8254,6 +8257,16 @@ body.app-shell.steep-page-root .steep-page.market-page {
 .steep-mini th.num.steep-time,
 .steep-mini td.num.steep-time {
   min-width: 4.8rem;
+}
+
+.steep-reason-line {
+  display: block;
+  margin-top: 0.12rem;
+  color: var(--muted, #6b7280);
+  font-size: 0.78em;
+  line-height: 1.35;
+  font-style: normal;
+  font-weight: 400;
 }
 
 .steep-sw-line {
@@ -14966,18 +14979,15 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   min-height: 0;
   display: grid;
   /*
-   * ???????? = ?K ? ? 0.72??K ????????
-   * ??????????????? JS ???????????/?? ??K ????
-   * ??????????
+   * 左：指数 · 中：日K · 右：上四价前低 / 下四价波动
+   * 日K 列宽约指数的 1.2/0.864；右侧窄栏留给谷值表与波动统计
    */
   grid-template-columns:
     minmax(0, 0.864fr)
     minmax(0, 1.2fr)
-    minmax(168px, 0.45fr);
-  grid-template-rows: auto minmax(120px, 1fr);
-  grid-template-areas:
-    "index  chart side"
-    "panels chart side";
+    minmax(200px, 0.48fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "index chart side";
   gap: 10px;
   height: 100%;
   padding: 0;
@@ -14985,7 +14995,6 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   overflow: hidden;
 }
 
-/* ????? T?????????????K?????????????? */
 .line-compare-side {
   grid-area: side;
   position: relative;
@@ -14998,29 +15007,37 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   overflow: hidden;
 }
 
-.line-compare-panels {
-  grid-area: panels;
-  min-width: 0;
+/* 右上：四价前低（原筹码 / T王位） */
+.line-compare-side > #lcExtremumBox {
+  flex: 1.55 1 0%;
   min-height: 0;
-  height: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  overflow: hidden;
+  height: auto;
+}
+
+/* 右下：四价波动 */
+.line-compare-side > #lcUndulateBox {
+  flex: 0.78 1 0%;
+  min-height: 148px;
+  max-height: 42%;
+  height: auto;
+}
+
+.line-compare-panels {
+  display: none;
 }
 
 .line-compare-index {
   grid-area: index;
   min-width: 0;
   min-height: 0;
-  height: auto;
-  align-self: start;
+  height: 100%;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
 }
 
 .line-compare-index .chart-card--kline {
-  flex: 0 0 auto;
+  flex: 1 1 auto;
   min-height: 0;
   height: auto;
   margin: 0;
@@ -15055,175 +15072,6 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   aspect-ratio: auto;
 }
 
-.line-compare-trader {
-  position: relative;
-  z-index: 3;
-  flex: 0 0 auto;
-  min-width: 0;
-  min-height: 0;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 7px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-panel);
-  overflow: hidden;
-}
-
-.line-compare-trader-head {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex: 0 0 auto;
-  min-width: 0;
-}
-
-.line-compare-trader-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.line-compare-trader-mark {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  flex: 0 0 auto;
-  background: var(--accent);
-}
-
-.line-compare-trader-head h2 {
-  margin: 0;
-  font-family: var(--display);
-  font-size: 0.78rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  line-height: 1.2;
-  color: var(--ink);
-  white-space: nowrap;
-}
-
-.line-compare-trader-range {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-family: var(--mono);
-  font-size: 0.58rem;
-  letter-spacing: 0.02em;
-  line-height: 1.35;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-  max-width: 52%;
-}
-
-.line-compare-trader-range[hidden] {
-  display: none !important;
-}
-
-.line-compare-trader-body {
-  position: relative;
-  z-index: 1;
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-
-.line-compare-trader-body > .lc-undulate-note {
-  margin: 0;
-  font-size: 0.68rem;
-  line-height: 1.35;
-}
-
-.line-compare-trader-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 3px;
-  min-height: 0;
-  flex: 1 1 auto;
-}
-
-.line-compare-trader-cell {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: row;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 3px 5px;
-  border: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
-  border-radius: var(--radius);
-  background: transparent;
-}
-
-.line-compare-trader-cell.is-pnl {
-  background: transparent;
-}
-
-.line-compare-trader-cell.is-pnl.is-up {
-  border-color: rgba(255, 93, 108, 0.3);
-}
-
-.line-compare-trader-cell.is-pnl.is-down {
-  border-color: rgba(61, 214, 140, 0.3);
-}
-
-.line-compare-trader-cell .k {
-  flex: 0 0 auto;
-  color: var(--muted);
-  font-size: 0.58rem;
-  letter-spacing: 0.06em;
-  line-height: 1.25;
-  white-space: nowrap;
-}
-
-.line-compare-trader-cell .v {
-  flex: 1 1 auto;
-  font-family: var(--mono);
-  font-size: 0.72rem;
-  font-weight: 500;
-  color: var(--ink);
-  line-height: 1.25;
-  text-align: right;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.line-compare-trader-cell.is-pnl .v {
-  font-size: 0.76rem;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-}
-
-.line-compare-trader-cell .v.is-up,
-.line-compare-trader-cell.is-pnl.is-up .v {
-  color: var(--up);
-}
-
-.line-compare-trader-cell .v.is-down,
-.line-compare-trader-cell.is-pnl.is-down .v {
-  color: var(--down);
-}
-
-.line-compare-trader-cell .v .muted {
-  font-weight: 400;
-  font-size: 0.62rem;
-}
-
 .line-compare-chart {
   grid-area: chart;
   min-width: 0;
@@ -15251,99 +15099,7 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   min-height: 0;
 }
 
-/*
- * ????JS ??K layout.price ? layout.volume ??
- * ???=???????=??????
- */
-.lc-jetton {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 160px;
-  z-index: 2;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg-panel);
-  overflow: hidden;
-  pointer-events: auto;
-}
-
-.lc-jetton-head {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 2;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 3px 7px 2px;
-  min-height: 0;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(12, 18, 28, 0.55), transparent);
-}
-
-.lc-jetton-head h2 {
-  margin: 0;
-  font-family: var(--display);
-  font-size: 0.72rem;
-  letter-spacing: 0.06em;
-  white-space: nowrap;
-}
-
-.lc-jetton-meta {
-  margin: 0;
-  font-size: 0.58rem;
-  line-height: 1.25;
-  text-align: right;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 68%;
-}
-
-.lc-jetton-wrap {
-  flex: none;
-  position: relative;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-}
-
-.lc-jetton-wrap canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.lc-jetton-wrap .chart-empty {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  padding: 8px;
-  text-align: center;
-  font-size: 0.7rem;
-  pointer-events: none;
-  z-index: 1;
-}
-
-/* ???? display:flex ? .chart-empty.hidden ?????????? hidden ???
-   ???????????????????????????????? */
-.lc-jetton-wrap .chart-empty.hidden {
-  display: none;
-}
-
-/* ??? .charts-deck .chart-card__foot ??????????????? */
+/* 日K 卡隐藏底部滚动条占位，时间轴改由主图交互 */
 .line-compare-chart .chart-card__foot {
   display: none;
 }
@@ -15613,13 +15369,17 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   flex: 0 0 auto;
 }
 
-.line-compare-panels .line-compare-form-meta:empty,
-.line-compare-panels .line-compare-form-error:empty {
+.line-compare-side .line-compare-form-meta:empty,
+.line-compare-side .line-compare-form-error:empty,
+.line-compare-prior .line-compare-form-meta:empty,
+.line-compare-prior .line-compare-form-error:empty {
   display: none;
 }
 
-.line-compare-panels .line-compare-form-meta,
-.line-compare-panels .line-compare-form-error {
+.line-compare-side .line-compare-form-meta,
+.line-compare-side .line-compare-form-error,
+.line-compare-prior .line-compare-form-meta,
+.line-compare-prior .line-compare-form-error {
   margin: 0;
   padding: 4px 9px 0;
   font-size: 0.62rem;
@@ -15629,13 +15389,13 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 .line-compare-extremum {
   position: relative;
   z-index: 3;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
   align-self: stretch;
-  margin-top: auto;
+  margin-top: 0;
   min-width: 0;
   min-height: 0;
   height: auto;
-  max-height: 48%;
+  max-height: none;
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -15748,98 +15508,18 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 .lc-eval {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0;
   min-width: 0;
-}
-
-.lc-eval-now {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-.lc-eval-now-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  padding: 6px 8px 7px;
-  border-radius: 8px;
-  background: rgba(7, 11, 18, 0.45);
-  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-}
-
-.lc-eval-now-item em {
-  font-style: normal;
-  color: var(--muted);
-  font-size: 0.54rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-}
-
-.lc-eval-now-item b {
-  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
-  font-size: 0.92rem;
-  font-weight: 700;
-  line-height: 1.1;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lc-eval-now-item.is-primary {
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent 55%),
-    rgba(7, 11, 18, 0.45);
-}
-
-.lc-eval-now-item.is-primary b {
-  color: var(--accent);
-  font-size: 1.05rem;
-}
-
-.lc-eval-now-item b.change-up {
-  color: var(--up);
-}
-
-.lc-eval-now-item b.change-down {
-  color: var(--down);
-}
-
-.lc-eval-now-item.lc-eval-now-spread b {
-  font-size: 0.78rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lc-eval-section {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
-}
-
-.lc-eval-label {
-  color: var(--muted);
-  font-size: 0.54rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  min-height: 0;
+  height: 100%;
 }
 
 .lc-eval-table-wrap {
   min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
   overflow-x: auto;
-  overflow-y: visible;
+  overflow-y: auto;
   border-radius: 6px;
   border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   background: rgba(7, 11, 18, 0.35);
@@ -15852,14 +15532,15 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   font-size: 0.62rem;
 }
 
+/* 日期 · 价格 · 天数 · 差距 · 总分 */
 .lc-eval-table th:nth-child(1),
 .lc-eval-table td:nth-child(1) {
-  width: 18%;
+  width: 28%;
 }
 
 .lc-eval-table th:nth-child(n + 2),
 .lc-eval-table td:nth-child(n + 2) {
-  width: 11.7%;
+  width: 18%;
 }
 
 .lc-eval-table th,
@@ -17182,40 +16863,29 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
     grid-template-areas:
       "chart"
       "side"
-      "panels"
       "index";
-    grid-template-rows: minmax(280px, 46vh) minmax(220px, auto) minmax(120px, auto) minmax(200px, 32vh);
+    grid-template-rows: minmax(280px, 46vh) minmax(280px, auto) minmax(200px, 32vh);
     overflow: auto;
   }
 
   .line-compare-side {
     height: auto;
-    min-height: 220px;
+    min-height: 280px;
   }
 
-  .line-compare-trader {
-    height: auto !important;
-    min-height: 88px;
-  }
-
-  .lc-jetton {
-    /* ???? JS ???????????? */
-    min-height: 0;
-  }
-
-  .line-compare-trader-grid {
-    min-height: 64px;
-  }
-
-  .line-compare-panels {
-    grid-template-columns: minmax(0, 1fr);
-    overflow: visible;
+  .line-compare-side > #lcExtremumBox,
+  .line-compare-side > .line-compare-undulate,
+  .line-compare-side > #lcUndulateBox,
+  .line-compare-side > .line-compare-extremum {
+    flex: 1 1 auto;
+    max-height: none;
+    min-height: 160px;
   }
 
   .line-compare-extremum {
     margin-top: 0;
     max-height: none;
-    flex: 0 0 auto;
+    flex: 1 1 auto;
   }
 
   .line-compare-index .chart-canvas-wrap,

@@ -16,6 +16,7 @@ KIND_ROTATION = "rotation"
 KIND_SHARES = "shares"
 KIND_MACD = "macd"
 KIND_MACD_RANGE = "macd_range"
+KIND_RATIO = "ratio"
 
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 

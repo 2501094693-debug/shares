@@ -24,7 +24,7 @@
         <div class="top-actions">
           <div id="modeSeg" class="market-seg analysis-mode-seg" role="tablist" aria-label="研判模式">
             <button type="button" id="modeIndustryBtn" data-mode="industry" class="is-active" role="tab" aria-selected="true">行业轮动</button>
-            <button type="button" id="modeShareBtn" data-mode="shares" role="tab" aria-selected="false">个股分析</button>
+            <button type="button" id="modeShareBtn" data-mode="shares" role="tab" aria-selected="false">MACD</button>
           </div>
           <button id="refreshBtn" class="btn ghost" type="button">重新分析</button>
         </div>
@@ -123,7 +123,7 @@
       <div class="judgment-shares" id="sharesView">
         <div class="judgment-shares-panel">
           <header class="judgment-shares-head">
-            <h2>个股分析 · 区间回测</h2>
+            <h2>MACD · 区间回测</h2>
             <span class="judgment-shares-hint" id="sharesHint"></span>
           </header>
           <div class="judgment-shares-toolbar">
@@ -145,7 +145,8 @@
             <label class="field">
               <span class="field-label">排序</span>
               <select id="shareSortSelect" class="field-input" aria-label="股票列表排序">
-                <option value="default">默认顺序</option>
+                <option value="default">默认顺序（评分优先）</option>
+                <option value="rank_desc">评分降序</option>
                 <option value="max_close_gain_desc">最大收盘涨幅降序</option>
                 <option value="max_close_drop_desc">最大收盘跌幅降序</option>
               </select>
@@ -171,13 +172,17 @@
                 <thead>
                   <tr>
                     <th>股票</th>
-                    <th>相对缺口</th>
-                    <th>相对速度</th>
-                    <th>DIF&lt;DEA 段</th>
+                    <th class="num" title="旧 prior 两因子 30% + 结构四因子 70%（峰谷距/炒作/收盘排名/近谷优先），0~100，越高越可能后期涨幅大">评分</th>
+                    <th title="各金叉日往前 240 个交易日算三级峰谷；取 date&lt;信号日 的最近峰，再取 date&lt;峰日 的最近谷">峰谷</th>
+                    <th class="num" title="峰谷齐全后，在[谷日, 峰日]用前复权日线统计涨停/炸板（投机盘口判定逻辑）">涨停/炸板</th>
+                    <th class="num" title="金叉日收盘在截至当日最近 480 个交易日收盘中从高到低的名次，1 为最高">收盘排名</th>
+                    <th>前序窗</th>
                     <th>谷底</th>
-                    <th class="num">下跌加速</th>
-                    <th class="num">上涨加速</th>
+                    <th class="num">下跌段</th>
+                    <th class="num">上涨段</th>
+                    <th class="num">上涨段相对指数</th>
                     <th>后期涨跌</th>
+                    <th>最终涨跌</th>
                   </tr>
                 </thead>
                 <tbody id="shareNearBody"></tbody>
@@ -194,13 +199,17 @@
                 <thead>
                   <tr>
                     <th>股票</th>
-                    <th>相对缺口</th>
-                    <th>相对速度</th>
-                    <th>DIF&lt;DEA 段</th>
+                    <th class="num" title="旧 prior 两因子 30% + 结构四因子 70%（峰谷距/炒作/收盘排名/近谷优先），0~100，越高越可能后期涨幅大">评分</th>
+                    <th title="各金叉日往前 240 个交易日算三级峰谷；取 date&lt;信号日 的最近峰，再取 date&lt;峰日 的最近谷">峰谷</th>
+                    <th class="num" title="峰谷齐全后，在[谷日, 峰日]用前复权日线统计涨停/炸板（投机盘口判定逻辑）">涨停/炸板</th>
+                    <th class="num" title="金叉日收盘在截至当日最近 480 个交易日收盘中从高到低的名次，1 为最高">收盘排名</th>
+                    <th>前序窗</th>
                     <th>谷底</th>
-                    <th class="num">下跌加速</th>
-                    <th class="num">上涨加速</th>
+                    <th class="num">下跌段</th>
+                    <th class="num">上涨段</th>
+                    <th class="num">上涨段相对指数</th>
                     <th>后期涨跌</th>
+                    <th>最终涨跌</th>
                   </tr>
                 </thead>
                 <tbody id="shareUnderBody"></tbody>
@@ -217,6 +226,6 @@
   <script src="/js/shared/orbit-http.js?v=prefetch-20260912"></script>
   <script src="/js/shared/orbit-prefetch.js?v=futures-20260923"></script>
   <script src="/js/shared/nav.js?v=20261123-industry-only"></script>
-  <script src="/js/analysis.js?v=20261125-macd-preset"></script>
+  <script src="/js/analysis.js?v=20261129-rank-v2"></script>
 </body>
 </html>

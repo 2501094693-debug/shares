@@ -29,6 +29,17 @@ from analysis.macd.config import (
 )
 from analysis.macd.range_service import range_service as macd_range_service
 from analysis.macd.service import service as macd_service
+from analysis.ratio.config import (
+    ALLOWED_ADJUSTS as RATIO_ALLOWED_ADJUSTS,
+    DEFAULT_ADJUST as RATIO_ADJUST,
+    DEFAULT_WINDOW as RATIO_WINDOW,
+    DEFAULT_WORKERS as RATIO_WORKERS,
+    DEFAULT_Z_THRESHOLD as RATIO_Z_THRESHOLD,
+    MAX_RANGE_DAYS as RATIO_MAX_RANGE_DAYS,
+    MAX_WORKERS as RATIO_MAX_WORKERS,
+    MIN_WORKERS as RATIO_MIN_WORKERS,
+)
+from analysis.ratio.service import service as ratio_service
 from analysis.rotation.config import DEFAULT_LOOKBACK_DAYS as ROTATION_LOOKBACK_DAYS
 from analysis.rotation.config import MAX_LOOKBACK_DAYS, MIN_LOOKBACK_DAYS
 from analysis.rotation.service import service as rotation_service
@@ -178,9 +189,16 @@ def get_macd_range_screen(
 ):
     """区间内逐日 MACD 金叉筛选。
 
-    命中后对金叉前连续 DIF<DEA 段做 prior_below 加速度；并统计 DIF≥DEA
-    段事后最大收盘涨/跌幅。涨跌基准为信号日收盘；截止日为金叉后首次
-    DIF<DEA（无则最新日）。即将金叉若后续未真正金叉则标无效。
+    命中后对前序窗[DIF<DEA 核段前一日, 信号日]做 prior_below 腿涨跌幅
+    与加速度；上涨腿另算相对指数 up_edge=Σdif、up_mean_abs_dif=
+    mean(|dif|)。各金叉日取往前 240 交易日算三级交替峰谷，再取
+    date<信号日 的最近峰与 date<峰日 的最近谷（extrema_closer / gap / span）。
+    峰谷齐备后，在 [谷日, 峰日] 用前复权日线统计涨停/炸板次数；
+    并给出金叉日收盘在截至当日最近 480 个交易日收盘中从高到低的名次。
+    排序分 rank_score=旧 prior 两因子 30% + 结构四因子 70%
+    （峰谷距紧凑 / 少炒作 / 收盘偏后 / 近谷优先；近峰需紧凑且少炒作）。
+    并统计 DIF≥DEA 段事后最大收盘涨/跌幅。涨跌基准为信号日收盘；截止日
+    为金叉后首次 DIF<DEA（无则最新日）。即将金叉若后续未真正金叉则标无效。
     ``refresh=0`` 复用同参数新鲜结果；``refresh=1`` 清缓存重跑。
     """
     band_abs = abs(float(band))
@@ -235,6 +253,67 @@ def get_macd_range_screen(
             w_prior=float(w_prior),
             w_div=float(w_div),
             cross_type=cross_type_key,
+            force=refresh == "1",
+            workers=workers,
+        )
+        return ok(payload)
+    except ValueError as exc:
+        return err(str(exc), 400)
+    except Exception as exc:  # noqa: BLE001
+        return err(str(exc), 500)
+
+
+@router.get("/api/screen/ratio")
+def get_ratio_screen(
+    beg: str = Query(
+        ...,
+        description=f"区间起始日 YYYY-MM-DD（跨度约不超过 {RATIO_MAX_RANGE_DAYS} 个交易日）",
+    ),
+    end: str = Query("", description="区间结束日；空=最新交易日"),
+    window: int = Query(RATIO_WINDOW, description="回看交易日（不含当日），默认 60"),
+    threshold: float = Query(RATIO_Z_THRESHOLD, description="|z| 阈值，默认 3"),
+    adjust: str = Query(RATIO_ADJUST, description="复权方式：qfq / hfq / none"),
+    refresh: str = Query("0", description="1=强制重算"),
+    workers: int = Query(
+        RATIO_WORKERS,
+        ge=RATIO_MIN_WORKERS,
+        le=RATIO_MAX_WORKERS,
+        description="并发线程数",
+    ),
+):
+    """主板等（排除创业板/科创板/ST/退市）区间内逐日成交量 z。
+
+    对每只股票每个交易日用近 ``window`` 日成交量均值、标准差算 z；
+    按日分开列出 z>阈值 与 z<-阈值 的股票。``refresh=0`` 复用新鲜缓存。
+    """
+    try:
+        beg_key = _iso(str(beg or "").strip())
+    except ValueError as exc:
+        return err(f"beg 格式错误：{exc}", 400)
+    end_key = str(end or "").strip()
+    if end_key:
+        try:
+            end_key = _iso(end_key)
+        except ValueError as exc:
+            return err(f"end 格式错误：{exc}", 400)
+    if end_key and beg_key > end_key:
+        return err("beg 不能晚于 end", 400)
+    if window < 2:
+        return err("window 须 ≥ 2", 400)
+    adjust_key = str(adjust or "").strip().lower() or RATIO_ADJUST
+    if adjust_key not in RATIO_ALLOWED_ADJUSTS:
+        return err(f"adjust 须为 {RATIO_ALLOWED_ADJUSTS} 之一", 400)
+    thr = abs(float(threshold))
+    if thr <= 0:
+        return err("threshold 须 > 0", 400)
+
+    try:
+        payload = ratio_service.run_or_poll(
+            beg=beg_key,
+            end=end_key,
+            window=int(window),
+            z_threshold=thr,
+            adjust=adjust_key,
             force=refresh == "1",
             workers=workers,
         )

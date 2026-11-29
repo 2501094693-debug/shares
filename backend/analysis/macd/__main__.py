@@ -84,11 +84,24 @@ def _print_hit(row: dict[str, Any], *, prefix: str = "命中") -> None:
             f"  [{prefix}] {row.get('code')} {row.get('name') or ''}  "
             f"信号日={row.get('signal_day') or '—'}  "
             f"信号={row.get('macd_signal') or '—'}  "
-            f"DIF<DEA={row.get('beg') or '—'}~{row.get('end') or '—'} "
+            f"前序窗={row.get('beg') or '—'}~{row.get('end') or '—'} "
             f"({row.get('count') or 0}日)  "
             f"谷底={row.get('trough_date') or '—'}@{_fmt_score(row.get('trough_close'))}  "
+            f"跌幅={_fmt_pct(row.get('down_chg'))}  "
+            f"涨幅={_fmt_pct(row.get('up_chg'))}  "
+            f"涨edge={_fmt_pct(row.get('up_edge'))}  "
+            f"涨|dif|={_fmt_pct(row.get('up_mean_abs_dif'))}  "
             f"跌加速={_fmt_accel(row.get('down_accel'))}  "
-            f"涨加速={_fmt_accel(row.get('up_accel'))}"
+            f"涨加速={_fmt_accel(row.get('up_accel'))}  "
+            f"峰谷={row.get('extrema_closer_label') or '—'} "
+            f"峰={row.get('extrema_peak_date') or '—'}@{_fmt_score(row.get('extrema_peak_price'))} "
+            f"谷={row.get('extrema_trough_date') or '—'}@{_fmt_score(row.get('extrema_trough_price'))} "
+            f"差距={_fmt_pct(row.get('extrema_gap_pct'))} "
+            f"峰谷距={_fmt_pct(row.get('extrema_span_pct'))}  "
+            f"涨停={row.get('limit_up_count') if row.get('limit_up_count') is not None else '—'} "
+            f"炸板={row.get('broken_count') if row.get('broken_count') is not None else '—'}  "
+            f"收盘排名={row.get('close_rank') if row.get('close_rank') is not None else '—'}"
+            f"/{row.get('close_rank_n') if row.get('close_rank_n') is not None else '—'}"
         )
         return
     _log(
@@ -121,8 +134,9 @@ def _print_table(items: list[dict[str, Any]], *, limit: int = 50) -> None:
     if has_gain:
         _log(
             f"  {'#':>3} {'信号日':<10} {'代码':<8} {'名称':<8} {'信号':<8} "
+            f"{'评分':>6} {'涨停':>4} {'炸板':>4} {'收排名':>6} "
             f"{'收盘最大涨':>10} {'收盘最大跌':>10} {'截止日涨跌':>10} "
-            f"{'跌加速':>9} {'涨加速':>9}"
+            f"{'跌幅':>8} {'涨幅':>8} {'跌加速':>9} {'涨加速':>9}"
         )
         for i, row in enumerate(items[:limit], 1):
             name = str(row.get("name") or "")[:8]
@@ -131,12 +145,21 @@ def _print_table(items: list[dict[str, Any]], *, limit: int = 50) -> None:
                 end_s = "无效"
             else:
                 end_s = _fmt_pct(row.get("end_close_gain"))
+            lu = row.get("limit_up_count")
+            br = row.get("broken_count")
+            cr = row.get("close_rank")
             _log(
                 f"  {i:>3} {str(row.get('signal_day') or '')[:10]:<10} "
                 f"{row.get('code', ''):<8} {name:<8} {sig:<8} "
+                f"{_fmt_score(row.get('rank_score')):>6} "
+                f"{(str(lu) if lu is not None else '—'):>4} "
+                f"{(str(br) if br is not None else '—'):>4} "
+                f"{(str(cr) if cr is not None else '—'):>6} "
                 f"{_fmt_pct(row.get('max_close_gain')):>10} "
                 f"{_fmt_pct(row.get('max_close_drop')):>10} "
                 f"{end_s:>10} "
+                f"{_fmt_pct(row.get('down_chg')):>8} "
+                f"{_fmt_pct(row.get('up_chg')):>8} "
                 f"{_fmt_accel(row.get('down_accel')):>9} "
                 f"{_fmt_accel(row.get('up_accel')):>9}"
             )
@@ -278,6 +301,11 @@ def main() -> None:
         help="信号类别：all=全部 / under=水下类 / over=水上类",
     )
     parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS)
+    parser.add_argument(
+        "--fit-weights",
+        action="store_true",
+        help="区间模式下用本次命中行拟合排序权重并落盘",
+    )
     parser.add_argument("--codes", type=str, default="", help="逗号分隔代码，仅测这些")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--top", type=int, default=50, help="表格展示条数（不影响写入分组）")
@@ -407,6 +435,7 @@ def main() -> None:
             w_div=args.w_div,
             cross_type=args.cross_type,
             workers=args.workers,
+            fit_rank=bool(args.fit_weights),
             on_update=on_update,
         )
     else:

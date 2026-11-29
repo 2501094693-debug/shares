@@ -4,7 +4,7 @@
   const PAGE_SUB_INDUSTRY =
     "按交易日复盘申万三级行业轮动：上涨/待涨/领涨均按所选交易日切片；行情与主力净流入（当日/5日/10日）回溯至该日。点击行业进入行情树";
   const PAGE_SUB_SHARES =
-    "按区间回测 MACD 水下金叉 / 即将水下金叉：涨跌截至 DIF≥DEA 后首个 DIF<DEA；即将金叉未成立则标无效；点击股票进入公司详情";
+    "按区间回测 MACD 水下金叉 / 即将水下金叉：涨跌截至 DIF≥DEA 后首个 DIF<DEA；即将金叉未成立则标无效；评分=旧 prior 30%+结构 70%（峰谷距/炒作/收盘排名/近谷）；峰谷区间计涨停/炸板，金叉日收盘看近 480 日排名；点击股票进入公司详情";
   const SHARE_MACD_PRESETS = [
     { key: "10,20,7", fast: 10, slow: 20, signal: 7 },
     { key: "12,26,9", fast: 12, slow: 26, signal: 9 },
@@ -117,6 +117,12 @@
     if (n >= 70) return "up";
     if (n <= 60) return "down";
     return "flat";
+  }
+
+  function fmtRank(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    return n.toFixed(1);
   }
 
   function tone(value) {
@@ -694,8 +700,17 @@
 
   function sortShareItems(items) {
     const mode = shares.sort || "default";
-    if (mode !== "max_close_gain_desc" && mode !== "max_close_drop_desc") return items || [];
+    if (mode === "default") return items || [];
     const list = [...(items || [])];
+    if (mode === "rank_desc") {
+      list.sort((a, b) => {
+        const diff = compareShareSortValues(a.rank_score, b.rank_score);
+        if (diff) return diff;
+        return String(a.code || "").localeCompare(String(b.code || ""));
+      });
+      return list;
+    }
+    if (mode !== "max_close_gain_desc" && mode !== "max_close_drop_desc") return items || [];
     list.sort((a, b) => {
       let diff = 0;
       if (mode === "max_close_gain_desc") {
@@ -767,42 +782,97 @@
     if (countEl) countEl.textContent = items.length;
 
     if (!items.length) {
-      body.innerHTML = `<tr class="is-empty"><td colspan="8">今天没有${title}股票</td></tr>`;
+      body.innerHTML = `<tr class="is-empty"><td colspan="12">今天没有${title}股票</td></tr>`;
       return;
     }
 
     body.innerHTML = items.map((row) => {
-      const gapOk = row.near_by_relative_gap === true;
-      const velOk = row.near_by_prediction === true;
       const invalid = row.valid === false || row.judgment_failed === true;
       const endGain = fmtGainPct(row.end_close_gain);
       const maxGain = fmtGainPct(row.max_close_gain);
       const maxDrop = fmtGainPct(row.max_close_drop);
       const troughDate = row.trough_date ? fmtShortDate(row.trough_date) : "—";
       const troughClose = Number.isFinite(row.trough_close) ? Number(row.trough_close).toFixed(2) : "—";
+      const downChg = fmtGainPct(row.down_chg);
+      const upChg = fmtGainPct(row.up_chg);
       const downAccel = Number.isFinite(row.down_accel) ? Number(row.down_accel).toFixed(4) : "—";
       const upAccel = Number.isFinite(row.up_accel) ? Number(row.up_accel).toFixed(4) : "—";
+      const upEdge = fmtGainPct(row.up_edge);
+      const upMad = fmtGainPct(row.up_mean_abs_dif);
+      const pxLabel = row.extrema_closer === "peak" ? "近峰" : row.extrema_closer === "trough" ? "近谷" : "—";
+      const pxPeak = row.extrema_peak_date
+        ? `${fmtShortDate(row.extrema_peak_date)} @ ${Number.isFinite(row.extrema_peak_price) ? Number(row.extrema_peak_price).toFixed(2) : "—"}`
+        : "—";
+      const pxTrough = row.extrema_trough_date
+        ? `${fmtShortDate(row.extrema_trough_date)} @ ${Number.isFinite(row.extrema_trough_price) ? Number(row.extrema_trough_price).toFixed(2) : "—"}`
+        : "—";
+      const pxGap = fmtGainPct(row.extrema_gap_pct);
+      const pxSpan = fmtGainPct(row.extrema_span_pct);
+      const pxTone = row.extrema_closer === "trough" ? "up" : row.extrema_closer === "peak" ? "down" : "";
+      const boardBeg = row.board_beg ? fmtShortDate(row.board_beg) : "";
+      const boardEnd = row.board_end ? fmtShortDate(row.board_end) : "";
+      const boardSpan = boardBeg && boardEnd ? `${boardBeg} → ${boardEnd}` : "—";
+      const limitUp = Number.isFinite(row.limit_up_count) ? String(row.limit_up_count) : "—";
+      const broken = Number.isFinite(row.broken_count) ? String(row.broken_count) : "—";
+      const closeRank = Number.isFinite(row.close_rank) ? String(row.close_rank) : "—";
+      const closeRankN = Number.isFinite(row.close_rank_n) && row.close_rank_n > 0
+        ? String(row.close_rank_n)
+        : (Number.isFinite(row.close_rank_bars) ? String(row.close_rank_bars) : "480");
       const endLabel = row.end_date ? fmtShortDate(row.end_date) : "—";
+      const asofLabel = row.asof_end_date ? fmtShortDate(row.asof_end_date) : "—";
+      const asofMaxGain = fmtGainPct(row.asof_max_close_gain);
+      const asofMaxDrop = fmtGainPct(row.asof_max_close_drop);
+      const asofEndGain = fmtGainPct(row.asof_end_close_gain);
       const gainCell = invalid
         ? `<span data-tone="down">无效</span><br><span class="muted">金叉未成立</span>`
         : `<span data-tone="${tone(row.max_close_gain)}">涨 ${maxGain}（${esc(row.max_close_date ? fmtShortDate(row.max_close_date) : "—")}）</span><br>
           <span data-tone="${tone(row.max_close_drop)}">跌 ${maxDrop}（${esc(row.max_close_drop_date ? fmtShortDate(row.max_close_drop_date) : "—")}）</span><br>
           <span class="muted">截止 ${endGain}（${esc(endLabel)}）</span>`;
+      const finalCell = invalid
+        ? `<span class="muted">—</span>`
+        : `<span data-tone="${tone(row.asof_max_close_gain)}">涨 ${asofMaxGain}（${esc(row.asof_max_close_date ? fmtShortDate(row.asof_max_close_date) : "—")}）</span><br>
+          <span data-tone="${tone(row.asof_max_close_drop)}">跌 ${asofMaxDrop}（${esc(row.asof_max_close_drop_date ? fmtShortDate(row.asof_max_close_drop_date) : "—")}）</span><br>
+          <span class="muted">截止 ${asofEndGain}（${esc(asofLabel)}）</span>`;
       return `<tr class="is-row is-clickable${invalid ? " is-invalid" : ""}" data-code="${esc(row.code)}" data-name="${esc(row.name || row.code)}" title="${esc(row.name || row.code)} 点击查看公司详情">
         <td>
           <div class="share-name"><strong>${esc(row.name || row.code)}</strong></div>
           <div class="share-code">${esc(row.code)}</div>
         </td>
-        <td class="share-bool" data-tone="${gapOk ? "up" : "down"}">${gapOk ? "满足" : "不满足"}</td>
-        <td class="share-bool" data-tone="${velOk ? "up" : "down"}">${velOk ? "满足" : "不满足"}</td>
+        <td class="num" data-tone="${scoreTone(row.rank_score)}"><strong>${fmtRank(row.rank_score)}</strong></td>
+        <td class="share-kv">
+          <span data-tone="${pxTone}"><strong>${esc(pxLabel)}</strong></span><br>
+          <span class="muted">峰 ${esc(pxPeak)}</span><br>
+          <span class="muted">谷 ${esc(pxTrough)}</span><br>
+          <span class="muted">差 ${esc(pxGap)} · 距 ${esc(pxSpan)}</span>
+        </td>
+        <td class="num">
+          <span>涨停 ${esc(limitUp)}</span><br>
+          <span class="muted">炸板 ${esc(broken)}</span><br>
+          <span class="muted">${esc(boardSpan)}</span>
+        </td>
+        <td class="num">
+          <strong>${esc(closeRank)}</strong><br>
+          <span class="muted">/ ${esc(closeRankN)}</span>
+        </td>
         <td>
           <div class="share-kv">${esc(row.beg || "—")} → ${esc(row.end || "—")}</div>
           <div class="share-kv muted">${Number(row.count || 0)} 日</div>
         </td>
         <td class="share-kv">${troughDate}<br>${troughClose}</td>
-        <td class="num" data-tone="${tone(row.down_accel)}">${esc(downAccel)}</td>
-        <td class="num" data-tone="${tone(row.up_accel)}">${esc(upAccel)}</td>
+        <td class="num">
+          <span data-tone="${tone(row.down_chg)}">${esc(downChg)}</span><br>
+          <span class="muted" data-tone="${tone(row.down_accel)}">加速 ${esc(downAccel)}</span>
+        </td>
+        <td class="num">
+          <span data-tone="${tone(row.up_chg)}">${esc(upChg)}</span><br>
+          <span class="muted" data-tone="${tone(row.up_accel)}">加速 ${esc(upAccel)}</span>
+        </td>
+        <td class="num">
+          <span data-tone="${tone(row.up_edge)}">edge ${esc(upEdge)}</span><br>
+          <span class="muted">|dif| ${esc(upMad)}</span>
+        </td>
         <td class="share-kv">${gainCell}</td>
+        <td class="share-kv">${finalCell}</td>
       </tr>`;
     }).join("");
   }

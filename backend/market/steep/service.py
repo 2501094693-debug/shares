@@ -1,5 +1,6 @@
 """最近几个交易日的涨停 / 跌停，按天分开。
 
+主源同花顺涨停聚焦（约一年）；失败时近窗口回退东财。
 交易时段只重拉当日池，其余交易日走磁盘缓存；非交易时段全部走缓存。
 缓存未命中时仍会拉一次并落盘。
 """
@@ -10,6 +11,7 @@ import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from typing import Any
 
 from company.line.session import cn_now, is_cn_market_live
@@ -18,18 +20,21 @@ from core.paths import STEEP_CACHE_DIR, ensure_cache_dirs
 from market.industry.service import service as industry_service
 
 from .calendar import recent_trade_dates
-from .em_pool import fetch_day_pools
+from .em_pool import fetch_day_pools as fetch_em_day_pools
+from .ths_pool import ThsDateError, fetch_day_pools as fetch_ths_day_pools
 
 _LIVE_TTL = 20
 _RECENT_TTL = 30
 _SW_MAP_TTL = 600
-_CACHE_VERSION = 1
+_CACHE_VERSION = 2
 _MIN_DAYS = 1
-# 东财涨停/跌停池历史大约只保留近 30 个交易日，再早接口返回空池
-_MAX_DAYS = 30
+# 同花顺涨停聚焦大约保留近一年；按交易日上限取 240
+_MAX_DAYS = 240
 DEFAULT_DAYS = 15
 MAX_DAYS = _MAX_DAYS
 _LITE_KEEP_DAYS = 1
+# 东财池大约只剩近 30 个交易日，超出再回退无意义
+_EM_FALLBACK_DAYS = 30
 
 
 def _clamp_days(days: int) -> int:
@@ -120,7 +125,7 @@ class SteepService:
 
     def _fetch_day(self, date_raw: str) -> tuple[dict[str, Any], str | None]:
         try:
-            row = fetch_day_pools(date_raw)
+            row = _fetch_day_pools(date_raw)
         except Exception as exc:  # noqa: BLE001
             cached = self._cached_day(date_raw)
             if cached is not None:
@@ -159,6 +164,7 @@ class SteepService:
         if len(raw) != 8 or not raw.isdigit():
             return _empty_day(raw or "00000000")
         _, row, _ = self._one(raw, force)
+        _attach_sw([row])
         return row
 
     def recent(
@@ -184,7 +190,8 @@ class SteepService:
         dates = recent_trade_dates(days)
         errors: list[str] = []
 
-        workers = min(8, max(1, len(dates)))
+        # 同花顺对并发较敏感，天数多时压低并行
+        workers = min(4 if days > 30 else 6, max(1, len(dates)))
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futs = [pool.submit(self._one, date, force) for date in dates]
             fetched = [fut.result() for fut in futs]
@@ -204,11 +211,35 @@ class SteepService:
             "limit_down_total": sum(row["limit_down_count"] for row in items),
             "items": items,
             "errors": errors,
-            "note": "东财涨停池 / 跌停池，行业=申万一/二/三级",
+            "note": "同花顺涨停聚焦（约一年），失败近窗回退东财；行业=申万一/二/三级",
+            "source": "ths",
         }
 
 
 _SW_MAP: tuple[float, dict[str, dict[str, str]]] | None = None
+
+
+def _within_em_window(date_raw: str) -> bool:
+    try:
+        day = datetime.strptime(date_raw, "%Y%m%d").date()
+    except ValueError:
+        return False
+    delta = (cn_now().date() - day).days
+    return 0 <= delta <= _EM_FALLBACK_DAYS + 14
+
+
+def _fetch_day_pools(date_raw: str) -> dict[str, Any]:
+    try:
+        return fetch_ths_day_pools(date_raw)
+    except Exception as exc:
+        # 同花顺窗口外 / 临时失败：近 30 个交易日可回退东财
+        if isinstance(exc, ThsDateError) and not _within_em_window(date_raw):
+            raise
+        if not _within_em_window(date_raw):
+            raise
+        row = fetch_em_day_pools(date_raw)
+        row["source"] = "em"
+        return row
 
 
 def _sw_map() -> dict[str, dict[str, str]]:

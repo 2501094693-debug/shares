@@ -16977,11 +16977,6 @@ const lcEls = {
   undulateBox: document.getElementById("lcUndulateBox"),
   undulateStats: document.getElementById("lcUndulateStats"),
   undulateMeta: document.getElementById("lcUndulateMeta"),
-  jettonPane: document.getElementById("lcJettonPane"),
-  jettonWrap: document.getElementById("lcJettonWrap"),
-  jettonChart: document.getElementById("lcJettonChart"),
-  jettonEmpty: document.getElementById("lcJettonEmpty"),
-  jettonMeta: document.getElementById("lcJettonMeta"),
   extremumBox: document.getElementById("lcExtremumBox"),
   extremumBody: document.getElementById("lcExtremumBody"),
   extremumMeta: document.getElementById("lcExtremumMeta"),
@@ -17395,7 +17390,6 @@ async function refreshLcComparePane({ force = false } = {}) {
   if (lcComboMetricState !== "compare") return;
   void refreshLcUndulate({ force });
   void refreshLcEvaluate({ force });
-  void refreshLcTrader({ force });
   const sync =
     window.LineCompare?.syncPaneWithKline ||
     (window.LineCompare?.ensurePane
@@ -17481,7 +17475,7 @@ function refreshLcPvAxes({ force = false } = {}) {
   renderLcPvAxes();
 }
 
-/** T王等侧栏区间：优先点选区间；仅点起点时取可见窗口首日→起点；否则可见窗口 */
+/** 侧栏区间：优先点选区间；仅点起点时取可见窗口首日→起点；否则可见窗口 */
 function lcPositionRange() {
   const pick = lcChartState.rangePick || {};
   if (pick.a && pick.b) {
@@ -17501,27 +17495,8 @@ function lcPositionRange() {
   };
 }
 
-/**
- * T王区间默认：
- * 点选区间优先；仅点终点时取可见窗口首日→终点；否则可见窗口。
- */
-async function refreshLcTrader({ force = false } = {}) {
-  const load = window.LineCompare?.loadTrader;
-  if (typeof load !== "function" || !code) return;
-  const range = lcPositionRange();
-  if (!range || !/^\d{4}-\d{2}-\d{2}$/.test(range.beg || "")) return;
-  const end = range.end || range.beg;
-  try {
-    await load({ code, beg: range.beg, end, force });
-  } catch {
-    /* T王失败不阻塞主图 */
-  }
-}
-
 let lcUndulateTimer = 0;
 let lcEvaluateTimer = 0;
-let lcTraderTimer = 0;
-let lcJettonTimer = 0;
 
 /** 四价前低 / 四价波动评估（/api/stocks/line-evaluate） */
 const lcEvaluateState = {
@@ -17532,28 +17507,6 @@ const lcEvaluateState = {
   gen: 0,
 };
 
-const lcJettonState = {
-  loading: false,
-  loadingSince: 0,
-  gen: 0,
-  key: "",
-  pendingKey: "",
-  centers: [],
-  H: [],
-  stats: null,
-  meta: null,
-  close: null,
-  // 筹码接口是不复权价；画到前复权日K上时按末日价差整体平移
-  shift: 0,
-  error: "",
-  abort: null,
-  watchdog: 0,
-};
-
-/** 筹码快照最多回溯的交易日数；服务端从上市起累积，这里只用于定位取数日 */
-const LC_JETTON_MAX_BARS = 120;
-const LC_JETTON_TIMEOUT_MS = 25000;
-
 /** 视窗变化后延迟同步波动统计，避免拖动/缩放时请求风暴 */
 function scheduleLcUndulate(delay = 320) {
   if (!lcChartState.visible) return;
@@ -17562,8 +17515,6 @@ function scheduleLcUndulate(delay = 320) {
     void refreshLcUndulate();
   }, delay);
   scheduleLcEvaluate(delay);
-  scheduleLcTrader(delay);
-  scheduleLcJetton(delay);
 }
 
 /** 视窗/点选变化后延迟刷新四价前低评估 */
@@ -17573,461 +17524,6 @@ function scheduleLcEvaluate(delay = 320) {
   lcEvaluateTimer = window.setTimeout(() => {
     void refreshLcEvaluate();
   }, delay);
-}
-
-/** 视窗/点选变化后延迟同步 T王 */
-function scheduleLcTrader(delay = 320) {
-  if (!lcChartState.visible) return;
-  window.clearTimeout(lcTraderTimer);
-  lcTraderTimer = window.setTimeout(() => {
-    void refreshLcTrader();
-  }, delay);
-}
-
-/** 视窗/点选变化后延迟同步筹码峰 */
-function scheduleLcJetton(delay = 320) {
-  if (!lcChartState.visible) return;
-  window.clearTimeout(lcJettonTimer);
-  lcJettonTimer = window.setTimeout(() => {
-    void refreshLcJetton();
-  }, delay);
-}
-
-/** 把 [beg,end] 裁到 allItems 内，且最多 LC_JETTON_MAX_BARS 根 */
-function lcJettonClampRange(beg, end) {
-  const all = lcChartState.allItems || [];
-  if (!all.length) return null;
-  const dates = all.map((d) => String(d?.time || "").slice(0, 10));
-  let i1 = dates.indexOf(String(end || "").slice(0, 10));
-  if (i1 < 0) i1 = dates.length - 1;
-  let i0 = dates.indexOf(String(beg || "").slice(0, 10));
-  if (i0 < 0) i0 = Math.max(0, i1 - LC_JETTON_MAX_BARS + 1);
-  if (i0 > i1) {
-    const t = i0;
-    i0 = i1;
-    i1 = t;
-  }
-  if (i1 - i0 + 1 > LC_JETTON_MAX_BARS) i0 = i1 - LC_JETTON_MAX_BARS + 1;
-  const b = dates[i0];
-  const e = dates[i1];
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(b) || !/^\d{4}-\d{2}-\d{2}$/.test(e)) return null;
-  return { beg: b, end: e };
-}
-
-/** 筹码取数日：点选终点优先，否则可见窗口末日 */
-function lcJettonRange() {
-  const pick = lcChartState.rangePick || {};
-  if (pick.a && pick.b) {
-    const lo = pick.a <= pick.b ? pick.a : pick.b;
-    const hi = pick.a <= pick.b ? pick.b : pick.a;
-    return lcJettonClampRange(lo, hi);
-  }
-  const win = lcChartViewWindow();
-  const items = win.items || [];
-  if (!items.length) return null;
-  const end = String(items[items.length - 1]?.time || "").slice(0, 10);
-  const endAbs = (Number(win.start) || 0) + items.length - 1;
-  const begAbs = Math.max(0, endAbs - LC_JETTON_MAX_BARS + 1);
-  const all = lcChartState.allItems || [];
-  const beg = String(all[begAbs]?.time || "").slice(0, 10);
-  return lcJettonClampRange(beg, end);
-}
-
-function setLcJettonEmpty(msg, { empty = false } = {}) {
-  if (!lcEls.jettonEmpty) return;
-  if (!empty) {
-    // 清空文案，避免样式失效/重绘时残留「筹码加载中…」
-    lcEls.jettonEmpty.textContent = "";
-    lcEls.jettonEmpty.classList.add("hidden");
-    lcEls.jettonEmpty.setAttribute("aria-hidden", "true");
-    return;
-  }
-  lcEls.jettonEmpty.textContent = msg || "暂无筹码";
-  lcEls.jettonEmpty.classList.remove("hidden");
-  lcEls.jettonEmpty.removeAttribute("aria-hidden");
-}
-
-function lcKlinePriceScaleForItems(items, priceH) {
-  const list = Array.isArray(items) ? items : [];
-  const highs = list.map((d) => Number(d.high)).filter(Number.isFinite);
-  const lows = list.map((d) => Number(d.low)).filter(Number.isFinite);
-  if (!highs.length || !lows.length) {
-    return buildPriceScale(0, 1, { tickCount: priceScaleTickCount(priceH), padRatio: 0.02 });
-  }
-  const maBundle = getKlineMaBundle(
-    lcChartState.allItems,
-    lcChartState.viewStart,
-    Number(lcChartState.viewSize) || list.length
-  );
-  const maNums = [];
-  for (const line of KLINE_MA_LINES) {
-    const vals = (maBundle.visible && maBundle.visible[line.key]) || [];
-    for (let i = 0; i < vals.length; i += 1) {
-      const v = maPoint(vals, i);
-      if (v != null) maNums.push(v);
-    }
-  }
-  const lo = Math.min(...lows, ...(maNums.length ? maNums : lows));
-  const hi = Math.max(...highs, ...(maNums.length ? maNums : highs));
-  return buildPriceScale(lo, hi, {
-    tickCount: priceScaleTickCount(priceH),
-    padRatio: 0.02,
-  });
-}
-
-/**
- * 右下角「四价波动」高度：占满筹码峰底到侧栏底之间的空间。
- */
-function syncLcExtremumSlot() {
-  const side = lcEls.jettonPane?.parentElement;
-  const jettonPane = lcEls.jettonPane;
-  const slot =
-    side?.querySelector(".line-compare-extremum") ||
-    lcEls.undulateBox ||
-    document.getElementById("lcUndulateBox");
-  if (!side || !slot || !jettonPane) return false;
-
-  const sideH = side.clientHeight;
-  if (sideH < 80) return false;
-
-  const jettonTop = Number.parseFloat(jettonPane.style.top) || jettonPane.offsetTop || 0;
-  const jettonH = Number.parseFloat(jettonPane.style.height) || jettonPane.offsetHeight || 0;
-  const jettonBottom = Math.round(jettonTop + jettonH);
-  const gap = 8;
-  /* 侧栏底到筹码底之间的空隙；至少留一截可滚动区 */
-  const avail = Math.max(88, sideH - jettonBottom - gap);
-  const maxPx = `${avail}px`;
-  let changed = false;
-  if (slot.style.height !== maxPx) {
-    slot.style.height = maxPx;
-    changed = true;
-  }
-  if (slot.style.maxHeight !== maxPx) {
-    slot.style.maxHeight = maxPx;
-    changed = true;
-  }
-  return changed;
-}
-
-/**
- * 把筹码峰框对齐日K：顶=价格区顶，底=成交量柱顶（高度=价格纵轴）。
- */
-function syncLcJettonGeometry() {
-  const dayWrap = lcEls.chartWrap;
-  const jettonPane = lcEls.jettonPane;
-  const side = jettonPane?.parentElement;
-  if (!dayWrap || !jettonPane || !side) return false;
-
-  const dw = dayWrap.clientWidth;
-  const dh = dayWrap.clientHeight;
-  if (dw < 32 || dh < 32) return false;
-
-  const metric = lcComboMetricState;
-  const fundflow =
-    metric === "fundflow" ||
-    metric === "margin" ||
-    metric === "compare" ||
-    isLcMacdFamily(metric);
-  const layout = chartLayout(dw, dh, { combo: true, fundflow });
-  const price = layout?.price;
-  const volume = layout?.volume;
-  if (!price || !volume) return false;
-
-  // 价格区顶 → 成交量顶（含二者之间的 gap，底边与量柱顶齐平）
-  const axisH = Math.max(40, Math.round(volume.y - price.y));
-  const dayRect = dayWrap.getBoundingClientRect();
-  const sideRect = side.getBoundingClientRect();
-  const top = Math.round(dayRect.top + price.y - sideRect.top);
-
-  const topPx = `${Math.max(0, top)}px`;
-  const heightPx = `${axisH}px`;
-  let changed = false;
-  if (jettonPane.style.top !== topPx) {
-    jettonPane.style.top = topPx;
-    changed = true;
-  }
-  if (jettonPane.style.height !== heightPx) {
-    jettonPane.style.height = heightPx;
-    changed = true;
-  }
-  if (syncLcExtremumSlot()) changed = true;
-  return changed;
-}
-
-function paintLcJetton() {
-  const canvas = lcEls.jettonChart;
-  const wrap = lcEls.jettonWrap;
-  if (!canvas || !wrap) return;
-
-  syncLcJettonGeometry();
-
-  const dpr = window.devicePixelRatio || 1;
-  const cssW = Math.max(72, wrap.clientWidth || 120);
-  const cssH = Math.max(40, wrap.clientHeight || 120);
-  canvas.width = Math.floor(cssW * dpr);
-  canvas.height = Math.floor(cssH * dpr);
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-  const colors = chartColors();
-  paintChartFrame(ctx, cssW, cssH, colors);
-
-  const items = lcChartState.items || [];
-  // 绘图区占满已对齐的框（高度=日K价格纵轴）
-  const price = { x: 0, y: 0, w: cssW, h: cssH };
-  const priceScale = lcKlinePriceScaleForItems(items, price.h);
-  const yAt = (p) =>
-    price.y + ((priceScale.max - p) / (priceScale.max - priceScale.min || 1)) * price.h;
-
-  // 自愈：loading 超时仍未结束时，避免永远停在「加载中」
-  if (
-    lcJettonState.loading &&
-    lcJettonState.loadingSince &&
-    Date.now() - lcJettonState.loadingSince > LC_JETTON_TIMEOUT_MS + 2000
-  ) {
-    lcJettonState.loading = false;
-    lcJettonState.pendingKey = "";
-    if (!lcJettonState.error) lcJettonState.error = "筹码加载超时，请重试";
-  }
-
-  const centers = lcJettonState.centers || [];
-  const H = lcJettonState.H || [];
-  const n = Math.min(centers.length, H.length);
-  if (!n || !items.length) {
-    if (lcJettonState.loading) setLcJettonEmpty("筹码加载中…", { empty: true });
-    else if (lcJettonState.error) setLcJettonEmpty(lcJettonState.error, { empty: true });
-    else setLcJettonEmpty(items.length ? "暂无筹码" : "等待日K…", { empty: true });
-    if (lcEls.jettonMeta) {
-      lcEls.jettonMeta.hidden = true;
-      lcEls.jettonMeta.textContent = "";
-    }
-    return;
-  }
-  // 已有筹码数据时，刷新中不盖住图，只在 meta 提示
-  setLcJettonEmpty("", { empty: false });
-  if (lcEls.jettonEmpty) lcEls.jettonEmpty.classList.add("hidden");
-
-  let maxH = 0;
-  for (let i = 0; i < n; i += 1) {
-    const v = Number(H[i]) || 0;
-    if (v > maxH) maxH = v;
-  }
-  if (maxH <= 0) {
-    setLcJettonEmpty("暂无筹码", { empty: true });
-    return;
-  }
-
-  const close = Number(lcJettonState.close ?? lcJettonState.stats?.close);
-  // 不复权筹码 → 当前日K复权价：整体平移末日价差（收盘价/成本线同移，获利比例不变）
-  const shift = Number(lcJettonState.shift) || 0;
-  const padX = 4;
-  const plotW = Math.max(8, cssW - padX * 2 - 2);
-  const tick = Number(centers.length > 1 ? Math.abs(centers[1] - centers[0]) : 0) || 0.01;
-  const binH = Math.max(
-    1,
-    Math.min(6, (tick / (priceScale.max - priceScale.min || 1)) * price.h * 0.92)
-  );
-
-  ctx.save();
-  ctx.strokeStyle = colors.grid;
-  ctx.lineWidth = 1;
-  for (const t of priceScale.ticks || []) {
-    const y = yAt(t);
-    if (y < price.y - 0.5 || y > price.y + price.h + 0.5) continue;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(cssW, y);
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  for (let i = 0; i < n; i += 1) {
-    const p = Number(centers[i]) + shift;
-    const hv = Number(H[i]) || 0;
-    if (!Number.isFinite(p) || hv <= 0) continue;
-    if (p < priceScale.min || p > priceScale.max) continue;
-    const y = yAt(p);
-    const w = Math.max(1, (hv / maxH) * plotW);
-    const profit = Number.isFinite(close) ? p <= close + shift : true;
-    ctx.fillStyle = profit ? "rgba(255, 93, 108, 0.72)" : "rgba(61, 214, 140, 0.72)";
-    ctx.fillRect(padX, y - binH / 2, w, binH);
-  }
-
-  const avg = Number(lcJettonState.stats?.avg_cost);
-  const drawHLine = (p, color, dash) => {
-    if (!Number.isFinite(p) || p < priceScale.min || p > priceScale.max) return;
-    const y = yAt(p);
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1;
-    if (dash) ctx.setLineDash(dash);
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(cssW, y);
-    ctx.stroke();
-    ctx.restore();
-  };
-  if (Number.isFinite(close)) drawHLine(close + shift, colors.cross, [3, 2]);
-  if (Number.isFinite(avg)) drawHLine(avg + shift, colors.avg, [2, 2]);
-
-  const st = lcJettonState.stats || {};
-  if (lcEls.jettonMeta) {
-    const pr = Number(st.profit_ratio);
-    const lines = [];
-    if (Number.isFinite(pr)) lines.push(`获利 ${fmtPct(pr * 100, 1)}`);
-    if (Number.isFinite(avg)) lines.push(`均价 ${fmtNum(avg + shift)}`);
-    const lo = Number(st.cost90_low);
-    const hi = Number(st.cost90_high);
-    const meta = lcJettonState.meta || {};
-    const tips = [];
-    if (Number.isFinite(lo) && Number.isFinite(hi)) {
-      tips.push(`90% 成本 ${fmtNum(lo + shift)}~${fmtNum(hi + shift)}`);
-    }
-    if (meta.peak) {
-      const decay = Number(meta.decay);
-      tips.push(`口径 ${meta.peak}${Number.isFinite(decay) ? `/${fmtNum(decay)}` : ""}`);
-    }
-    if (tips.length) lcEls.jettonMeta.title = tips.join(" · ");
-    else lcEls.jettonMeta.removeAttribute("title");
-    lcEls.jettonMeta.textContent = lines.join(" · ");
-    lcEls.jettonMeta.hidden = !lines.length;
-  }
-}
-
-function lcJettonAbortInflight() {
-  if (lcJettonState.watchdog) {
-    window.clearTimeout(lcJettonState.watchdog);
-    lcJettonState.watchdog = 0;
-  }
-  if (lcJettonState.abort) {
-    try {
-      lcJettonState.abort.abort();
-    } catch {
-      /* ignore */
-    }
-    lcJettonState.abort = null;
-  }
-}
-
-function lcJettonIsAbortError(err) {
-  if (!err) return false;
-  if (err.name === "AbortError") return true;
-  const msg = String(err.message || "");
-  return /aborted|abort/i.test(msg);
-}
-
-async function refreshLcJetton({ force = false } = {}) {
-  if (!code || !lcEls.jettonChart) return;
-  const range = lcJettonRange();
-  if (!range) {
-    lcJettonAbortInflight();
-    lcJettonState.loading = false;
-    lcJettonState.loadingSince = 0;
-    lcJettonState.pendingKey = "";
-    lcJettonState.centers = [];
-    lcJettonState.H = [];
-    lcJettonState.stats = null;
-    lcJettonState.meta = null;
-    lcJettonState.close = null;
-    lcJettonState.shift = 0;
-    lcJettonState.error = "";
-    paintLcJetton();
-    return;
-  }
-  // 新接口按「截至 end 的筹码分布」取数，beg 只影响序列，曲线只跟 end 走
-  const key = `${code}|${range.end}`;
-  if (!force && key === lcJettonState.key && (lcJettonState.centers || []).length) {
-    paintLcJetton();
-    return;
-  }
-  // 同区间已在请求中：即使 force 也不打断，否则会反复 abort → 一直「加载中」
-  if (lcJettonState.loading && lcJettonState.pendingKey === key) {
-    return;
-  }
-
-  lcJettonAbortInflight();
-  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-  lcJettonState.abort = ctrl;
-  const gen = ++lcJettonState.gen;
-  lcJettonState.pendingKey = key;
-  lcJettonState.loading = true;
-  lcJettonState.loadingSince = Date.now();
-  lcJettonState.error = "";
-  lcJettonState.watchdog = window.setTimeout(() => {
-    if (lcJettonState.gen !== gen || !lcJettonState.loading) return;
-    try {
-      ctrl?.abort();
-    } catch {
-      /* ignore */
-    }
-  }, LC_JETTON_TIMEOUT_MS);
-
-  try {
-    paintLcJetton();
-    // 同花顺手机端日线筹码分布：grid/chips 即价格轴与筹码量
-    const qs = new URLSearchParams({
-      code,
-      end: range.end,
-      // 全历史价格跨度大（如茅台 35~2600），细分箱才画得出近期筹码峰
-      bins: "800",
-      decay: "1",
-      source: "auto",
-      series_limit: "1",
-    });
-    const json = await api(`/api/stocks/line-chip?${qs.toString()}`, {
-      signal: ctrl?.signal,
-      timeoutMs: LC_JETTON_TIMEOUT_MS,
-      bypassCache: force,
-    });
-    if (gen !== lcJettonState.gen) return;
-    const data = json.data || {};
-    lcJettonState.key = key;
-    lcJettonState.centers = Array.isArray(data.grid) ? data.grid : [];
-    lcJettonState.H = Array.isArray(data.chips) ? data.chips : [];
-    lcJettonState.stats = data.stats || null;
-    lcJettonState.meta = data.meta || null;
-    lcJettonState.close = data.close ?? data.stats?.close ?? null;
-    // 筹码接口给不复权价，日K是前复权价：按筹码实际末日两边收盘价差整体平移
-    const endDay = String(data.date || range.end || "").slice(0, 10);
-    const chartBar = (lcChartState.allItems || []).find(
-      (d) => String(d?.time || "").slice(0, 10) === endDay
-    );
-    const chartClose = Number(chartBar?.close);
-    const rawClose = Number(lcJettonState.close);
-    lcJettonState.shift =
-      lcChartState.adjust === "qfq" &&
-      Number.isFinite(chartClose) &&
-      Number.isFinite(rawClose)
-        ? chartClose - rawClose
-        : 0;
-    lcJettonState.error =
-      lcJettonState.centers.length && lcJettonState.H.length ? "" : "暂无筹码数据";
-  } catch (err) {
-    if (gen !== lcJettonState.gen) return;
-    if (lcJettonIsAbortError(err)) {
-      lcJettonState.error = "筹码加载超时或已取消";
-    } else {
-      lcJettonState.centers = [];
-      lcJettonState.H = [];
-      lcJettonState.stats = null;
-      lcJettonState.meta = null;
-      lcJettonState.close = null;
-      lcJettonState.shift = 0;
-      lcJettonState.error = err.message || "筹码加载失败";
-    }
-  } finally {
-    if (lcJettonState.watchdog) {
-      window.clearTimeout(lcJettonState.watchdog);
-      lcJettonState.watchdog = 0;
-    }
-    if (gen === lcJettonState.gen) {
-      lcJettonState.loading = false;
-      lcJettonState.loadingSince = 0;
-      lcJettonState.pendingKey = "";
-      if (lcJettonState.abort === ctrl) lcJettonState.abort = null;
-      paintLcJetton();
-    }
-  }
 }
 
 /** 将日K视窗滚到指定交易日附近 */
@@ -18309,7 +17805,7 @@ function renderLcPvAxes() {
   });
 }
 
-/** 四价前低：表格上方现价得分 + 谷值及评分细则列表 */
+/** 四价前低：谷值表（日期 / 价格 / 天数 / 差距 / 总分） */
 function renderLcEvaluate() {
   bindLcEvaluate();
   const box = lcEls.extremumBody || document.getElementById("lcExtremumBody");
@@ -18331,10 +17827,10 @@ function renderLcEvaluate() {
     } else if (!pack && err) {
       metaEl.textContent = err;
     } else if (!pack && !troughs.length) {
-      metaEl.textContent = "现价得分 · 全部谷值细则";
+      metaEl.textContent = "日期 · 价格 · 天数 · 差距 · 总分";
     } else {
       const n = troughs.length;
-      metaEl.textContent = `谷 ${n} · 现价 ${nowPrice != null ? fmtNum(nowPrice) : "—"}${loading ? " · 更新中…" : ""}`;
+      metaEl.textContent = `谷 ${n}${loading ? " · 更新中…" : ""}`;
     }
   }
 
@@ -18354,35 +17850,6 @@ function renderLcEvaluate() {
     box.innerHTML = `<div class="lc-eval"><p class="lc-eval-miss">${escapeHtml(pack.message || "未找到满足条件的区间")}</p></div>`;
     return;
   }
-
-  let spreadTxt = "—";
-  let spreadTone = "";
-  let spreadTitle = "现价相对近谷价差";
-  if (near && nowPrice != null && Number.isFinite(Number(near.price))) {
-    const spread = Number(nowPrice) - Number(near.price);
-    const pct = Number(near.price) !== 0 ? (spread / Number(near.price)) * 100 : NaN;
-    const sign = spread > 0 ? "+" : "";
-    const pctTxt = Number.isFinite(pct)
-      ? `${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`
-      : "—";
-    spreadTxt = `${sign}${fmtNum(spread)} · ${pctTxt}`;
-    spreadTone = spread > 0 ? "change-up" : spread < 0 ? "change-down" : "";
-    spreadTitle = `近谷 ${near.date} · ${fmtNum(near.price)}`;
-  }
-  const heroHtml = `<div class="lc-eval-now" aria-label="现价与得分">
-    <div class="lc-eval-now-item">
-      <em>现价</em>
-      <b>${escapeHtml(nowPrice != null ? fmtNum(nowPrice) : "—")}</b>
-    </div>
-    <div class="lc-eval-now-item lc-eval-now-spread" title="${escapeHtml(spreadTitle)}">
-      <em>价差</em>
-      <b${spreadTone ? ` class="${spreadTone}"` : ""}>${escapeHtml(spreadTxt)}</b>
-    </div>
-    <div class="lc-eval-now-item is-primary">
-      <em>现价得分</em>
-      <b>${escapeHtml(near ? lcEvalFmtScore(near.score, 2) : "—")}</b>
-    </div>
-  </div>`;
 
   const sorted = troughs
     .slice()
@@ -18412,11 +17879,8 @@ function renderLcEvaluate() {
         <tr>
           <th>日期</th>
           <th class="num">价格</th>
-          <th class="num">价格分</th>
           <th class="num">天数</th>
-          <th class="num">天数分</th>
           <th class="num">差距</th>
-          <th class="num">差距分</th>
           <th class="num">总分</th>
         </tr>
       </thead>
@@ -18434,11 +17898,8 @@ function renderLcEvaluate() {
           return `<tr class="${cls}">
             <td>${lcEvalJumpBtn(day)}</td>
             <td class="num">${escapeHtml(fmtNum(row?.price))}</td>
-            <td class="num">${escapeHtml(lcEvalFmtScore(row?.score_price))}</td>
             <td class="num">${escapeHtml(fmtDays(row?.side_days))}</td>
-            <td class="num">${escapeHtml(lcEvalFmtScore(row?.score_days))}</td>
             <td class="num" title="左右峰相对差距 max">${escapeHtml(fmtGap(row?.gap_max))}</td>
-            <td class="num">${escapeHtml(lcEvalFmtScore(row?.score_gap))}</td>
             <td class="num lc-eval-total">${escapeHtml(lcEvalFmtScore(row?.score, 2))}</td>
           </tr>`;
         })
@@ -18446,13 +17907,7 @@ function renderLcEvaluate() {
     </table></div>`
     : `<p class="lc-eval-empty">暂无谷值</p>`;
 
-  box.innerHTML = `<div class="lc-eval">
-    ${heroHtml}
-    <div class="lc-eval-section">
-      <div class="lc-eval-label">全部谷值</div>
-      ${tableHtml}
-    </div>
-  </div>`;
+  box.innerHTML = `<div class="lc-eval">${tableHtml}</div>`;
 }
 
 /** 拉取 /api/stocks/line-evaluate；同时刷新四价波动与四价前低 */
@@ -19630,7 +19085,6 @@ async function loadOlderLcKline() {
         renderLcChart();
       }
       void ensureLcIndexBars();
-      scheduleLcJetton(0);
     }
   }
 }
@@ -19724,8 +19178,6 @@ function handleLcRangeTap(viewIndex) {
     renderLcChart(viewIndex);
     void refreshLcUndulate();
     void refreshLcEvaluate();
-    void refreshLcTrader();
-    void refreshLcJetton();
     scheduleExtremaForVisible();
     scheduleLcSections();
     return;
@@ -19739,10 +19191,8 @@ function handleLcRangeTap(viewIndex) {
   renderLcChart(viewIndex);
   void refreshLcUndulate();
   void refreshLcEvaluate();
-  void refreshLcTrader();
   scheduleExtremaForVisible();
   scheduleLcSections();
-  void refreshLcJetton({ force: true });
   const run = window.LineCompare?.applyRangeAndRun;
   if (typeof run === "function") {
     Promise.resolve(run({ beg: lo, end: hi })).catch(() => {});
@@ -20111,7 +19561,6 @@ function renderLcChart(hoverIndex = null) {
   paintChartFrame(ctx, cssW, cssH, colors);
   const items = lcChartState.items || [];
   if (!items.length) {
-    paintLcJetton();
     return;
   }
 
@@ -20144,7 +19593,6 @@ function renderLcChart(hoverIndex = null) {
   scheduleExtremaForVisible();
   scheduleLcSections();
   if (!layout.pe) {
-    paintLcJetton();
     return;
   }
 
@@ -20174,7 +19622,6 @@ function renderLcChart(hoverIndex = null) {
         metricColors
       );
     }
-    paintLcJetton();
     return;
   }
   if (compare) {
@@ -20189,7 +19636,6 @@ function renderLcChart(hoverIndex = null) {
         metricColors
       );
     }
-    paintLcJetton();
     return;
   }
   if (fundflow) {
@@ -20206,7 +19652,6 @@ function renderLcChart(hoverIndex = null) {
         metricColors
       );
     }
-    paintLcJetton();
     return;
   }
   if (margin) {
@@ -20225,7 +19670,6 @@ function renderLcChart(hoverIndex = null) {
         metricColors
       );
     }
-    paintLcJetton();
     return;
   }
   const peItems = alignMetricsToKline(items, peState.allItems);
@@ -20238,7 +19682,6 @@ function renderLcChart(hoverIndex = null) {
   } else {
     drawPaneCenterLabel(ctx, layout.pe, peState.loading ? "估值加载中…" : "暂无估值", metricColors);
   }
-  paintLcJetton();
 }
 
 function fillLcKlineQuoteCard(absIndex) {
@@ -20447,7 +19890,6 @@ async function loadLcChart({ force = false } = {}) {
     syncLcComboLegend();
     hideLcHoverCard();
     void refreshLcUndulate();
-    void refreshLcJetton({ force: true });
     if (lcComboMetricState === "compare") {
       await refreshLcComparePane();
     } else if (isLcMacdFamily()) {
@@ -20720,15 +20162,9 @@ window.CompanyLcKline = {
     lcChartState.visible = false;
     window.clearTimeout(lcUndulateTimer);
     window.clearTimeout(lcEvaluateTimer);
-    window.clearTimeout(lcJettonTimer);
     abortLcMacd();
     lcMacdState.gen += 1;
     lcMacdState.loading = false;
-    lcJettonState.gen += 1;
-    lcJettonAbortInflight();
-    lcJettonState.loading = false;
-    lcJettonState.loadingSince = 0;
-    lcJettonState.pendingKey = "";
     // 保留 section / range 缓存，来回切换成交分析时不必重建
   },
   sync() {
