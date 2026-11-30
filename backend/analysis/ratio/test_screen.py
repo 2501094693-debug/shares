@@ -41,7 +41,7 @@ class AnalyzeOnBarsTests(unittest.TestCase):
             bars.append(
                 {
                     "date": f"2024-02-{i + 1:02d}",
-                    "close": 10.0,
+                    "close": 10.0 + i * 0.1,
                     "volume": vol,
                 }
             )
@@ -59,6 +59,18 @@ class AnalyzeOnBarsTests(unittest.TestCase):
         self.assertIn("2024-02-22", under_dates)
         self.assertGreaterEqual(out["over_count"], 1)
         self.assertGreaterEqual(out["under_count"], 1)
+
+        over = next(r for r in out["over"] if r["date"] == "2024-02-23")
+        self.assertIsNotNone(over.get("day_chg"))
+        self.assertIsNotNone(over.get("close_rank"))
+        self.assertIn("extrema_peak_date", over)
+        self.assertIn("prior_extrema", over)
+        self.assertTrue(over.get("valid"))
+        self.assertEqual(over.get("end_source"), "latest")
+        self.assertEqual(over.get("end_date"), "2024-02-25")
+        self.assertIsNotNone(over.get("max_close_gain"))
+        self.assertIsNotNone(over.get("end_close_gain"))
+        self.assertEqual(out.get("forward_bars"), 0)
 
 
 if __name__ == "__main__":

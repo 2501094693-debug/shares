@@ -841,6 +841,30 @@ const dealFiveDayState = {
   /** 拖拽平移 */
   drag: null,
   _plot: null,
+  /** 日线点选驱动的分钟线闭区间；空 = 近 N 日模式 */
+  rangeStart: "",
+  rangeEnd: "",
+  /** 区间超过后端上限被截断 */
+  truncated: false,
+};
+/** 成交分析 · 实时卡表面：分时 live | 日线 day（仅成交分析可见切换） */
+const DEAL_TICKS_SURFACE_KEY = "orbit-deal-ticks-surface";
+const DEAL_TICKS_SURFACES = new Set(["live", "day"]);
+const dealTicksSurfaceState = {
+  mode: "live",
+  loading: false,
+  loadGen: 0,
+  code: "",
+  allItems: [],
+  items: [],
+  viewStart: 0,
+  viewSize: 90,
+  source: "",
+  rangePick: { a: null, b: null },
+  hoverIndex: null,
+  historyLoading: false,
+  historyExhausted: false,
+  bound: false,
 };
 const DEAL_FIVEDAY_SLOTS = 241;
 /** 首屏预拉交易日数；缩小视图顶到已加载窗口时再增量补拉 */
@@ -1242,6 +1266,11 @@ function mountDealAnalysisQuotes({ activate = true } = {}) {
     if (!(dealFiveDayState.items || []).length && !dealFiveDayState.loading) {
       void loadDealFiveDay();
     }
+    bindDealTicksSurface();
+    syncDealTicksSurfaceUi();
+    if (activate && isDealTicksDaySurface()) {
+      void loadDealDayChart({ silent: true });
+    }
     return;
   }
 
@@ -1250,8 +1279,10 @@ function mountDealAnalysisQuotes({ activate = true } = {}) {
   if (ticksCard.parentElement !== chartsSlot) chartsSlot.appendChild(ticksCard);
   dealQuotesHome.mounted = true;
   bindDealFiveDayPanel();
+  bindDealTicksSurface();
   // 仅同步模式 DOM；轮询/重绘交给 boot，避免与 bind 内逻辑叠两次
   applyDealMode(dealModeState.mode || readDealMode(), { force: true, activate: false });
+  applyDealTicksSurface(dealTicksSurfaceState.mode || readDealTicksSurface(), { force: true });
   if (activate) scheduleDealAnalysisBoot();
 }
 
@@ -3180,6 +3211,8 @@ function zoomDealFiveDayViewport(anchorRatio, deltaSize, { render = true } = {})
 
 /** 已加载窗口顶到头时补拉更早的交易日；``revealSize`` 为补拉后希望展开的可见日数 */
 function extendDealFiveDay(revealSize = 0) {
+  // 日线选区模式：区间已定，不再向更早扩窗
+  if (dealFiveDayState.rangeStart && dealFiveDayState.rangeEnd) return false;
   const total = dealFiveDayTotalDays();
   if (!total || total >= DEAL_FIVEDAY_LOAD_MAX || dealFiveDayState.loading) return false;
   const target = Math.min(DEAL_FIVEDAY_LOAD_MAX, total + DEAL_FIVEDAY_LOAD_STEP);
@@ -3193,8 +3226,13 @@ function syncDealFiveDayZoomButtons() {
   const size = dealFiveDayViewSize();
   const maxSize = dealFiveDayMaxViewSize();
   const canShowMore = size < maxSize;
+  const ranged = Boolean(dealFiveDayState.rangeStart && dealFiveDayState.rangeEnd);
   const canLoadMore =
-    size >= total && total > 0 && total < DEAL_FIVEDAY_LOAD_MAX && !dealFiveDayState.loading;
+    !ranged &&
+    size >= total &&
+    total > 0 &&
+    total < DEAL_FIVEDAY_LOAD_MAX &&
+    !dealFiveDayState.loading;
   const outBtn = document.getElementById("dealFiveDayZoomOutBtn");
   const inBtn = document.getElementById("dealFiveDayZoomInBtn");
   // out = 更多日；in = 更少日（放大单日）
@@ -3213,8 +3251,15 @@ function renderDealFiveDayMeta() {
       ? "载入更多…"
       : "加载中"
     : "";
+  const ranged =
+    dealFiveDayState.rangeStart && dealFiveDayState.rangeEnd
+      ? `选区 ${dealFiveDayState.rangeStart}~${dealFiveDayState.rangeEnd}`
+      : "";
+  const trunc = dealFiveDayState.truncated ? `截断≤${DEAL_FIVEDAY_LOAD_MAX}日` : "";
   meta.textContent = [
     busy,
+    ranged,
+    trunc,
     dealFiveDayState.source || "",
     days.length
       ? `${days.length}日·可见${Math.max(1, visible)}`
@@ -3771,6 +3816,8 @@ function bindDealFiveDayPanel() {
   });
   body.addEventListener("click", (ev) => {
     if (dealFiveDayState._suppressClick) return;
+    // 日线表面下五日只看区间分钟线，不联动切分时日
+    if (isDealTicksDaySurface()) return;
     const idx = dealFiveDayIndexAtClient(ev.clientX, ev.clientY);
     const point = idx != null ? dealFiveDayState._plot?.model?.points?.[idx] : null;
     const day = String(point?.day || "").slice(0, 10);
@@ -3799,13 +3846,97 @@ function bindDealFiveDayPanel() {
   }
 }
 
-async function loadDealFiveDay({ force = false, extend = false, days = 0, revealSize = 0 } = {}) {
+async function loadDealFiveDay({
+  force = false,
+  extend = false,
+  days = 0,
+  revealSize = 0,
+  start = "",
+  end = "",
+  clearRange = false,
+} = {}) {
   if (!code || !dealAnalysisVisible()) return;
   const prevTotal = dealFiveDayTotalDays();
   const prevSize = dealFiveDayViewSize();
   const wasRight = !prevTotal || dealFiveDayState.viewStart + prevSize >= prevTotal;
-  // 换股回到首屏窗口，避免沿用上一只票放大后的 60/120 日拉取
   const sameStock = dealFiveDayState.code === code;
+
+  if (clearRange) {
+    dealFiveDayState.rangeStart = "";
+    dealFiveDayState.rangeEnd = "";
+    dealFiveDayState.truncated = false;
+  }
+
+  let rangeStart = String(start || "").slice(0, 10);
+  let rangeEnd = String(end || "").slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(rangeStart) && /^\d{4}-\d{2}-\d{2}$/.test(rangeEnd)) {
+    if (rangeStart > rangeEnd) {
+      const tmp = rangeStart;
+      rangeStart = rangeEnd;
+      rangeEnd = tmp;
+    }
+    dealFiveDayState.rangeStart = rangeStart;
+    dealFiveDayState.rangeEnd = rangeEnd;
+  }
+
+  const ranged = Boolean(dealFiveDayState.rangeStart && dealFiveDayState.rangeEnd);
+  if (ranged && extend) return;
+
+  if (ranged) {
+    const rs = dealFiveDayState.rangeStart;
+    const re = dealFiveDayState.rangeEnd;
+    const loadedDays = Array.isArray(dealFiveDayState.days) ? dealFiveDayState.days : [];
+    const loadedLo = String(loadedDays[0] || "").slice(0, 10);
+    const loadedHi = String(loadedDays[loadedDays.length - 1] || "").slice(0, 10);
+    const rangeLoaded = loadedLo === rs && loadedHi === re;
+    if (
+      !force &&
+      sameStock &&
+      rangeLoaded &&
+      (dealFiveDayState.items || []).length &&
+      !dealFiveDayState.loading
+    ) {
+      renderDealFiveDayPanel();
+      syncDealTicksSurfaceUi();
+      return;
+    }
+    const gen = ++dealFiveDayState.loadGen;
+    dealFiveDayState.code = code;
+    dealFiveDayState.loading = true;
+    dealFiveDayState.extending = false;
+    dealFiveDayState.error = "";
+    dealFiveDayState.hoverIndex = null;
+    renderDealFiveDayPanel();
+    syncDealTicksSurfaceUi();
+    try {
+      const qs = new URLSearchParams({ code, start: rs, end: re });
+      if (force) qs.set("refresh", "1");
+      const json = await api(`/api/stocks/intraday?${qs.toString()}`);
+      if (gen !== dealFiveDayState.loadGen) return;
+      const data = json.data || {};
+      dealFiveDayState.items = Array.isArray(data.trends) ? data.trends : [];
+      dealFiveDayState.days = Array.isArray(data.days) ? data.days : [];
+      dealFiveDayState.source = String(data.source || "");
+      dealFiveDayState.truncated = Boolean(data.truncated);
+      const total = dealFiveDayTotalDays();
+      dealFiveDayState.loadDays = total;
+      dealFiveDayState.viewSize = Math.max(1, total || 1);
+      dealFiveDayState.viewStart = 0;
+      clampDealFiveDayViewport({ stickRight: false });
+      dealFiveDayState.loading = false;
+      dealFiveDayState.error = "";
+      renderDealFiveDayPanel();
+      syncDealTicksSurfaceUi();
+    } catch (err) {
+      if (gen !== dealFiveDayState.loadGen) return;
+      dealFiveDayState.loading = false;
+      dealFiveDayState.error = String(err?.message || err || "区间分钟线加载失败");
+      renderDealFiveDayPanel();
+      syncDealTicksSurfaceUi();
+    }
+    return;
+  }
+
   const requested = Math.round(
     Number(days) ||
       (sameStock ? Number(dealFiveDayState.loadDays) : 0) ||
@@ -3829,6 +3960,7 @@ async function loadDealFiveDay({ force = false, extend = false, days = 0, reveal
       clampDealFiveDayViewport({ stickRight: wasRight });
     }
     renderDealFiveDayPanel();
+    syncDealTicksSurfaceUi();
     return;
   }
   const gen = ++dealFiveDayState.loadGen;
@@ -3836,9 +3968,11 @@ async function loadDealFiveDay({ force = false, extend = false, days = 0, reveal
   dealFiveDayState.loading = true;
   dealFiveDayState.extending = Boolean(extend && prevTotal);
   dealFiveDayState.error = "";
+  dealFiveDayState.truncated = false;
   if (!dealFiveDayState.extending) dealFiveDayState.hoverIndex = null;
   dealFiveDayState.loadDays = target;
   renderDealFiveDayPanel();
+  syncDealTicksSurfaceUi();
   try {
     const qs = new URLSearchParams({
       code,
@@ -3851,6 +3985,7 @@ async function loadDealFiveDay({ force = false, extend = false, days = 0, reveal
     dealFiveDayState.items = Array.isArray(data.trends) ? data.trends : [];
     dealFiveDayState.days = Array.isArray(data.days) ? data.days : [];
     dealFiveDayState.source = String(data.source || "");
+    dealFiveDayState.truncated = Boolean(data.truncated);
     const total = dealFiveDayTotalDays();
     if (dealFiveDayState.extending && prevTotal && total > prevTotal) {
       // 补拉的是更早的交易日（数组左侧），平移下标保持原视口
@@ -3867,17 +4002,549 @@ async function loadDealFiveDay({ force = false, extend = false, days = 0, reveal
     dealFiveDayState.extending = false;
     dealFiveDayState.error = "";
     renderDealFiveDayPanel();
+    syncDealTicksSurfaceUi();
   } catch (err) {
     if (gen !== dealFiveDayState.loadGen) return;
     dealFiveDayState.loading = false;
     dealFiveDayState.extending = false;
     dealFiveDayState.error = String(err?.message || err || "五日成交加载失败");
     renderDealFiveDayPanel();
+    syncDealTicksSurfaceUi();
   }
 }
 
 function dealAnalysisVisible() {
   return activeMainPanel === "judgment" && judgmentSubTab === "deal";
+}
+
+/* ---------- 成交分析 · 实时卡：分时 ↔ 日线 ---------- */
+
+function readDealTicksSurface() {
+  try {
+    const raw = String(localStorage.getItem(DEAL_TICKS_SURFACE_KEY) || "").trim();
+    if (DEAL_TICKS_SURFACES.has(raw)) return raw;
+  } catch {
+    /* ignore */
+  }
+  return "live";
+}
+
+function writeDealTicksSurface(mode) {
+  try {
+    localStorage.setItem(DEAL_TICKS_SURFACE_KEY, mode);
+  } catch {
+    /* ignore */
+  }
+}
+
+function isDealTicksDaySurface() {
+  return dealAnalysisVisible() && dealTicksSurfaceState.mode === "day";
+}
+
+function dealDayViewWindow() {
+  const all = dealTicksSurfaceState.allItems || [];
+  const total = all.length;
+  let size = Number(dealTicksSurfaceState.viewSize) || 0;
+  if (size <= 0 || size >= total) size = total;
+  const maxStart = Math.max(0, total - size);
+  const start = Math.min(Math.max(0, Number(dealTicksSurfaceState.viewStart) || 0), maxStart);
+  return {
+    all,
+    total,
+    size,
+    maxStart,
+    start,
+    items: total ? all.slice(start, start + size) : [],
+  };
+}
+
+function syncDealDayScrollBar() {
+  const bar = els.ticksChartScrollBar;
+  const wrap = els.ticksChartAxisScroll;
+  if (!bar) return;
+  const { maxStart, start, total, size } = dealDayViewWindow();
+  const canScroll = total > size && maxStart > 0;
+  if (wrap) {
+    wrap.classList.toggle(
+      "is-disabled",
+      !canScroll && !dealTicksSurfaceState.historyLoading && !dealTicksSurfaceState.historyExhausted,
+    );
+  }
+  bar.disabled = !canScroll;
+  bar.min = "0";
+  bar.max = String(Math.max(0, maxStart));
+  bar.step = "1";
+  bar.value = String(start);
+  const ratio = total > 0 ? Math.min(1, size / total) : 1;
+  const thumbPx = Math.max(28, Math.round(48 + ratio * 72));
+  bar.style.setProperty("--thumb-w", `${thumbPx}px`);
+}
+
+/** 日线框头右侧留给悬浮 OHLC；空闲时清空，不写来源/区间提示。 */
+function refreshDealDayStatus() {
+  if (!els.ticksChartMeta) return;
+  if (dealTicksSurfaceState.loading && !(dealTicksSurfaceState.allItems || []).length) {
+    return;
+  }
+  if (dealTicksSurfaceState.historyLoading) {
+    els.ticksChartMeta.textContent = "加载更早日线…";
+    return;
+  }
+  // 正在悬浮时不要清掉 OHLC
+  if (dealTicksSurfaceState.hoverIndex != null) return;
+  els.ticksChartMeta.textContent = "";
+  els.ticksChartMeta.innerHTML = "";
+}
+
+function setDealDayViewStart(nextStart, { render = true, hoverIndex = null } = {}) {
+  const { maxStart } = dealDayViewWindow();
+  const start = Math.min(Math.max(0, Math.round(nextStart)), maxStart);
+  dealTicksSurfaceState.viewStart = start;
+  dealTicksSurfaceState.items = dealDayViewWindow().items;
+  syncDealDayScrollBar();
+  if (render) renderDealDayChart(hoverIndex);
+  if (start <= 15) void loadOlderDealDayKline();
+  return start;
+}
+
+function zoomDealDayViewport(anchorRatio, factor, { render = true } = {}) {
+  const total = (dealTicksSurfaceState.allItems || []).length;
+  if (total <= 1) return false;
+  const win = dealDayViewWindow();
+  const minSize = chartMinViewSize(total, { ticks: false });
+  const ratio = Math.min(1, Math.max(0, Number(anchorRatio) || 0.5));
+  let nextSize = Math.round(win.size * factor);
+  nextSize = Math.max(minSize, Math.min(total, nextSize));
+  if (nextSize === win.size) {
+    if (factor > 1 && !dealTicksSurfaceState.historyExhausted) void loadOlderDealDayKline();
+    return false;
+  }
+  const anchorIndex = win.start + ratio * win.size;
+  let nextStart = Math.round(anchorIndex - ratio * nextSize);
+  nextStart = Math.max(0, Math.min(nextStart, total - nextSize));
+  dealTicksSurfaceState.viewSize = nextSize;
+  dealTicksSurfaceState.viewStart = nextStart;
+  dealTicksSurfaceState.items = dealDayViewWindow().items;
+  syncDealDayScrollBar();
+  if (render) renderDealDayChart();
+  if (nextStart <= 15) void loadOlderDealDayKline();
+  return true;
+}
+
+function panDealDayByPixels(dx, canvasWidth) {
+  const { size, maxStart } = dealDayViewWindow();
+  if (maxStart <= 0 || size <= 0) return false;
+  const layout = chartLayout(canvasWidth, 300, { compact: true });
+  const barW = layout.price.w / size;
+  if (barW <= 0) return false;
+  const deltaBars = Math.round(-dx / barW);
+  if (!deltaBars) return false;
+  setDealDayViewStart(dealTicksSurfaceState.viewStart + deltaBars, { render: true });
+  return true;
+}
+
+function pointerDealDayIndex(evt) {
+  const canvas = els.ticksChart;
+  const wrap = els.ticksChartWrap;
+  const items = dealTicksSurfaceState.items || [];
+  if (!canvas || !wrap || !items.length) return null;
+  const rect = canvas.getBoundingClientRect();
+  const x = evt.clientX - rect.left;
+  const layout = chartLayout(rect.width, rect.height, { compact: true });
+  if (x < layout.price.x || x > layout.price.x + layout.price.w) return null;
+  const t = (x - layout.price.x) / layout.price.w;
+  return Math.min(items.length - 1, Math.max(0, Math.floor(t * items.length)));
+}
+
+function hideDealDayHover() {
+  dealTicksSurfaceState.hoverIndex = null;
+  if (els.ticksChartHoverCard) {
+    els.ticksChartHoverCard.classList.add("hidden");
+    els.ticksChartHoverCard.setAttribute("aria-hidden", "true");
+    els.ticksChartHoverCard.innerHTML = "";
+  }
+  if (els.ticksChartMeta && isDealTicksDaySurface()) {
+    els.ticksChartMeta.textContent = "";
+    els.ticksChartMeta.innerHTML = "";
+  }
+}
+
+function updateDealDayHover(index) {
+  const items = dealTicksSurfaceState.items || [];
+  if (index == null || index < 0 || index >= items.length) {
+    hideDealDayHover();
+    return;
+  }
+  dealTicksSurfaceState.hoverIndex = index;
+  const d = items[index] || {};
+  const day = String(d.time || "").slice(0, 10);
+  const o = Number(d.open);
+  const h = Number(d.high);
+  const l = Number(d.low);
+  const c = Number(d.close);
+  const vol = Number(d.volume);
+  const prev = index > 0 ? Number(items[index - 1]?.close) : null;
+  let pct = null;
+  if (Number.isFinite(c) && Number.isFinite(prev) && prev) {
+    pct = ((c - prev) / prev) * 100;
+  }
+  const cls = pct > 0 ? "change-up" : pct < 0 ? "change-down" : "";
+  const pctText =
+    pct == null || !Number.isFinite(pct)
+      ? "—"
+      : `${pct > 0 ? "+" : ""}${pct.toFixed(2)}%`;
+  // 悬浮写到框头右侧 meta 位（原状态文案位置），不再用第二行 hover card
+  if (els.ticksChartHoverCard) {
+    els.ticksChartHoverCard.classList.add("hidden");
+    els.ticksChartHoverCard.setAttribute("aria-hidden", "true");
+    els.ticksChartHoverCard.innerHTML = "";
+  }
+  if (!els.ticksChartMeta) return;
+  els.ticksChartMeta.innerHTML = `<span class="deal-day-hover-stats">
+    <span>${escapeHtml(day)}</span>
+    <span class="${cls}"><b>${escapeHtml(Number.isFinite(c) ? fmtNum(c) : "—")}</b></span>
+    <span class="${cls}">${escapeHtml(pctText)}</span>
+    <span>开 <b>${escapeHtml(Number.isFinite(o) ? fmtNum(o) : "—")}</b></span>
+    <span>高 <b>${escapeHtml(Number.isFinite(h) ? fmtNum(h) : "—")}</b></span>
+    <span>低 <b>${escapeHtml(Number.isFinite(l) ? fmtNum(l) : "—")}</b></span>
+    <span>量 ${escapeHtml(Number.isFinite(vol) ? fmtVol(vol) : "—")}</span>
+  </span>`;
+}
+
+function drawDealDayRangePick(ctx, layout, items) {
+  const pick = dealTicksSurfaceState.rangePick || {};
+  const a = pick.a;
+  const b = pick.b;
+  if (!a && !b) return;
+  const n = items.length;
+  if (!n) return;
+  const dates = items.map((d) => String(d?.time || "").slice(0, 10));
+  const idxA = a ? dates.indexOf(a) : -1;
+  const idxB = b ? dates.indexOf(b) : -1;
+  const { price, volume } = layout;
+  const slot = price.w / n;
+  const accent = cssVar("--accent", "#2ad4b8");
+
+  if (idxA >= 0 && idxB >= 0) {
+    const lo = Math.min(idxA, idxB);
+    const hi = Math.max(idxA, idxB);
+    const x0 = price.x + lo * slot;
+    const w = (hi - lo + 1) * slot;
+    ctx.save();
+    ctx.fillStyle = "rgba(42, 212, 184, 0.14)";
+    ctx.fillRect(x0, price.y, w, price.h);
+    if (volume?.h) ctx.fillRect(x0, volume.y, w, volume.h);
+    ctx.restore();
+  }
+
+  const mark = (i, label) => {
+    if (i < 0) return;
+    const x = price.x + (i + 0.5) * slot;
+    ctx.save();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, price.y);
+    ctx.lineTo(x, price.y + price.h);
+    if (volume?.h) {
+      ctx.moveTo(x, volume.y);
+      ctx.lineTo(x, volume.y + volume.h);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = accent;
+    ctx.font = '10px "IBM Plex Sans", "Noto Sans SC", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(label, x, price.y + 4);
+    ctx.restore();
+  };
+  mark(idxA, b ? "起" : "①");
+  if (b) mark(idxB, "止");
+}
+
+function renderDealDayChart(hoverIndex = null) {
+  const canvas = els.ticksChart;
+  const wrap = els.ticksChartWrap;
+  if (!canvas || !wrap) return;
+  if (dealMainFoldState.folded && dealAnalysisVisible()) return;
+
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = Math.max(240, wrap.clientWidth || 320);
+  const cssH = Math.max(240, wrap.clientHeight || 300);
+  if (wrap.clientWidth > 0 && wrap.clientHeight > 0) {
+    dealSurfacePaint.ticksW = Math.round(wrap.clientWidth);
+    dealSurfacePaint.ticksH = Math.round(wrap.clientHeight);
+  }
+  canvas.width = Math.floor(cssW * dpr);
+  canvas.height = Math.floor(cssH * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const colors = chartColors();
+  paintChartFrame(ctx, cssW, cssH, colors);
+  const items = dealTicksSurfaceState.items || [];
+  if (!items.length) {
+    if (els.ticksChartEmpty) {
+      els.ticksChartEmpty.textContent = dealTicksSurfaceState.loading
+        ? "正在加载日线…"
+        : "暂无日线数据";
+      els.ticksChartEmpty.classList.toggle("hidden", Boolean(dealTicksSurfaceState.loading));
+    }
+    syncDealDayScrollBar();
+    return;
+  }
+  if (els.ticksChartEmpty) els.ticksChartEmpty.classList.add("hidden");
+
+  const layout = chartLayout(cssW, cssH, { compact: true });
+  const hi = hoverIndex != null ? hoverIndex : dealTicksSurfaceState.hoverIndex;
+  // 均线必须按成交分析日线自己的 allItems + 可见窗切片，不能回落到行情 chartState
+  const win = dealDayViewWindow();
+  const maBundle = getKlineMaBundle(win.all, win.start, win.size || items.length);
+  drawKlineChart(ctx, layout, items, "day", colors, hi, maBundle);
+  drawDealDayRangePick(ctx, layout, items);
+  syncDealDayScrollBar();
+  refreshDealDayStatus();
+}
+
+async function loadOlderDealDayKline() {
+  if (!code || dealTicksSurfaceState.historyLoading || dealTicksSurfaceState.historyExhausted) {
+    return;
+  }
+  const all = dealTicksSurfaceState.allItems || [];
+  if (!all.length) return;
+  const first = String(all[0]?.time || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(first)) {
+    dealTicksSurfaceState.historyExhausted = true;
+    refreshDealDayStatus();
+    return;
+  }
+  dealTicksSurfaceState.historyLoading = true;
+  refreshDealDayStatus();
+  try {
+    const endDay = shiftIsoDate(first, -1);
+    const qs = new URLSearchParams({
+      code,
+      period: "day",
+      adjust: "qfq",
+      limit: "2000",
+      end: endDay || first,
+    });
+    const json = await api(`/api/stocks/line?${qs.toString()}`);
+    const older = (json.data?.items || []).filter(
+      (d) => String(d?.time || "").slice(0, 10) < first,
+    );
+    if (!older.length) {
+      if (json.data?.source) dealTicksSurfaceState.source = json.data.source;
+      if (json.data?.full_history) dealTicksSurfaceState.historyExhausted = true;
+    } else {
+      const seen = new Set(older.map((d) => String(d?.time || "").slice(0, 10)));
+      const merged = [
+        ...older,
+        ...all.filter((d) => !seen.has(String(d?.time || "").slice(0, 10))),
+      ];
+      const keepSize = Number(dealTicksSurfaceState.viewSize) || 90;
+      dealTicksSurfaceState.allItems = merged;
+      dealTicksSurfaceState.viewStart = older.length;
+      dealTicksSurfaceState.viewSize = keepSize;
+      dealTicksSurfaceState.items = dealDayViewWindow().items;
+      if (json.data?.source) dealTicksSurfaceState.source = json.data.source;
+      if (json.data?.full_history) dealTicksSurfaceState.historyExhausted = true;
+    }
+  } catch {
+    /* ignore */
+  } finally {
+    dealTicksSurfaceState.historyLoading = false;
+    syncDealDayScrollBar();
+    if (dealTicksSurfaceState.allItems.length && isDealTicksDaySurface()) {
+      refreshDealDayStatus();
+      renderDealDayChart();
+    }
+  }
+}
+
+async function loadDealDayChart({ force = false, silent = false } = {}) {
+  if (!code || !els.ticksChart) return;
+  const sameStock = dealTicksSurfaceState.code === code;
+  if (
+    !force &&
+    sameStock &&
+    (dealTicksSurfaceState.allItems || []).length &&
+    !dealTicksSurfaceState.loading
+  ) {
+    dealTicksSurfaceState.items = dealDayViewWindow().items;
+    if (!silent) renderDealDayChart();
+    syncDealTicksSurfaceUi();
+    return;
+  }
+  const gen = ++dealTicksSurfaceState.loadGen;
+  dealTicksSurfaceState.code = code;
+  dealTicksSurfaceState.loading = true;
+  if (!silent) {
+    setTicksChartStatus("正在加载日线…");
+    hideDealDayHover();
+  }
+  try {
+    const conf = CHART_MODES.day;
+    const qs = new URLSearchParams({
+      code,
+      period: "day",
+      adjust: "qfq",
+      limit: String(conf.limit || 320),
+    });
+    if (force) qs.set("refresh", "1");
+    const json = await api(`/api/stocks/line?${qs.toString()}`);
+    if (gen !== dealTicksSurfaceState.loadGen) return;
+    const data = json.data || {};
+    const nextItems = Array.isArray(data.items) ? data.items : [];
+    const total = nextItems.length;
+    const viewSize = Math.min(total, conf.viewSize || 90);
+    dealTicksSurfaceState.allItems = nextItems;
+    dealTicksSurfaceState.viewSize = viewSize;
+    dealTicksSurfaceState.viewStart = Math.max(0, total - viewSize);
+    dealTicksSurfaceState.items = dealDayViewWindow().items;
+    dealTicksSurfaceState.source = String(data.source || "");
+    dealTicksSurfaceState.historyExhausted = Boolean(data.full_history);
+    dealTicksSurfaceState.loading = false;
+    if (!nextItems.length) {
+      setTicksChartStatus("暂无日线数据", { empty: true });
+      renderDealDayChart();
+      return;
+    }
+    if (els.ticksChartEmpty) els.ticksChartEmpty.classList.add("hidden");
+    renderDealDayChart();
+    syncDealTicksSurfaceUi();
+  } catch (err) {
+    if (gen !== dealTicksSurfaceState.loadGen) return;
+    dealTicksSurfaceState.loading = false;
+    dealTicksSurfaceState.allItems = [];
+    dealTicksSurfaceState.items = [];
+    setTicksChartStatus(err?.message || "日线加载失败", { empty: true });
+    renderDealDayChart();
+  }
+}
+
+function handleDealDayRangeTap(viewIndex) {
+  const items = dealTicksSurfaceState.items || [];
+  if (viewIndex == null || viewIndex < 0 || viewIndex >= items.length) return;
+  const day = String(items[viewIndex]?.time || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+
+  const pick = dealTicksSurfaceState.rangePick || (dealTicksSurfaceState.rangePick = { a: null, b: null });
+  if (!pick.a || (pick.a && pick.b)) {
+    pick.a = day;
+    pick.b = null;
+    refreshDealDayStatus();
+    renderDealDayChart(viewIndex);
+    syncDealTicksSurfaceUi();
+    return;
+  }
+
+  pick.b = day;
+  const lo = pick.a <= pick.b ? pick.a : pick.b;
+  const hi = pick.a <= pick.b ? pick.b : pick.a;
+  refreshDealDayStatus();
+  renderDealDayChart(viewIndex);
+  syncDealTicksSurfaceUi();
+  void loadDealFiveDay({ force: true, start: lo, end: hi });
+}
+
+function resetDealFiveDayRange() {
+  dealTicksSurfaceState.rangePick = { a: null, b: null };
+  void loadDealFiveDay({
+    force: true,
+    clearRange: true,
+    days: DEAL_FIVEDAY_LOAD_DAYS,
+  });
+  if (isDealTicksDaySurface()) {
+    refreshDealDayStatus();
+    renderDealDayChart();
+  }
+  syncDealTicksSurfaceUi();
+}
+
+function applyDealTicksSurface(mode, { force = false } = {}) {
+  const next = DEAL_TICKS_SURFACES.has(mode) ? mode : "live";
+  const prev = dealTicksSurfaceState.mode;
+  if (!force && prev === next) {
+    syncDealTicksSurfaceUi();
+    return;
+  }
+  dealTicksSurfaceState.mode = next;
+  writeDealTicksSurface(next);
+  syncDealTicksSurfaceUi();
+  if (!dealAnalysisVisible()) return;
+  if (next === "day") {
+    hideTicksHoverCard();
+    void loadDealDayChart({ silent: false });
+  } else {
+    hideDealDayHover();
+    syncTicksChartScrollBar();
+    renderTicksChart();
+    refreshTicksChartWindowStatus();
+  }
+}
+
+function syncDealTicksSurfaceUi() {
+  const card = ticksChartCardEl();
+  const toggle = document.getElementById("dealTicksSurfaceToggle");
+  const resetBtn = document.getElementById("dealTicksRangeResetBtn");
+  const title = document.getElementById("ticksChartTitle");
+  const inDeal = dealAnalysisVisible();
+  if (!dealTicksSurfaceState.mode || !DEAL_TICKS_SURFACES.has(dealTicksSurfaceState.mode)) {
+    dealTicksSurfaceState.mode = readDealTicksSurface();
+  }
+  if (toggle) toggle.hidden = !inDeal;
+  // 标题固定「实时」，模式靠切换按钮表达，避免两字宽微差挤动按钮
+  if (title) title.textContent = "实时";
+  if (!inDeal) {
+    if (card) card.removeAttribute("data-ticks-surface");
+    if (resetBtn) {
+      resetBtn.hidden = true;
+      resetBtn.disabled = true;
+    }
+    return;
+  }
+  const mode = dealTicksSurfaceState.mode;
+  if (card) card.setAttribute("data-ticks-surface", mode);
+  if (toggle) {
+    toggle.querySelectorAll("[data-ticks-surface]").forEach((btn) => {
+      const active = btn.getAttribute("data-ticks-surface") === mode;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+  const pick = dealTicksSurfaceState.rangePick || {};
+  const ranged = Boolean(dealFiveDayState.rangeStart && dealFiveDayState.rangeEnd);
+  const picking = Boolean(pick.a);
+  const canReset = mode === "day" && (ranged || picking);
+  if (resetBtn) {
+    // 日线模式始终占位；无可恢复选区时禁用，避免显隐跳动
+    resetBtn.hidden = mode !== "day";
+    resetBtn.disabled = !canReset;
+  }
+}
+
+function bindDealTicksSurface() {
+  if (dealTicksSurfaceState.bound) return;
+  dealTicksSurfaceState.bound = true;
+  if (!dealTicksSurfaceState.mode || !DEAL_TICKS_SURFACES.has(dealTicksSurfaceState.mode)) {
+    dealTicksSurfaceState.mode = readDealTicksSurface();
+  }
+  const toggle = document.getElementById("dealTicksSurfaceToggle");
+  toggle?.addEventListener("click", (ev) => {
+    const btn = ev.target?.closest?.("[data-ticks-surface]");
+    if (!btn || !toggle.contains(btn)) return;
+    const mode = btn.getAttribute("data-ticks-surface");
+    if (!DEAL_TICKS_SURFACES.has(mode)) return;
+    applyDealTicksSurface(mode);
+  });
+  const resetBtn = document.getElementById("dealTicksRangeResetBtn");
+  resetBtn?.addEventListener("click", () => {
+    resetDealFiveDayRange();
+  });
+  syncDealTicksSurfaceUi();
 }
 
 function unmountDealAnalysisQuotes() {
@@ -3887,7 +4554,9 @@ function unmountDealAnalysisQuotes() {
   dealEntrustState.loadGen += 1;
   dealStatsState.loadGen += 1;
   dealFiveDayState.loadGen += 1;
+  dealTicksSurfaceState.loadGen += 1;
   if (!dealQuotesHome.mounted && !document.getElementById("dealHeroSlot")?.contains(els.metricsPanels)) {
+    syncDealTicksSurfaceUi();
     return;
   }
   const metrics = els.metricsPanels;
@@ -3895,6 +4564,13 @@ function unmountDealAnalysisQuotes() {
   restoreNodeHome(metrics, dealQuotesHome.metricsParent, dealQuotesHome.metricsNext);
   restoreNodeHome(ticksCard, dealQuotesHome.ticksParent, dealQuotesHome.ticksNext);
   dealQuotesHome.mounted = false;
+  // 行情页恢复「实时」外观；偏好仍记在 localStorage
+  syncDealTicksSurfaceUi();
+  if (els.ticksChart) {
+    hideDealDayHover();
+    syncTicksChartScrollBar();
+    renderTicksChart();
+  }
 }
 
 function syncAddGroupBtn() {
@@ -12854,6 +13530,7 @@ function setupBackLink() {
     },
     screen: { href: "/analysis", label: "返回研判" },
     analysis: { href: "/analysis?restore=shares", label: "返回研判" },
+    "analysis-volume": { href: "/analysis?restore=volume", label: "返回研判" },
   };
   const fallback = industry
     ? { href: industryHref, label: "返回行业树" }
@@ -15959,51 +16636,17 @@ function refreshTicksLiveStatus() {
 }
 
 function refreshTicksChartWindowStatus() {
-  const plotCount = ticksPlotItems().length;
-  const total = (ticksState.allItems || []).length;
-  const history = isTicksHistoryView();
-  if (!total && !ticksState.tradeDate && !history) return;
-  const sess = ticksSessionViewWindow();
-  let zoomTip = "";
-  if (sess.zoomed) {
-    const a = formatClockMinutes(sessionOffsetToClock(sess.start));
-    const b = formatClockMinutes(sessionOffsetToClock(sess.end));
-    zoomTip = ` · ${a}–${b}`;
-  }
-  if (sess.zoomed && plotCount) {
-    zoomTip += ` · ${plotCount} 点`;
-  }
-  if (history) {
-    const src = ticksState.source ? ` · ${ticksState.source}` : "";
-    const cacheTip = ticksState.cached ? " · 盘后缓存" : "";
-    const date = ticksViewDay();
-    if (!total) {
-      setTicksChartStatus("");
-      return;
-    }
-    setTicksChartStatus(`${date} · 09:15:00–15:30:00${zoomTip}${src}${cacheTip}`);
+  // 框头右侧改放悬浮/最新报价，不再刷「已收盘 · 来源 · 时段」状态文案
+  if (isDealTicksDaySurface()) return;
+  if (ticksState.chartHovering || ticksState.listHover || ticksState.linkPin) return;
+  if ((ticksState.allItems || []).length) {
+    refreshTicksQuoteCard();
     return;
   }
-  if (ticksState.phase === "live") {
-    const src = ticksState.source ? ` · ${ticksState.source}` : "";
-    const clock = cnNowParts().clockStr;
-    setTicksChartStatus(`实时 · ${clock} · 每秒刷新${src}`);
-    return;
+  if (els.ticksChartMeta && !ticksState.loading) {
+    els.ticksChartMeta.textContent = "";
+    els.ticksChartMeta.innerHTML = "";
   }
-  const src = ticksState.source ? ` · ${ticksState.source}` : "";
-  const cacheTip = ticksState.cached ? " · 盘后缓存" : "";
-  const date = ticksState.tradeDate ? ` · ${ticksState.tradeDate}` : "";
-  const axis = "09:15:00–15:30:00";
-  if (ticksState.phase === "lunch") {
-    setTicksChartStatus(`午间休市 · ${axis}${date}${zoomTip}${src}${cacheTip}`);
-    return;
-  }
-  const today = cnNowParts().dateStr;
-  if (ticksState.tradeDate && ticksState.tradeDate === today) {
-    setTicksChartStatus(`已收盘${date} · ${axis}${zoomTip}${src}${cacheTip}`);
-    return;
-  }
-  setTicksChartStatus(`上一交易日${date} · ${axis}${zoomTip}${src}${cacheTip}`);
 }
 
 function syncTicksChartScrollBar() {
@@ -16048,6 +16691,10 @@ function ticksHoverIndex() {
 }
 
 function renderTicksChart(_hoverIndex = undefined) {
+  if (isDealTicksDaySurface()) {
+    renderDealDayChart(_hoverIndex);
+    return;
+  }
   const canvas = els.ticksChart;
   const wrap = els.ticksChartWrap;
   if (!canvas || !wrap) return;
@@ -16260,13 +16907,20 @@ function fillTicksQuoteCard(d) {
 }
 
 function fillTicksQuoteCardFromSecond(second) {
-  if (!els.ticksChartHoverCard) return;
+  // 日线表面占用同一 meta 位写 OHLC，分时报价不要盖过去
+  if (isDealTicksDaySurface()) return;
   const clock = tickClockSecond(second);
-  if (!clock) {
-    ticksState.hoverBigDeal = null;
+  if (els.ticksChartHoverCard) {
     els.ticksChartHoverCard.classList.add("hidden");
     els.ticksChartHoverCard.setAttribute("aria-hidden", "true");
     els.ticksChartHoverCard.innerHTML = "";
+  }
+  if (!clock) {
+    ticksState.hoverBigDeal = null;
+    if (els.ticksChartMeta) {
+      els.ticksChartMeta.textContent = "";
+      els.ticksChartMeta.innerHTML = "";
+    }
     return;
   }
 
@@ -16278,6 +16932,7 @@ function fillTicksQuoteCardFromSecond(second) {
   ticksState.hoverTime = quoteClock;
 
   const price = Number(snapshot?.price);
+  const vol = Number(snapshot?.volume);
   let pct = null;
   if (Number.isFinite(ticksState.preClose) && Number.isFinite(price) && ticksState.preClose) {
     pct = ((price - ticksState.preClose) / ticksState.preClose) * 100;
@@ -16289,12 +16944,14 @@ function fillTicksQuoteCardFromSecond(second) {
       ? "—"
       : `${pct > 0 ? "+" : ""}${Number(pct).toFixed(2)}%`;
 
-  els.ticksChartHoverCard.innerHTML = `<div class="chart-hover-card-rows chart-hover-card-rows--inline chart-ticks-quote">
-    <span class="chart-hover-card-time">${escapeHtml(quoteClock || clock)}</span>
-    <span class="v chart-hover-item--price ${priceCls}">${escapeHtml(priceText)}</span>
-    <span class="v chart-hover-pct ${priceCls}">${escapeHtml(pctText)}</span>
-  </div>`;
-  showTicksHoverCard();
+  // 报价写到框头右侧 meta（原「已收盘 · 来源」位置）
+  if (!els.ticksChartMeta) return;
+  els.ticksChartMeta.innerHTML = `<span class="deal-day-hover-stats ticks-head-quote">
+    <span>${escapeHtml(quoteClock || clock)}</span>
+    <span class="${priceCls}"><b>${escapeHtml(priceText)}</b></span>
+    <span class="${priceCls}">${escapeHtml(pctText)}</span>
+    <span>量 ${escapeHtml(Number.isFinite(vol) ? fmtVol(vol) : "—")}</span>
+  </span>`;
 }
 
 function updateTicksHoverLabel(index) {
@@ -19720,36 +20377,26 @@ function hideLcIndexHoverPair() {
 async function fetchLcIndexKline(index, beg, end) {
   const begYmd = beg.replace(/-/g, "");
   const endYmd = end.replace(/-/g, "");
-  // 同花顺优先：东财外网易 RemoteDisconnected / 长时间挂起，拖慢左下指数图
-  const sources = ["tonghuashun", "eastmoney"];
-  let lastErr = null;
-  for (const source of sources) {
-    try {
-      const qs = new URLSearchParams({
-        code: index,
-        period: "day",
-        beg: begYmd,
-        end: endYmd,
-        limit: "5000",
-        source,
-      });
-      const json = await api(`/api/exponent/kline?${qs.toString()}`);
-      const rows = Array.isArray(json.data?.items) ? json.data.items : [];
-      if (!rows.length) {
-        lastErr = new Error(`${source} 空 K 线`);
-        continue;
-      }
-      return {
-        code: String(json.data?.code || index),
-        name: String(json.data?.name || "").trim(),
-        source: String(json.data?.source || source),
-        items: rows,
-      };
-    } catch (err) {
-      lastErr = err;
-    }
+  // auto：同花顺 → 磁盘缓存 → 腾讯 → 东财；避免只打东财时 RemoteDisconnected 挂死
+  const qs = new URLSearchParams({
+    code: index,
+    period: "day",
+    beg: begYmd,
+    end: endYmd,
+    limit: "5000",
+    source: "auto",
+  });
+  const json = await api(`/api/exponent/kline?${qs.toString()}`);
+  const rows = Array.isArray(json.data?.items) ? json.data.items : [];
+  if (!rows.length) {
+    throw new Error("指数空 K 线");
   }
-  throw lastErr || new Error("指数走势加载失败");
+  return {
+    code: String(json.data?.code || index),
+    name: String(json.data?.name || "").trim(),
+    source: String(json.data?.source || "auto"),
+    items: rows,
+  };
 }
 
 async function ensureLcIndexBars({ force = false } = {}) {
@@ -20534,23 +21181,44 @@ function setupTicksChart() {
   if (!els.ticksChart) return;
 
   bindTapeChartLink();
+  bindDealTicksSurface();
   bindChartPaneInteractions({
     canvas: els.ticksChart,
     wrap: els.ticksChartWrap,
     scrollBar: els.ticksChartScrollBar,
-    hideHover: hideTicksHoverCard,
-    updateHover: updateTicksHoverLabel,
+    hideHover: () => {
+      if (isDealTicksDaySurface()) hideDealDayHover();
+      else hideTicksHoverCard();
+    },
+    updateHover: (idx, evt) => {
+      if (isDealTicksDaySurface()) updateDealDayHover(idx, evt);
+      else updateTicksHoverLabel(idx, evt);
+    },
     render: renderTicksChart,
-    pointerIndexAt: ticksPointerIndex,
-    panByPixels: panTicksChartByPixels,
-    viewWindow: ticksSessionViewWindow,
-    setViewStart: setTicksChartViewStart,
-    zoomViewport: zoomTicksChartViewport,
-    syncScrollBar: syncTicksChartScrollBar,
-    layoutPctAxis: () => Number.isFinite(ticksState.preClose) && ticksState.preClose,
+    pointerIndexAt: (evt) =>
+      isDealTicksDaySurface() ? pointerDealDayIndex(evt) : ticksPointerIndex(evt),
+    panByPixels: (dx, w) =>
+      isDealTicksDaySurface() ? panDealDayByPixels(dx, w) : panTicksChartByPixels(dx, w),
+    viewWindow: () =>
+      isDealTicksDaySurface() ? dealDayViewWindow() : ticksSessionViewWindow(),
+    setViewStart: (v, opts) =>
+      isDealTicksDaySurface() ? setDealDayViewStart(v, opts) : setTicksChartViewStart(v, opts),
+    zoomViewport: (a, f, opts) =>
+      isDealTicksDaySurface() ? zoomDealDayViewport(a, f, opts) : zoomTicksChartViewport(a, f, opts),
+    syncScrollBar: () => {
+      if (isDealTicksDaySurface()) syncDealDayScrollBar();
+      else syncTicksChartScrollBar();
+    },
+    layoutPctAxis: () =>
+      isDealTicksDaySurface()
+        ? false
+        : Number.isFinite(ticksState.preClose) && ticksState.preClose,
     layoutCompact: true,
-    layoutTicksCombo: () => true,
+    layoutTicksCombo: () => !isDealTicksDaySurface(),
     enablePanZoom: true,
+    onTap: (idx) => {
+      if (isDealTicksDaySurface()) handleDealDayRangeTap(idx);
+    },
   });
 
   document.addEventListener("visibilitychange", () => {

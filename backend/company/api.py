@@ -156,8 +156,13 @@ def stocks_intraday(
     code: str = Query("", description="股票代码，如 000338"),
     days: int = Query(5, ge=1, le=120, description="最近交易日数，默认 5，最多 120"),
     day: str = Query("", description="单日 YYYY-MM-DD；有值则只拉该日"),
+    start: str = Query("", description="区间起点 YYYY-MM-DD（需与 end 同传）"),
+    end: str = Query("", description="区间终点 YYYY-MM-DD（需与 start 同传）"),
 ):
-    """同花顺分时成交（分钟级）。与 App「分时 / 五日」图同源。"""
+    """同花顺分时成交（分钟级）。与 App「分时 / 五日」图同源。
+
+    ``day`` 优先；否则 ``start``+``end`` 拉闭区间；再否则最近 ``days`` 日。
+    """
     code = code.strip()
     if not code:
         return err("缺少参数 code", 400)
@@ -166,6 +171,8 @@ def stocks_intraday(
 
         if day.strip():
             data = fetch_day_trend(code, day.strip())
+        elif start.strip() or end.strip():
+            data = fetch_intraday(code, start=start.strip(), end=end.strip())
         else:
             data = fetch_intraday(code, days=days)
         return ok(data)

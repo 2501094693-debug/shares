@@ -3613,6 +3613,15 @@ button.chart-legend-item.is-active {
 
 .chart-card--ticks .chart-card__title {
   grid-area: title;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chart-card--ticks .chart-card__title h3 {
+  min-width: 2em;
+  flex-shrink: 0;
 }
 
 .chart-card--ticks .big-deal-chart-legend {
@@ -10049,14 +10058,16 @@ body.app-shell.screen-page-root .screen-page.market-page {
 }
 
 .screen-page-root[data-screen-mode="shares"] .judgment-industry,
+.screen-page-root[data-screen-mode="volume"] .judgment-industry,
 .screen-page-root[data-screen-mode="industry"] .judgment-query,
 .screen-page-root[data-screen-mode="industry"] .screen-layout,
 .screen-page-root:not([data-screen-mode="industry"]) .rot-board {
   display: none;
 }
 
-/* 个股模式下隐藏行业轮动全局进度条，避免与 shareLoading 叠在一起 */
-.screen-page-root[data-screen-mode="shares"] .loading.screen-progress {
+/* 个股/成交量模式下隐藏行业轮动全局进度条，避免与面板内 loading 叠在一起 */
+.screen-page-root[data-screen-mode="shares"] .loading.screen-progress,
+.screen-page-root[data-screen-mode="volume"] .loading.screen-progress {
   display: none !important;
 }
 
@@ -14341,6 +14352,78 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   color: var(--text, #e8eef7);
 }
 
+.deal-ticks-surface-toggle {
+  flex-shrink: 0;
+}
+
+.deal-ticks-surface-toggle .deal-mode-btn {
+  min-width: 3.2em;
+}
+
+/* 日线模式保留图例占位，避免 grid 列塌缩带动切换按钮位移 */
+.chart-card--ticks[data-ticks-surface="day"] .big-deal-chart-legend {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 分时/日线：框头右侧 meta 放悬浮报价；第二行 hover card 收起 */
+.chart-card--ticks .chart-card__meta {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(42rem, 70vw);
+  white-space: nowrap;
+}
+
+.chart-card--ticks .chart-ticks-hover {
+  display: none;
+}
+
+.deal-day-hover-stats,
+.ticks-head-quote {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted, #8494a8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.deal-day-hover-stats b,
+.ticks-head-quote b {
+  font-weight: 600;
+  color: var(--text, #e8eef7);
+}
+
+.deal-day-hover-stats .change-up,
+.deal-day-hover-stats .change-up b,
+.ticks-head-quote .change-up,
+.ticks-head-quote .change-up b {
+  color: var(--up, #ef5350);
+}
+
+.deal-day-hover-stats .change-down,
+.deal-day-hover-stats .change-down b,
+.ticks-head-quote .change-down,
+.ticks-head-quote .change-down b {
+  color: var(--down, #26a69a);
+}
+
+/* 日线模式下预留「恢复近五日」宽度，显隐不挤布局 */
+.deal-ticks-range-reset {
+  flex-shrink: 0;
+  min-width: 5.6em;
+  margin: 0;
+}
+
+.chart-card--ticks[data-ticks-surface="day"] .deal-ticks-range-reset[hidden] {
+  display: inline-flex;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .deal-capital-panel,
 .deal-quad-panel,
 .deal-price-levels-panel {
@@ -17367,7 +17450,7 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   }
 }
 
-/* ===== 行情研判 · 模式切换（行业轮动 / 个股分析 并存） ===== */
+/* ===== 行情研判 · 模式切换（行业轮动 / MACD / 成交量） ===== */
 .analysis-page .analysis-mode-seg {
   flex: 0 0 auto;
 }
@@ -17392,41 +17475,31 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   display: none;
 }
 
-/* 个股分析进度：行内提示，不使用通用 .loading 的整屏遮罩 */
-#shareLoading {
+/* 个股/成交量：行内进度/错误，勿用通用 .loading/.error（那俩是整屏遮罩） */
+.judgment-inline-progress,
+.judgment-inline-error {
   position: static;
   inset: auto;
   z-index: auto;
   display: block;
-  place-items: initial;
-  padding: 4px 2px;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.78rem;
-  pointer-events: none;
-}
-
-#shareLoading.hidden {
-  display: none;
-}
-
-#shareErrorBox {
-  position: static;
-  inset: auto;
-  z-index: auto;
-  display: block;
-  place-items: initial;
   margin: 0;
   padding: 4px 2px;
   border-radius: 0;
   background: transparent;
-  text-align: left;
   font-size: 0.78rem;
+  pointer-events: none;
+}
+
+.judgment-inline-progress {
+  color: var(--muted);
+}
+
+.judgment-inline-error {
   color: var(--warn);
 }
 
-#shareErrorBox.hidden {
+.judgment-inline-progress.hidden,
+.judgment-inline-error.hidden {
   display: none;
 }
 
@@ -17635,7 +17708,8 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   overflow: hidden;
 }
 
-.judgment-shares-row[data-kind="near"] {
+.judgment-shares-row[data-kind="near"],
+.judgment-shares-row[data-kind="over"] {
   border-color: color-mix(in srgb, var(--accent-hot) 26%, var(--line));
 }
 
@@ -17661,7 +17735,8 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   text-align: left;
 }
 
-.judgment-shares-row[data-kind="near"] .judgment-shares-label span:first-child {
+.judgment-shares-row[data-kind="near"] .judgment-shares-label span:first-child,
+.judgment-shares-row[data-kind="over"] .judgment-shares-label span:first-child {
   color: var(--accent-hot);
 }
 

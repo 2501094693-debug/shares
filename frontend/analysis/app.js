@@ -5,11 +5,18 @@
     "按交易日复盘申万三级行业轮动：上涨/待涨/领涨均按所选交易日切片；行情与主力净流入（当日/5日/10日）回溯至该日。点击行业进入行情树";
   const PAGE_SUB_SHARES =
     "按区间回测 MACD 水下金叉 / 即将水下金叉：涨跌截至 DIF≥DEA 后首个 DIF<DEA；即将金叉未成立则标无效；评分=旧 prior 30%+结构 70%（峰谷距/炒作/收盘排名/近谷）；峰谷区间计涨停/炸板，金叉日收盘看近 480 日排名；点击股票进入公司详情";
+  const PAGE_SUB_VOLUME =
+    "按区间扫描成交量异常：相对近 window 日均值/标准差算 z；分开列出 z>阈值（放量）与 z<-阈值（缩量）；命中日附当日涨跌、往前峰谷、收盘排名与后期涨跌（默认到最新交易日）；点击股票进入公司详情";
   const SHARE_MACD_PRESETS = [
     { key: "10,20,7", fast: 10, slow: 20, signal: 7 },
     { key: "12,26,9", fast: 12, slow: 26, signal: 9 },
   ];
   const SHARE_MACD_DEFAULT = SHARE_MACD_PRESETS[0];
+  const VOLUME_WINDOW_DEFAULT = 60;
+  const VOLUME_THRESHOLD_DEFAULT = 3;
+
+  /** @type {"industry"|"shares"|"volume"} */
+  let analysisMode = "industry";
 
   const industry = {
     days: 20,
@@ -32,7 +39,6 @@
   };
 
   const shares = {
-    mode: false,
     status: "idle",
     start: "",
     end: "",
@@ -57,6 +63,41 @@
     /** 请求代数：强制重跑时递增，丢弃过期轮询响应 */
     reqGen: 0,
   };
+
+  const volume = {
+    status: "idle",
+    start: "",
+    end: "",
+    dayRows: [],
+    selectedDate: "",
+    sort: "default",
+    window: VOLUME_WINDOW_DEFAULT,
+    threshold: VOLUME_THRESHOLD_DEFAULT,
+    overItems: [],
+    underItems: [],
+    overCount: 0,
+    underCount: 0,
+    loading: false,
+    error: "",
+    message: "",
+    note: "",
+    pollTimer: 0,
+    fetching: false,
+    started: false,
+    reqGen: 0,
+  };
+
+  function isIndustryMode() {
+    return analysisMode === "industry";
+  }
+
+  function isSharesMode() {
+    return analysisMode === "shares";
+  }
+
+  function isVolumeMode() {
+    return analysisMode === "volume";
+  }
 
   function resolveShareMacdPreset(raw) {
     const key = String(raw || "").trim();
@@ -180,9 +221,9 @@
     el.classList.toggle("hidden", !show);
   }
 
-  /** 行业轮动顶栏进度；个股模式下绝不改 liveDot / marketMeta / loading。 */
+  /** 行业轮动顶栏进度；MACD/成交量模式下绝不改 liveDot / marketMeta / loading。 */
   function syncIndustryStatusUi() {
-    if (shares.mode) return;
+    if (!isIndustryMode()) return;
     showError(industry.error || "");
     if (industry.status === "running") {
       showLoading(true, industry.message || "正在分析…");
@@ -218,13 +259,21 @@
     history.replaceState({}, "", url);
   }
 
+  function normalizeAnalysisMode(nextMode) {
+    if (nextMode === true || nextMode === "shares") return "shares";
+    if (nextMode === "volume") return "volume";
+    return "industry";
+  }
+
   function setAnalysisMode(nextMode) {
-    const wantShares = nextMode === true || nextMode === "shares";
-    if (shares.mode === wantShares) return;
-    shares.mode = wantShares;
+    const want = normalizeAnalysisMode(nextMode);
+    if (analysisMode === want) return;
+    analysisMode = want;
     applyChrome();
-    if (shares.mode) {
+    if (isSharesMode()) {
       if (shares.started && shares.status === "running") scheduleSharesPoll();
+    } else if (isVolumeMode()) {
+      if (volume.started && volume.status === "running") scheduleVolumePoll();
     } else if (industry.status === "running") {
       schedulePoll();
     }
@@ -234,38 +283,78 @@
     document.title = "ORBIT · 行情研判";
     const board = $("rotBoard");
     const sharesView = $("sharesView");
+    const volumeView = $("volumeView");
     const pageSub = $("pageSub");
-    const isShares = shares.mode === true;
-    document.body.dataset.screenMode = isShares ? "shares" : "industry";
-    if (board) board.classList.toggle("hidden", isShares);
-    if (sharesView) sharesView.classList.toggle("hidden", !isShares);
+    const mode = analysisMode;
+    document.body.dataset.screenMode = mode;
+    if (board) board.classList.toggle("hidden", mode !== "industry");
+    if (sharesView) sharesView.classList.toggle("hidden", mode !== "shares");
+    if (volumeView) volumeView.classList.toggle("hidden", mode !== "volume");
     document.querySelectorAll("#modeSeg [data-mode]").forEach((btn) => {
-      const on = (btn.dataset.mode === "shares") === isShares;
+      const on = btn.dataset.mode === mode;
       btn.classList.toggle("is-active", on);
       btn.setAttribute("aria-selected", on ? "true" : "false");
     });
     if (pageSub) {
-      pageSub.textContent = isShares ? PAGE_SUB_SHARES : PAGE_SUB_INDUSTRY;
+      pageSub.textContent =
+        mode === "shares"
+          ? PAGE_SUB_SHARES
+          : mode === "volume"
+            ? PAGE_SUB_VOLUME
+            : PAGE_SUB_INDUSTRY;
     }
-    if (isShares) {
+    if (mode === "shares") {
       stopPoll();
-      // 清掉行业轮动遗留的全局进度，避免叠在个股视图上
+      stopVolumePoll();
       showLoading(false);
       showError("");
+      const volumeLoading = $("volumeLoading");
+      if (volumeLoading) volumeLoading.classList.add("hidden");
+      const volumeErr = $("volumeErrorBox");
+      if (volumeErr) {
+        volumeErr.classList.add("hidden");
+        volumeErr.textContent = "";
+      }
       syncSharesDateInputs();
       renderShareDays();
       renderShareBoards();
       renderShareStatus();
       const summaryBar = $("summaryBar");
       if (summaryBar) summaryBar.innerHTML = "";
-    } else {
+    } else if (mode === "volume") {
+      stopPoll();
       stopSharesPoll();
+      showLoading(false);
+      showError("");
       const shareLoading = $("shareLoading");
       if (shareLoading) shareLoading.classList.add("hidden");
       const shareErr = $("shareErrorBox");
       if (shareErr) {
         shareErr.classList.add("hidden");
         shareErr.textContent = "";
+      }
+      syncVolumeDateInputs();
+      renderVolumeDays();
+      renderVolumeBoards();
+      renderVolumeStatus();
+      const summaryBar = $("summaryBar");
+      if (summaryBar) summaryBar.innerHTML = "";
+    } else {
+      stopSharesPoll();
+      stopVolumePoll();
+      const shareLoading = $("shareLoading");
+      if (shareLoading) shareLoading.classList.add("hidden");
+      const shareErr = $("shareErrorBox");
+      if (shareErr) {
+        shareErr.classList.add("hidden");
+        shareErr.textContent = "";
+      }
+      const volumeLoading = $("volumeLoading");
+      if (volumeLoading) volumeLoading.classList.add("hidden");
+      const volumeErr = $("volumeErrorBox");
+      if (volumeErr) {
+        volumeErr.classList.add("hidden");
+        volumeErr.textContent = "";
       }
       syncIndustryStatusUi();
       renderAll();
@@ -457,7 +546,7 @@
       <span>待涨 <b>${leftN}</b></span>
       <span>窗口 <b>${windowLabel(industry.days)}</b></span>
     `;
-    if (!shares.mode) {
+    if (isIndustryMode()) {
       const meta = $("marketMeta");
       if (meta && industry.status !== "running") meta.textContent = "";
     }
@@ -902,8 +991,8 @@
         loading.classList.add("hidden");
       }
     }
-    // 顶栏 liveDot / marketMeta 仅在个股模式下由本函数接管
-    if (shares.mode) {
+    // 顶栏 liveDot / marketMeta 仅在 MACD 模式下由本函数接管
+    if (isSharesMode()) {
       if (shares.status === "running") {
         setLive("busy");
       } else if (shares.status === "done") {
@@ -960,13 +1049,13 @@
         throw new Error(json.error || "请求失败");
       }
       applySharesPayload(json.data || {});
-      if (shares.status === "running" && shares.mode) scheduleSharesPoll();
+      if (shares.status === "running" && isSharesMode()) scheduleSharesPoll();
       else stopSharesPoll();
     } catch (err) {
       if (gen !== shares.reqGen) return;
       shares.error = err.message || String(err);
       shares.status = "error";
-      if (shares.mode) renderShareStatus();
+      if (isSharesMode()) renderShareStatus();
       stopSharesPoll();
     } finally {
       if (gen === shares.reqGen) shares.fetching = false;
@@ -983,7 +1072,7 @@
       shares.error = "";
       shares.message = "";
       applySharesData(payload.data);
-      if (shares.mode) {
+      if (isSharesMode()) {
         renderShareStatus();
         renderShareDays();
         renderShareBoards();
@@ -993,7 +1082,7 @@
     if (payload.status === "error") {
       shares.error = payload.error || "分析失败";
       shares.message = "";
-      if (shares.mode) renderShareStatus();
+      if (isSharesMode()) renderShareStatus();
       return;
     }
     if (payload.status === "running") {
@@ -1008,14 +1097,14 @@
           ? `已分析 ${done}/${total}，命中 ${hit}`
           : "正在准备区间回测…");
       shares.error = "";
-      if (!shares.mode) return;
+      if (!isSharesMode()) return;
       const partial = (shares.dayRows || []).length > 0;
       renderShareStatus();
       if (partial) setLive("live");
       else setLive("busy");
       renderShareDays();
       renderShareBoards();
-      if (shares.mode) scheduleSharesPoll();
+      if (isSharesMode()) scheduleSharesPoll();
     }
   }
 
@@ -1071,6 +1160,442 @@
 
   /* ---------- 个股分析 end ---------- */
 
+  /* ---------- 成交量异常：区间 z 扫描 ---------- */
+
+  function syncVolumeDateInputs() {
+    const now = new Date();
+    const today = localIso(now);
+    const twoMonthsAgoDate = new Date(now);
+    twoMonthsAgoDate.setMonth(twoMonthsAgoDate.getMonth() - 2);
+    const twoMonthsAgo = localIso(twoMonthsAgoDate);
+    const startEl = $("volumeStartDate");
+    const endEl = $("volumeEndDate");
+    if (startEl && volume.start) startEl.value = volume.start;
+    else if (startEl && !startEl.value) startEl.value = twoMonthsAgo;
+    if (endEl && volume.end) endEl.value = volume.end;
+    else if (endEl && !endEl.value) endEl.value = today;
+  }
+
+  function fmtVolume(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    return Math.round(n).toLocaleString("zh-CN");
+  }
+
+  function fmtZ(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    return `${n > 0 ? "+" : ""}${n.toFixed(2)}`;
+  }
+
+  function sortVolumeItems(items) {
+    const mode = volume.sort || "default";
+    if (mode === "default") return items || [];
+    const list = [...(items || [])];
+    if (mode === "z_desc") {
+      list.sort((a, b) => {
+        const aAbs = Math.abs(shareSortNumber(a.z) ?? 0);
+        const bAbs = Math.abs(shareSortNumber(b.z) ?? 0);
+        if (bAbs !== aAbs) return bAbs - aAbs;
+        return String(a.code || "").localeCompare(String(b.code || ""));
+      });
+      return list;
+    }
+    if (mode === "day_chg_desc") {
+      list.sort((a, b) => {
+        const diff = compareShareSortValues(a.day_chg, b.day_chg);
+        if (diff) return diff;
+        return String(a.code || "").localeCompare(String(b.code || ""));
+      });
+      return list;
+    }
+    if (mode !== "max_close_gain_desc" && mode !== "max_close_drop_desc") return items || [];
+    list.sort((a, b) => {
+      let diff = 0;
+      if (mode === "max_close_gain_desc") {
+        diff = compareShareSortValues(a.max_close_gain, b.max_close_gain);
+      } else {
+        const aDrop = shareSortNumber(a.max_close_drop);
+        const bDrop = shareSortNumber(b.max_close_drop);
+        diff = compareShareSortValues(
+          aDrop == null ? null : Math.abs(aDrop),
+          bDrop == null ? null : Math.abs(bDrop)
+        );
+      }
+      if (diff) return diff;
+      return String(a.code || "").localeCompare(String(b.code || ""));
+    });
+    return list;
+  }
+
+  function applySelectedVolumeDay() {
+    const day = volume.dayRows.find((d) => d.date === volume.selectedDate) || {};
+    volume.overItems = sortVolumeItems(day.over || []);
+    volume.underItems = sortVolumeItems(day.under || []);
+    volume.overCount = volume.overItems.length;
+    volume.underCount = volume.underItems.length;
+  }
+
+  function renderVolumeDays() {
+    const list = $("volumeDateList");
+    if (!list) return;
+    if (!volume.dayRows.length) {
+      list.innerHTML = `<div class="share-date-empty">暂无交易日</div>`;
+      return;
+    }
+    list.innerHTML = volume.dayRows
+      .map((day) => {
+        const active = day.date === volume.selectedDate ? " is-active" : "";
+        const n = Number(day.over_count || 0) + Number(day.under_count || 0);
+        return `<button type="button" class="share-day${active}" data-date="${esc(day.date)}">
+          <span class="share-day-when">
+            <b>${esc(fmtMd(day.date))}</b>
+            <em>${esc(weekday(day.date))}</em>
+          </span>
+          <span class="share-day-n">${n}</span>
+        </button>`;
+      })
+      .join("");
+  }
+
+  function renderVolumeBoard(kind) {
+    const bodyId = kind === "over" ? "volumeOverBody" : "volumeUnderBody";
+    const items = kind === "over" ? volume.overItems : volume.underItems;
+    const title = kind === "over" ? "放量异常" : "缩量异常";
+    const body = $(bodyId);
+    if (!body) return;
+
+    const countEl = body.closest(".judgment-shares-row")?.querySelector(".judgment-shares-row-count");
+    if (countEl) countEl.textContent = items.length;
+
+    if (!items.length) {
+      body.innerHTML = `<tr class="is-empty"><td colspan="8">今天没有${title}股票</td></tr>`;
+      return;
+    }
+
+    body.innerHTML = items
+      .map((row) => {
+        const invalid = row.valid === false;
+        const maxGain = fmtGainPct(row.max_close_gain);
+        const maxDrop = fmtGainPct(row.max_close_drop);
+        const endGain = fmtGainPct(row.end_close_gain);
+        const endLabel = row.end_date ? fmtShortDate(row.end_date) : "—";
+        const asofLabel = row.asof_end_date ? fmtShortDate(row.asof_end_date) : "—";
+        const asofMaxGain = fmtGainPct(row.asof_max_close_gain);
+        const asofMaxDrop = fmtGainPct(row.asof_max_close_drop);
+        const asofEndGain = fmtGainPct(row.asof_end_close_gain);
+        const pxLabel =
+          row.extrema_closer === "peak"
+            ? "近峰"
+            : row.extrema_closer === "trough"
+              ? "近谷"
+              : row.extrema_closer_label || "—";
+        const pxPeak = row.extrema_peak_date
+          ? `${fmtShortDate(row.extrema_peak_date)} @ ${
+              Number.isFinite(row.extrema_peak_price)
+                ? Number(row.extrema_peak_price).toFixed(2)
+                : "—"
+            }`
+          : "—";
+        const pxTrough = row.extrema_trough_date
+          ? `${fmtShortDate(row.extrema_trough_date)} @ ${
+              Number.isFinite(row.extrema_trough_price)
+                ? Number(row.extrema_trough_price).toFixed(2)
+                : "—"
+            }`
+          : "—";
+        const pxGap = fmtGainPct(row.extrema_gap_pct);
+        const pxSpan = fmtGainPct(row.extrema_span_pct);
+        const pxTone =
+          row.extrema_closer === "trough" ? "up" : row.extrema_closer === "peak" ? "down" : "";
+        const closeRank = Number.isFinite(row.close_rank) ? String(row.close_rank) : "—";
+        const closeRankN =
+          Number.isFinite(row.close_rank_n) && row.close_rank_n > 0
+            ? String(row.close_rank_n)
+            : Number.isFinite(row.close_rank_bars)
+              ? String(row.close_rank_bars)
+              : "480";
+        const gainCell = invalid
+          ? `<span class="muted">—</span>`
+          : `<span data-tone="${tone(row.max_close_gain)}">涨 ${maxGain}（${esc(
+              row.max_close_date ? fmtShortDate(row.max_close_date) : "—"
+            )}）</span><br>
+          <span data-tone="${tone(row.max_close_drop)}">跌 ${maxDrop}（${esc(
+              row.max_close_drop_date ? fmtShortDate(row.max_close_drop_date) : "—"
+            )}）</span><br>
+          <span class="muted">截止 ${endGain}（${esc(endLabel)}）</span>`;
+        const finalCell = invalid
+          ? `<span class="muted">—</span>`
+          : `<span data-tone="${tone(row.asof_max_close_gain)}">涨 ${asofMaxGain}（${esc(
+              row.asof_max_close_date ? fmtShortDate(row.asof_max_close_date) : "—"
+            )}）</span><br>
+          <span data-tone="${tone(row.asof_max_close_drop)}">跌 ${asofMaxDrop}（${esc(
+              row.asof_max_close_drop_date ? fmtShortDate(row.asof_max_close_drop_date) : "—"
+            )}）</span><br>
+          <span class="muted">截止 ${asofEndGain}（${esc(asofLabel)}）</span>`;
+        return `<tr class="is-row is-clickable" data-code="${esc(row.code)}" data-name="${esc(
+          row.name || row.code
+        )}" title="${esc(row.name || row.code)} 点击查看公司详情">
+        <td>
+          <div class="share-name"><strong>${esc(row.name || row.code)}</strong></div>
+          <div class="share-code">${esc(row.code)}</div>
+        </td>
+        <td class="num" data-tone="${tone(row.z)}"><strong>${esc(fmtZ(row.z))}</strong></td>
+        <td class="num">${esc(fmtVolume(row.volume))}</td>
+        <td class="num" data-tone="${tone(row.day_chg)}">${esc(fmtGainPct(row.day_chg))}</td>
+        <td class="share-kv">
+          <span data-tone="${pxTone}"><strong>${esc(pxLabel)}</strong></span><br>
+          <span class="muted">峰 ${esc(pxPeak)}</span><br>
+          <span class="muted">谷 ${esc(pxTrough)}</span><br>
+          <span class="muted">差 ${esc(pxGap)} · 距 ${esc(pxSpan)}</span>
+        </td>
+        <td class="num">
+          <strong>${esc(closeRank)}</strong><br>
+          <span class="muted">/ ${esc(closeRankN)}</span>
+        </td>
+        <td class="share-kv">${gainCell}</td>
+        <td class="share-kv">${finalCell}</td>
+      </tr>`;
+      })
+      .join("");
+  }
+
+  function renderVolumeBoards() {
+    renderVolumeBoard("over");
+    renderVolumeBoard("under");
+  }
+
+  function renderVolumeStatus() {
+    const box = $("volumeErrorBox");
+    const loading = $("volumeLoading");
+    if (box) {
+      if (volume.error) {
+        box.textContent = volume.error;
+        box.classList.remove("hidden");
+      } else {
+        box.classList.add("hidden");
+        box.textContent = "";
+      }
+    }
+    if (loading) {
+      if (volume.status === "running") {
+        loading.textContent = volume.message || "正在分析…";
+        loading.classList.remove("hidden");
+      } else {
+        loading.classList.add("hidden");
+      }
+    }
+    if (isVolumeMode()) {
+      if (volume.status === "running") {
+        setLive("busy");
+      } else if (volume.status === "done") {
+        setLive("live");
+      } else if (volume.status === "error") {
+        setLive("idle");
+      } else {
+        setLive(volume.started ? "live" : "idle");
+      }
+      const meta = $("marketMeta");
+      if (meta) meta.textContent = volume.message || "";
+    }
+    if (volume.note) {
+      const hint = $("volumeHint");
+      if (hint) hint.textContent = volume.note;
+    }
+  }
+
+  function stopVolumePoll() {
+    if (volume.pollTimer) {
+      clearTimeout(volume.pollTimer);
+      volume.pollTimer = 0;
+    }
+  }
+
+  function scheduleVolumePoll() {
+    stopVolumePoll();
+    volume.pollTimer = setTimeout(() => loadVolume(false), POLL_MS);
+  }
+
+  async function loadVolume(force) {
+    if (!force && volume.fetching) return;
+    const gen = force ? ++volume.reqGen : volume.reqGen;
+    volume.fetching = true;
+    volume.started = true;
+    volume.error = "";
+    if (!boxHidden($("volumeErrorBox"))) $("volumeErrorBox").classList.add("hidden");
+
+    const qs = new URLSearchParams();
+    qs.set("beg", volume.start);
+    if (volume.end) qs.set("end", volume.end);
+    qs.set("window", String(volume.window));
+    qs.set("threshold", String(volume.threshold));
+    qs.set("refresh", force ? "1" : "0");
+
+    try {
+      const res = await fetch(`/api/screen/ratio?${qs}`, { cache: "no-store" });
+      const json = await res.json();
+      if (gen !== volume.reqGen) return;
+      if (!json.ok) {
+        throw new Error(json.error || "请求失败");
+      }
+      applyVolumePayload(json.data || {});
+      if (volume.status === "running" && isVolumeMode()) scheduleVolumePoll();
+      else stopVolumePoll();
+    } catch (err) {
+      if (gen !== volume.reqGen) return;
+      volume.error = err.message || String(err);
+      volume.status = "error";
+      if (isVolumeMode()) renderVolumeStatus();
+      stopVolumePoll();
+    } finally {
+      if (gen === volume.reqGen) volume.fetching = false;
+    }
+  }
+
+  function applyVolumePayload(payload) {
+    volume.status = payload.status || "idle";
+    if (payload.status === "done" && payload.data) {
+      volume.error = "";
+      volume.message = "";
+      applyVolumeData(payload.data);
+      if (isVolumeMode()) {
+        renderVolumeStatus();
+        renderVolumeDays();
+        renderVolumeBoards();
+      }
+      return;
+    }
+    if (payload.status === "error") {
+      volume.error = payload.error || "分析失败";
+      volume.message = "";
+      if (isVolumeMode()) renderVolumeStatus();
+      return;
+    }
+    if (payload.status === "running") {
+      if (payload.data) applyVolumeData(payload.data);
+      const progress = payload.progress || {};
+      const done = Number(progress.done || 0);
+      const total = Number(progress.total || 0);
+      const overN = (payload.data && payload.data.over_count) || 0;
+      const underN = (payload.data && payload.data.under_count) || 0;
+      const thr = volume.threshold;
+      volume.message = total
+        ? `已分析 ${done}/${total}，z>${thr} 命中 ${overN}，z<-${thr} 命中 ${underN}`
+        : "正在准备成交量扫描…";
+      volume.error = "";
+      if (!isVolumeMode()) return;
+      const partial = (volume.dayRows || []).length > 0;
+      renderVolumeStatus();
+      if (partial) setLive("live");
+      else setLive("busy");
+      renderVolumeDays();
+      renderVolumeBoards();
+      if (isVolumeMode()) scheduleVolumePoll();
+    }
+  }
+
+  function applyVolumeData(data) {
+    const dayRows = data.days || [];
+    volume.dayRows = dayRows;
+    volume.note = data.note || "";
+    volume.updatedAt = data.updated_at || "";
+
+    const valid = volume.dayRows.some((d) => d.date === volume.selectedDate);
+    if (!valid) {
+      const lastDate = volume.dayRows[volume.dayRows.length - 1]?.date || "";
+      let chosen = "";
+      for (let i = volume.dayRows.length - 1; i >= 0; i--) {
+        const d = volume.dayRows[i];
+        const n = Number(d.over_count || 0) + Number(d.under_count || 0);
+        if (n > 0 && d.date !== lastDate) {
+          chosen = d.date;
+          break;
+        }
+      }
+      if (!chosen) {
+        for (let i = volume.dayRows.length - 1; i >= 0; i--) {
+          const d = volume.dayRows[i];
+          const n = Number(d.over_count || 0) + Number(d.under_count || 0);
+          if (n > 0) {
+            chosen = d.date;
+            break;
+          }
+        }
+      }
+      if (!chosen) chosen = lastDate;
+      volume.selectedDate = chosen;
+    }
+
+    applySelectedVolumeDay();
+  }
+
+  function startVolumeAnalysis(force) {
+    syncVolumeDateInputs();
+    const startEl = $("volumeStartDate");
+    const endEl = $("volumeEndDate");
+    const windowEl = $("volumeWindowSelect");
+    const thrEl = $("volumeThresholdSelect");
+    volume.start = (startEl && startEl.value) || volume.start;
+    volume.end = (endEl && endEl.value) || "";
+    volume.window = Number((windowEl && windowEl.value) || volume.window) || VOLUME_WINDOW_DEFAULT;
+    volume.threshold =
+      Number((thrEl && thrEl.value) || volume.threshold) || VOLUME_THRESHOLD_DEFAULT;
+    if (!volume.start) {
+      volume.error = "请选择起始日";
+      renderVolumeStatus();
+      return;
+    }
+    stopVolumePoll();
+    volume.error = "";
+    if (force) {
+      volume.dayRows = [];
+      volume.overItems = [];
+      volume.underItems = [];
+      volume.overCount = 0;
+      volume.underCount = 0;
+      volume.selectedDate = "";
+      volume.status = "running";
+      volume.message = "正在强制重跑…";
+      volume.note = "";
+      renderVolumeDays();
+      renderVolumeBoards();
+    } else {
+      volume.status = volume.dayRows.length ? volume.status : "running";
+      volume.message = volume.dayRows.length
+        ? "正在确认缓存…"
+        : "正在准备成交量扫描…";
+    }
+    renderVolumeStatus();
+    loadVolume(!!force);
+  }
+
+  function restoreVolumeState() {
+    let restore = "";
+    try {
+      restore = new URLSearchParams(window.location.search).get("restore") || "";
+    } catch (_) {
+      return false;
+    }
+    if (restore !== "volume") return false;
+    let st = null;
+    try {
+      st = JSON.parse(sessionStorage.getItem("orbit:analysis-volume") || "null");
+    } catch (_) {
+      st = null;
+    }
+    if (!st || typeof st !== "object") return false;
+    analysisMode = "volume";
+    if (st.start) volume.start = st.start;
+    if (st.end) volume.end = st.end;
+    if (st.selectedDate) volume.selectedDate = st.selectedDate;
+    if (st.window) volume.window = Number(st.window) || VOLUME_WINDOW_DEFAULT;
+    if (st.threshold) volume.threshold = Number(st.threshold) || VOLUME_THRESHOLD_DEFAULT;
+    if (st.sort) volume.sort = st.sort;
+    return true;
+  }
+
+  /* ---------- 成交量异常 end ---------- */
+
   function applyIndustryData(data) {
     industry.dayRows = data.days || [];
     if (!industry.dayRows.some((d) => d.date === industry.selectedDate)) {
@@ -1096,8 +1621,8 @@
       industry.analyzedCount = progress.done || 0;
     }
 
-    // 个股模式下只更新行业状态数据，不碰顶栏/全局 loading（避免进度串台）
-    const paint = !shares.mode;
+    // MACD/成交量模式下只更新行业状态数据，不碰顶栏/全局 loading（避免进度串台）
+    const paint = isIndustryMode();
 
     if (payload.status === "done" && payload.data) {
       industry.error = "";
@@ -1182,7 +1707,7 @@
       industry.untouchedCount = 0;
       industry.selectedDate = "";
       industry.message = "正在统计每天哪些三级轮到了…";
-      if (!shares.mode) {
+      if (isIndustryMode()) {
         renderAll();
         showLoading(true, industry.message);
         setLive("busy");
@@ -1201,12 +1726,12 @@
         throw new Error(json.error || "请求失败");
       }
       applyPayload(json.data || {});
-      if (industry.status === "running" && !shares.mode) schedulePoll();
+      if (industry.status === "running" && isIndustryMode()) schedulePoll();
       else stopPoll();
     } catch (err) {
       industry.error = err.message || String(err);
       industry.status = "error";
-      if (!shares.mode) {
+      if (isIndustryMode()) {
         showLoading(false);
         showError(industry.error);
         setLive("idle");
@@ -1219,11 +1744,9 @@
 
   function bindEvents() {
     $("refreshBtn").addEventListener("click", () => {
-      if (shares.mode) {
-        startSharesAnalysis(true);
-      } else {
-        loadIndustry(true);
-      }
+      if (isSharesMode()) startSharesAnalysis(true);
+      else if (isVolumeMode()) startVolumeAnalysis(true);
+      else loadIndustry(true);
     });
 
     $("industryDaysSeg").addEventListener("click", (ev) => {
@@ -1332,10 +1855,105 @@
               end: (eEl && eEl.value) || shares.end || "",
               selectedDate: shares.selectedDate || "",
               macdKey: shares.macdKey || SHARE_MACD_DEFAULT.key,
+              sort: shares.sort || "default",
             })
           );
         } catch (_) {}
         const url = `/company?${new URLSearchParams({ code, name, from: "analysis" }).toString()}`;
+        if (ev.metaKey || ev.ctrlKey) window.open(url, "_blank");
+        else window.location.href = url;
+      });
+    });
+
+    const volumeRefreshBtn = $("volumeRefreshBtn");
+    if (volumeRefreshBtn) {
+      volumeRefreshBtn.addEventListener("click", () => {
+        startVolumeAnalysis(false);
+      });
+    }
+
+    const volumeStartDate = $("volumeStartDate");
+    if (volumeStartDate) {
+      volumeStartDate.addEventListener("change", (ev) => {
+        volume.start = ev.target.value || "";
+      });
+    }
+    const volumeEndDate = $("volumeEndDate");
+    if (volumeEndDate) {
+      volumeEndDate.addEventListener("change", (ev) => {
+        volume.end = ev.target.value || "";
+      });
+    }
+
+    const volumeWindowSelect = $("volumeWindowSelect");
+    if (volumeWindowSelect) {
+      volumeWindowSelect.value = String(volume.window || VOLUME_WINDOW_DEFAULT);
+      volumeWindowSelect.addEventListener("change", (ev) => {
+        volume.window = Number(ev.target.value) || VOLUME_WINDOW_DEFAULT;
+      });
+    }
+
+    const volumeThresholdSelect = $("volumeThresholdSelect");
+    if (volumeThresholdSelect) {
+      volumeThresholdSelect.value = String(volume.threshold || VOLUME_THRESHOLD_DEFAULT);
+      volumeThresholdSelect.addEventListener("change", (ev) => {
+        volume.threshold = Number(ev.target.value) || VOLUME_THRESHOLD_DEFAULT;
+      });
+    }
+
+    const volumeSortSelect = $("volumeSortSelect");
+    if (volumeSortSelect) {
+      volumeSortSelect.value = volume.sort || "default";
+      volumeSortSelect.addEventListener("change", (ev) => {
+        volume.sort = ev.target.value || "default";
+        applySelectedVolumeDay();
+        renderVolumeBoards();
+      });
+    }
+
+    const volumeDateList = $("volumeDateList");
+    if (volumeDateList) {
+      volumeDateList.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("button[data-date]");
+        if (!btn) return;
+        const date = btn.dataset.date;
+        if (!date || date === volume.selectedDate) return;
+        volume.selectedDate = date;
+        applySelectedVolumeDay();
+        renderVolumeDays();
+        renderVolumeBoards();
+      });
+    }
+
+    ["volumeOverBody", "volumeUnderBody"].forEach((id) => {
+      const body = $(id);
+      if (!body) return;
+      body.addEventListener("click", (ev) => {
+        const tr = ev.target.closest("tr.is-row");
+        if (!tr) return;
+        const code = (tr.dataset.code || "").trim();
+        if (!code) return;
+        const name = tr.dataset.name || code;
+        try {
+          const sEl = $("volumeStartDate");
+          const eEl = $("volumeEndDate");
+          sessionStorage.setItem(
+            "orbit:analysis-volume",
+            JSON.stringify({
+              start: (sEl && sEl.value) || volume.start || "",
+              end: (eEl && eEl.value) || volume.end || "",
+              selectedDate: volume.selectedDate || "",
+              window: volume.window || VOLUME_WINDOW_DEFAULT,
+              threshold: volume.threshold || VOLUME_THRESHOLD_DEFAULT,
+              sort: volume.sort || "default",
+            })
+          );
+        } catch (_) {}
+        const url = `/company?${new URLSearchParams({
+          code,
+          name,
+          from: "analysis-volume",
+        }).toString()}`;
         if (ev.metaKey || ev.ctrlKey) window.open(url, "_blank");
         else window.location.href = url;
       });
@@ -1397,20 +2015,22 @@
       st = null;
     }
     if (!st || typeof st !== "object") return false;
-    shares.mode = true;
+    analysisMode = "shares";
     if (st.start) shares.start = st.start;
     if (st.end) shares.end = st.end;
     if (st.selectedDate) shares.selectedDate = st.selectedDate;
     if (st.macdKey) applyShareMacdPreset(st.macdKey);
+    if (st.sort) shares.sort = st.sort;
     return true;
   }
 
   const restoredShares = restoreSharesState();
+  const restoredVolume = !restoredShares && restoreVolumeState();
   applyChrome();
   bindEvents();
   window.OrbitPrefetch?.boot("analysis");
-  // 个股不自动分析；从公司页返回只还原区间/模式，等用户点「开始分析」
-  if (!restoredShares) {
+  // MACD / 成交量不自动分析；从公司页返回只还原区间/模式，等用户点「开始分析」
+  if (!restoredShares && !restoredVolume) {
     syncStatusUi();
     loadIndustry(false);
   }

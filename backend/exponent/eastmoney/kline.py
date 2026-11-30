@@ -149,14 +149,15 @@ def fetch_kline(
     items: list[dict[str, Any]] = []
     last_exc: Exception | None = None
 
-    for host in _HOSTS:
+    # 外网 push2 常 RemoteDisconnected：收紧超时，避免前端指数图干等数十秒
+    for host in _HOSTS[:2]:
         try:
             payload = get_json(
                 f"{host}/api/qt/stock/kline/get",
                 params=params,
                 headers=_HEADERS,
-                timeout=12,
-                retries=2,
+                timeout=(2.0, 5.0),
+                retries=1,
             )
         except Exception as exc:  # noqa: BLE001
             last_exc = exc

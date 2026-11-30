@@ -1,4 +1,4 @@
-"""成交量异常：均值/标准差 z 分数。
+"""成交量异常：均值/标准差 z 分数；命中日附涨跌幅 / 峰谷 / 价格排名。
 
 用法::
 
@@ -11,6 +11,7 @@ from __future__ import annotations
 
 __all__ = [
     "analyze_volume_z",
+    "enrich_hit_on_bars",
     "screen_volume_z",
     "service",
     "volume_z_series",
@@ -19,10 +20,13 @@ __all__ = [
 
 
 def __getattr__(name: str):
-    if name == "analyze_volume_z":
-        from analysis.ratio.analyze import analyze_volume_z
+    if name in ("analyze_volume_z", "enrich_hit_on_bars"):
+        from analysis.ratio.analyze import analyze_volume_z, enrich_hit_on_bars
 
-        return analyze_volume_z
+        return {
+            "analyze_volume_z": analyze_volume_z,
+            "enrich_hit_on_bars": enrich_hit_on_bars,
+        }[name]
     if name == "screen_volume_z":
         from analysis.ratio.screen import screen_volume_z
 

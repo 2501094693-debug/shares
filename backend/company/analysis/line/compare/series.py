@@ -1,7 +1,7 @@
 """日线序列拉取与四项涨跌幅计算。
 
 - 个股：``company.line.fetcher.fetch_kline``（前复权日线）
-- 指数：``exponent.fetch_kline``，**优先同花顺**，失败再东财 / 磁盘缓存 / 腾讯
+- 指数：``exponent.fetch_kline``，**优先同花顺**，失败再磁盘缓存 / 腾讯 / 东财
 """
 
 from __future__ import annotations
@@ -171,28 +171,90 @@ def _load_index_disk(secid: str) -> dict[str, Any] | None:
 
 
 def _save_index_disk(secid: str, pack: dict[str, Any]) -> None:
+    """写入磁盘缓存；与旧缓存按日合并，避免短窗口结果把长历史截断。"""
     path = _cache_path(secid)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
+        new_items = list(pack.get("items") or [])
+        if not new_items:
+            return
+        old = _load_index_disk(secid)
+        if old and old.get("items"):
+            new_items = _merge_bars_by_date(list(old["items"]), new_items)
         body = {
             "version": 1,
-            "name": pack.get("name") or "",
+            "name": pack.get("name") or (old or {}).get("name") or "",
             "source": pack.get("source") or "",
             "fetched_at": datetime.now().isoformat(timespec="seconds"),
-            "count": len(pack.get("items") or []),
-            "items": list(pack.get("items") or []),
+            "count": len(new_items),
+            "items": new_items,
         }
         path.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
     except OSError as exc:
         logger.info("index day cache write failed %s: %s", secid, exc)
 
-
 def _fetch_index_tencent(code: str, *, pad: str, end_s: str) -> dict[str, Any]:
-    """同花顺/东财都不可用时，用系统腾讯 K 线拉宽基指数。"""
+    """同花顺/东财都不可用时，用系统腾讯 K 线拉宽基指数。
+
+    腾讯单页约 640 根；长区间按 end 往前翻页，避免指数图只盖住近两年。
+    """
     from company.line.tencent.kline import fetch_line
 
     sym = _TX_SYMBOL.get(code) or f"sh{code}"
-    return fetch_line(sym, period="day", adjust="none", beg=pad, end=end_s, limit=10000)
+    lo = _iso(pad)
+
+    def _page(*, beg_arg: str = "", end_arg: str = "", limit: int = 2000) -> dict[str, Any]:
+        return fetch_line(
+            sym,
+            period="day",
+            adjust="none",
+            beg=beg_arg,
+            end=end_arg,
+            limit=limit,
+        )
+
+    pack = _page(beg_arg=pad, end_arg=end_s, limit=2000)
+    items = list(pack.get("items") or [])
+    name = str(pack.get("name") or "")
+
+    for _ in range(40):
+        if not items:
+            break
+        first = _norm_date(str(items[0].get("time") or ""))
+        if not first or first <= lo:
+            break
+        if pack.get("full_history"):
+            break
+        try:
+            end_page = (
+                datetime.strptime(first, "%Y-%m-%d") - timedelta(days=1)
+            ).strftime("%Y%m%d")
+        except ValueError:
+            break
+        try:
+            older_pack = _page(end_arg=end_page, limit=2000)
+        except Exception:  # noqa: BLE001
+            break
+        older_items = [
+            b
+            for b in (older_pack.get("items") or [])
+            if _norm_date(str(b.get("time") or "")) < first
+        ]
+        if not older_items:
+            break
+        items = _merge_bars_by_date(older_items, items)
+        if older_pack.get("name") and not name:
+            name = str(older_pack.get("name") or "")
+        pack = older_pack
+        if older_pack.get("full_history"):
+            break
+
+    return {
+        "code": code,
+        "name": name or str(pack.get("name") or ""),
+        "source": "tencent",
+        "items": items,
+    }
 
 
 def _merge_bars_by_date(
@@ -205,7 +267,6 @@ def _merge_bars_by_date(
         if (d := _norm_date(str(b.get("time") or ""))) and d not in have
     ]
     return sorted(head + list(newer), key=lambda b: _norm_date(str(b.get("time") or "")))
-
 
 def fetch_stock_day(code: str, *, beg: str, end: str = "") -> dict[str, Any]:
     """个股日线（系统统一入口，带缓存）。
@@ -306,11 +367,78 @@ def _pack_in_range(
     )
 
 
-def fetch_index_day(code: str, *, beg: str, end: str = "") -> dict[str, Any]:
-    """指数日线：同花顺优先 → 东财 → 磁盘缓存 → 腾讯。
+def _range_fresh_enough(
+    items: list[dict[str, Any]],
+    *,
+    hi: str,
+    max_lag_days: int = 10,
+) -> bool:
+    """末根是否够新；过期磁盘缓存不能挡住腾讯等更新源。"""
+    if not items:
+        return False
+    last = _norm_date(str(items[-1].get("time") or ""))
+    if not last or not hi:
+        return False
+    try:
+        lag = (datetime.strptime(hi[:10], "%Y-%m-%d") - datetime.strptime(last[:10], "%Y-%m-%d")).days
+    except ValueError:
+        return False
+    return lag <= max(0, int(max_lag_days))
 
-    某一源若拉到了数据但请求区间内无 bar（例如过期磁盘缓存），会继续试下一源，
-    避免空结果挡住腾讯等回退。
+
+def _range_coverage_ok(
+    items: list[dict[str, Any]],
+    *,
+    lo: str,
+    hi: str,
+    max_end_lag_days: int = 10,
+    max_start_lag_days: int = 15,
+) -> bool:
+    """请求区间首尾是否都盖住（允许节假日空窗）。残缺缓存不得当作成功。"""
+    if not _range_fresh_enough(items, hi=hi, max_lag_days=max_end_lag_days):
+        return False
+    in_range = [
+        b
+        for b in items
+        if lo <= _norm_date(str(b.get("time") or "")) <= hi
+    ]
+    if not in_range:
+        return False
+    first = _norm_date(str(in_range[0].get("time") or ""))
+    if not first or not lo:
+        return False
+    try:
+        gap = (
+            datetime.strptime(first[:10], "%Y-%m-%d")
+            - datetime.strptime(lo[:10], "%Y-%m-%d")
+        ).days
+    except ValueError:
+        return False
+    return gap <= max(0, int(max_start_lag_days))
+
+
+def _partial_better(
+    cand: list[dict[str, Any]],
+    best: list[dict[str, Any]],
+) -> bool:
+    """残缺结果里优先末根更新、其次根数更多。"""
+    if not best:
+        return bool(cand)
+    if not cand:
+        return False
+    c_last = _norm_date(str(cand[-1].get("time") or ""))
+    b_last = _norm_date(str(best[-1].get("time") or ""))
+    if c_last != b_last:
+        return c_last > b_last
+    return len(cand) > len(best)
+
+
+def fetch_index_day(code: str, *, beg: str, end: str = "") -> dict[str, Any]:
+    """指数日线：同花顺 → 磁盘缓存 → 腾讯 → 东财。
+
+    东财 push2 外网常 RemoteDisconnected / 多 host 空转数十秒，故排在本地缓存
+    与腾讯之后，仅作最后补洞。源必须覆盖请求区间首尾才算成功；仅有残缺
+    命中（例如磁盘缓存停在数周前）会继续下一源，避免前端「取不到/显示不全」。
     """
     beg_s = _ymd(beg)
     end_s = _ymd(end) or _today_ymd()
@@ -326,18 +454,28 @@ def fetch_index_day(code: str, *, beg: str, end: str = "") -> dict[str, Any]:
 
     chosen: dict[str, Any] | None = None
     items: list[dict[str, Any]] = []
+    partial: tuple[dict[str, Any], list[dict[str, Any]]] | None = None
 
-    for source in ("tonghuashun", "eastmoney"):
-        retries = 2 if source == "tonghuashun" else _FETCH_RETRIES
-        pack = _try_index_source(
-            display=display, pad=pad, end_s=end_s, source=source, retries=retries
-        )
-        filtered = _pack_in_range(pack, lo=lo, hi=hi)
-        if pack is not None and filtered:
+    def _take(pack: dict[str, Any] | None, filtered: list[dict[str, Any]]) -> bool:
+        """覆盖完整则选用并返回 True；否则记为残缺候选。"""
+        nonlocal chosen, items, partial
+        if not pack or not filtered:
+            return False
+        if _range_coverage_ok(filtered, lo=lo, hi=hi):
             chosen, items = pack, filtered
-            break
+            return True
+        if partial is None or _partial_better(filtered, partial[1]):
+            partial = (pack, filtered)
+        return False
 
-    if not items:
+    # 1) 同花顺：快失败（未登录 / query_failed 立刻放弃）
+    pack = _try_index_source(
+        display=display, pad=pad, end_s=end_s, source="tonghuashun", retries=1
+    )
+    ths_ok = _take(pack, _pack_in_range(pack, lo=lo, hi=hi))
+
+    # 2) 磁盘缓存：须首尾覆盖；过期/截断不得挡住腾讯
+    if not ths_ok and chosen is None:
         disk = _load_index_disk(secid) if secid else None
         if disk and disk.get("items"):
             pack = {
@@ -346,15 +484,15 @@ def fetch_index_day(code: str, *, beg: str, end: str = "") -> dict[str, Any]:
                 "source": f"cache:{disk.get('source') or 'disk'}",
                 "items": list(disk["items"]),
             }
-            filtered = _pack_in_range(pack, lo=lo, hi=hi)
-            if filtered:
-                chosen, items = pack, filtered
+            _take(pack, _pack_in_range(pack, lo=lo, hi=hi))
 
-    if not items:
+    # 3) 腾讯宽基：通常 <1s，覆盖常用对比指数
+    if not ths_ok and chosen is None:
         try:
             tx = _retry(
                 lambda: _fetch_index_tencent(display, pad=pad, end_s=end_s),
                 label=f"index-tx:{display}",
+                retries=2,
             )
             pack = {
                 "code": display,
@@ -362,20 +500,33 @@ def fetch_index_day(code: str, *, beg: str, end: str = "") -> dict[str, Any]:
                 "source": "tencent",
                 "items": list(tx.get("items") or []),
             }
-            filtered = _pack_in_range(pack, lo=lo, hi=hi)
-            if filtered:
-                chosen, items = pack, filtered
+            _take(pack, _pack_in_range(pack, lo=lo, hi=hi))
         except ValueError:
-            pack = None
+            pass
+
+    # 4) 东财：仅 1 次尝试，失败即放弃（勿拖垮前端）
+    if not ths_ok and chosen is None:
+        pack = _try_index_source(
+            display=display, pad=pad, end_s=end_s, source="eastmoney", retries=1
+        )
+        _take(pack, _pack_in_range(pack, lo=lo, hi=hi))
+
+    if chosen is None and partial is not None:
+        chosen, items = partial
 
     if not items or chosen is None:
         raise ValueError(
-            f"指数日线获取失败({display})：同花顺/东财/缓存/腾讯均未覆盖 {lo}~{hi}"
+            f"指数日线获取失败({display})：同花顺/缓存/腾讯/东财均未覆盖 {lo}~{hi}"
         )
 
     if not chosen.get("name"):
         chosen["name"] = name
-    if chosen.get("items") and not str(chosen.get("source") or "").startswith("cache:"):
+    # 仅完整覆盖才回写，避免残缺东财结果把缓存截成几十根
+    if (
+        chosen.get("items")
+        and not str(chosen.get("source") or "").startswith("cache:")
+        and _range_coverage_ok(items, lo=lo, hi=hi)
+    ):
         _save_index_disk(secid or display, chosen)
 
     return {

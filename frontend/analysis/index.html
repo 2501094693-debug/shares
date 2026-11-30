@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=20261124-mode-seg" />
+  <link rel="stylesheet" href="/css/style.css?v=20261130-volume-progress" />
 </head>
 <body class="app-shell company-page-root market-page-root screen-page-root analysis-page" data-nav="analysis" data-screen-mode="industry">
   <nav class="app-rail" id="appRail" aria-label="主导航"></nav>
@@ -25,6 +25,7 @@
           <div id="modeSeg" class="market-seg analysis-mode-seg" role="tablist" aria-label="研判模式">
             <button type="button" id="modeIndustryBtn" data-mode="industry" class="is-active" role="tab" aria-selected="true">行业轮动</button>
             <button type="button" id="modeShareBtn" data-mode="shares" role="tab" aria-selected="false">MACD</button>
+            <button type="button" id="modeVolumeBtn" data-mode="volume" role="tab" aria-selected="false">成交量</button>
           </div>
           <button id="refreshBtn" class="btn ghost" type="button">重新分析</button>
         </div>
@@ -153,8 +154,8 @@
             </label>
             <button type="button" id="shareRefreshBtn" class="btn">开始分析</button>
           </div>
-          <div id="shareErrorBox" class="error hidden"></div>
-          <div id="shareLoading" class="loading hidden">正在分析…</div>
+          <div id="shareErrorBox" class="judgment-inline-error hidden"></div>
+          <div id="shareLoading" class="judgment-inline-progress hidden">正在分析…</div>
           <aside class="judgment-shares-dates" aria-label="交易日列表">
             <div class="judgment-shares-dates-head">交易日</div>
             <div class="judgment-shares-dates-scroll" id="shareDateList" role="listbox" aria-label="选择交易日"></div>
@@ -219,6 +220,108 @@
         </div>
       </div>
 
+      <!-- 成交量异常（volume z） -->
+      <div class="judgment-shares judgment-volume hidden" id="volumeView">
+        <div class="judgment-shares-panel">
+          <header class="judgment-shares-head">
+            <h2>成交量 · 异常扫描</h2>
+            <span class="judgment-shares-hint" id="volumeHint"></span>
+          </header>
+          <div class="judgment-shares-toolbar">
+            <label class="field">
+              <span class="field-label">起始日</span>
+              <input type="date" id="volumeStartDate" class="field-input" />
+            </label>
+            <label class="field">
+              <span class="field-label">截止日</span>
+              <input type="date" id="volumeEndDate" class="field-input" />
+            </label>
+            <label class="field">
+              <span class="field-label">回看</span>
+              <select id="volumeWindowSelect" class="field-input" aria-label="成交量回看窗口">
+                <option value="20">20 日</option>
+                <option value="60" selected>60 日</option>
+                <option value="120">120 日</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">|z| 阈值</span>
+              <select id="volumeThresholdSelect" class="field-input" aria-label="z 阈值">
+                <option value="2">2</option>
+                <option value="3" selected>3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">排序</span>
+              <select id="volumeSortSelect" class="field-input" aria-label="成交量列表排序">
+                <option value="default">默认（|z| 优先）</option>
+                <option value="z_desc">|z| 降序</option>
+                <option value="day_chg_desc">当日涨跌降序</option>
+                <option value="max_close_gain_desc">最大收盘涨幅降序</option>
+                <option value="max_close_drop_desc">最大收盘跌幅降序</option>
+              </select>
+            </label>
+            <button type="button" id="volumeRefreshBtn" class="btn">开始分析</button>
+          </div>
+          <div id="volumeErrorBox" class="judgment-inline-error hidden"></div>
+          <div id="volumeLoading" class="judgment-inline-progress hidden">正在分析…</div>
+          <aside class="judgment-shares-dates" aria-label="交易日列表">
+            <div class="judgment-shares-dates-head">交易日</div>
+            <div class="judgment-shares-dates-scroll" id="volumeDateList" role="listbox" aria-label="选择交易日"></div>
+          </aside>
+        </div>
+
+        <div class="judgment-shares-body">
+          <section class="judgment-shares-row" data-kind="over">
+            <button type="button" class="judgment-shares-label" data-kind="over" aria-expanded="true" title="折叠放量异常">
+              <span>放量异常</span>
+              <span class="judgment-shares-row-count">0</span>
+            </button>
+            <div class="judgment-shares-pane-scroll">
+              <table class="share-table">
+                <thead>
+                  <tr>
+                    <th>股票</th>
+                    <th class="num" title="相对近 window 日成交量均值/标准差的 z">z</th>
+                    <th class="num">成交量</th>
+                    <th class="num">当日涨跌</th>
+                    <th title="异常日往前 240 个交易日算三级峰谷；取 date&lt;信号日 的最近峰，再取 date&lt;峰日 的最近谷">峰谷</th>
+                    <th class="num" title="异常日收盘在截至当日最近 480 个交易日收盘中从高到低的名次，1 为最高">收盘排名</th>
+                    <th>后期涨跌</th>
+                    <th>最终涨跌</th>
+                  </tr>
+                </thead>
+                <tbody id="volumeOverBody"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="judgment-shares-row" data-kind="under">
+            <button type="button" class="judgment-shares-label" data-kind="under" aria-expanded="true" title="折叠缩量异常">
+              <span>缩量异常</span>
+              <span class="judgment-shares-row-count">0</span>
+            </button>
+            <div class="judgment-shares-pane-scroll">
+              <table class="share-table">
+                <thead>
+                  <tr>
+                    <th>股票</th>
+                    <th class="num" title="相对近 window 日成交量均值/标准差的 z">z</th>
+                    <th class="num">成交量</th>
+                    <th class="num">当日涨跌</th>
+                    <th title="异常日往前 240 个交易日算三级峰谷；取 date&lt;信号日 的最近峰，再取 date&lt;峰日 的最近谷">峰谷</th>
+                    <th class="num" title="异常日收盘在截至当日最近 480 个交易日收盘中从高到低的名次，1 为最高">收盘排名</th>
+                    <th>后期涨跌</th>
+                    <th>最终涨跌</th>
+                  </tr>
+                </thead>
+                <tbody id="volumeUnderBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+
       <div id="errorBox" class="error hidden"></div>
       <div id="loading" class="loading screen-progress hidden">正在分析…</div>
     </div>
@@ -226,6 +329,6 @@
   <script src="/js/shared/orbit-http.js?v=prefetch-20260912"></script>
   <script src="/js/shared/orbit-prefetch.js?v=futures-20260923"></script>
   <script src="/js/shared/nav.js?v=20261123-industry-only"></script>
-  <script src="/js/analysis.js?v=20261129-rank-v2"></script>
+  <script src="/js/analysis.js?v=20261130-volume-wire"></script>
 </body>
 </html>

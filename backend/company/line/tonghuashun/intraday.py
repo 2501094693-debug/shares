@@ -9,6 +9,7 @@
     python -m company.line.tonghuashun.intraday 600519
     python -m company.line.tonghuashun.intraday 000338 --days 5
     python -m company.line.tonghuashun.intraday 000338 --day 2026-11-05
+    python -m company.line.tonghuashun.intraday 000338 --start 2026-11-01 --end 2026-11-10
 """
 
 from __future__ import annotations
@@ -96,8 +97,117 @@ def _trade_days(code: str, n: int) -> list[str]:
     return _recent_days(code)[-want:]
 
 
+def _trade_days_in_range(code: str, start: str, end: str) -> tuple[list[str], bool]:
+    """``[start, end]`` 内交易日（升序）；超过 ``_MAX_DAYS`` 时截断为区间末尾最近段。
+
+    返回 ``(days, truncated)``。
+    """
+    beg = parse_session_day(start)
+    fin = parse_session_day(end)
+    if beg is None:
+        raise ValueError(f"无效起始日: {start}")
+    if fin is None:
+        raise ValueError(f"无效截止日: {end}")
+    if beg > fin:
+        beg, fin = fin, beg
+    from company.line.fetcher import fetch_kline
+
+    days: list[str] = []
+    try:
+        # 自然日跨度略放大，保证交易日够满；上限交给下方截断
+        span = (fin - beg).days + 1
+        pack = fetch_kline(
+            code,
+            period="day",
+            limit=min(_MAX_DAYS + 40, max(span + 10, 40)),
+            beg=beg.isoformat(),
+            end=fin.isoformat(),
+        )
+        for row in pack.get("items") or []:
+            day = parse_session_day(row.get("time"))
+            if day is None:
+                continue
+            if day < beg or day > fin:
+                continue
+            iso = day.isoformat()
+            if days and days[-1] == iso:
+                continue
+            days.append(iso)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("intraday range days fetch failed %s: %s", code, exc)
+    if not days:
+        # 日 K 空时退回日历工作日近似
+        cursor = beg
+        while cursor <= fin:
+            if cursor.weekday() < 5:
+                days.append(cursor.isoformat())
+            cursor += timedelta(days=1)
+    truncated = len(days) > _MAX_DAYS
+    if truncated:
+        days = days[-_MAX_DAYS:]
+    return days, truncated
+
+
 def _day_int(iso: str) -> int:
     return int(iso.replace("-", ""))
+
+
+def _assemble_intraday(
+    norm: str,
+    day_list: list[str],
+    *,
+    truncated: bool = False,
+    start: str = "",
+    end: str = "",
+) -> dict[str, Any]:
+    """按交易日列表并发拉分钟线并组装响应。"""
+    fetched: dict[str, tuple[list[dict[str, Any]], str]] = {}
+    if day_list:
+        futures = {
+            _TREND_EXECUTOR.submit(_fetch_day_cached, norm, iso): iso
+            for iso in day_list
+        }
+        for future in as_completed(futures):
+            iso = futures[future]
+            try:
+                fetched[iso] = future.result()
+            except Exception as exc:  # noqa: BLE001
+                logger.info("intraday day failed %s %s: %s", norm, iso, exc)
+                fetched[iso] = ([], str(exc))
+
+    by_day: dict[str, dict[str, Any]] = {}
+    all_trends: list[dict[str, Any]] = []
+    for iso in day_list:
+        trends, error = fetched.get(iso) or ([], "")
+        # 分钟点只在顶层 trends 里返回，by_day 仅保留每日摘要，避免响应体翻倍
+        by_day[iso] = {
+            "day": iso,
+            "source": "ths_mobile:trend" if trends else "",
+            "count": len(trends),
+            "first": trends[0]["time"] if trends else "",
+            "last": trends[-1]["time"] if trends else "",
+            "error": error,
+        }
+        all_trends.extend(trends)
+
+    all_trends.sort(key=lambda r: (r["time"], int(r.get("seq") or 0)))
+    out: dict[str, Any] = {
+        "code": norm,
+        "days": day_list,
+        "source": "tonghuashun",
+        "count": len(all_trends),
+        "first": all_trends[0]["time"] if all_trends else "",
+        "last": all_trends[-1]["time"] if all_trends else "",
+        "trends": all_trends,
+        "by_day": by_day,
+    }
+    if start or end:
+        out["start"] = start or (day_list[0] if day_list else "")
+        out["end"] = end or (day_list[-1] if day_list else "")
+    if truncated:
+        out["truncated"] = True
+        out["max_days"] = _MAX_DAYS
+    return out
 
 
 def _fetch_day_trend(code: str, day: str) -> list[dict[str, Any]]:
@@ -280,53 +390,42 @@ def fetch_day_trend(code: str, day: str | Any) -> dict[str, Any]:
     }
 
 
-def fetch_intraday(code: str, *, days: int = _DEFAULT_DAYS) -> dict[str, Any]:
-    """最近 ``days`` 个交易日的分时成交（分钟级，最多 120 日）。"""
+def fetch_intraday(
+    code: str,
+    *,
+    days: int = _DEFAULT_DAYS,
+    start: str = "",
+    end: str = "",
+) -> dict[str, Any]:
+    """分时成交（分钟级）。
+
+    - 无 ``start``/``end``：最近 ``days`` 个交易日（最多 120）。
+    - 有 ``start``/``end``：闭区间内交易日的分钟线；超过 120 日截断为区间末尾。
+    """
     norm = normalize_code(code)
     if not norm:
         raise ValueError("无效股票代码")
 
+    start_s = str(start or "").strip()
+    end_s = str(end or "").strip()
+    if start_s or end_s:
+        if not start_s or not end_s:
+            raise ValueError("区间查询需同时提供 start 与 end")
+        day_list, truncated = _trade_days_in_range(norm, start_s, end_s)
+        lo = parse_session_day(start_s)
+        hi = parse_session_day(end_s)
+        if lo and hi and lo > hi:
+            lo, hi = hi, lo
+        return _assemble_intraday(
+            norm,
+            day_list,
+            truncated=truncated,
+            start=lo.isoformat() if lo else start_s,
+            end=hi.isoformat() if hi else end_s,
+        )
+
     day_list = _trade_days(norm, days)
-    fetched: dict[str, tuple[list[dict[str, Any]], str]] = {}
-    if day_list:
-        futures = {
-            _TREND_EXECUTOR.submit(_fetch_day_cached, norm, iso): iso
-            for iso in day_list
-        }
-        for future in as_completed(futures):
-            iso = futures[future]
-            try:
-                fetched[iso] = future.result()
-            except Exception as exc:  # noqa: BLE001
-                logger.info("intraday day failed %s %s: %s", norm, iso, exc)
-                fetched[iso] = ([], str(exc))
-
-    by_day: dict[str, dict[str, Any]] = {}
-    all_trends: list[dict[str, Any]] = []
-    for iso in day_list:
-        trends, error = fetched.get(iso) or ([], "")
-        # 分钟点只在顶层 trends 里返回，by_day 仅保留每日摘要，避免响应体翻倍
-        by_day[iso] = {
-            "day": iso,
-            "source": "ths_mobile:trend" if trends else "",
-            "count": len(trends),
-            "first": trends[0]["time"] if trends else "",
-            "last": trends[-1]["time"] if trends else "",
-            "error": error,
-        }
-        all_trends.extend(trends)
-
-    all_trends.sort(key=lambda r: (r["time"], int(r.get("seq") or 0)))
-    return {
-        "code": norm,
-        "days": day_list,
-        "source": "tonghuashun",
-        "count": len(all_trends),
-        "first": all_trends[0]["time"] if all_trends else "",
-        "last": all_trends[-1]["time"] if all_trends else "",
-        "trends": all_trends,
-        "by_day": by_day,
-    }
+    return _assemble_intraday(norm, day_list)
 
 
 def main() -> int:
@@ -334,11 +433,15 @@ def main() -> int:
     parser.add_argument("code", help="股票代码，如 600519")
     parser.add_argument("--days", type=int, default=_DEFAULT_DAYS, help="交易日数，默认 5，最多 120")
     parser.add_argument("--day", default="", help="只拉单日，如 2026-11-05")
+    parser.add_argument("--start", default="", help="区间起点 YYYY-MM-DD")
+    parser.add_argument("--end", default="", help="区间终点 YYYY-MM-DD")
     parser.add_argument("--limit", type=int, default=5, help="预览每段首尾条数，0=全量")
     args = parser.parse_args()
 
     if args.day:
         pack = fetch_day_trend(args.code, args.day)
+    elif args.start or args.end:
+        pack = fetch_intraday(args.code, start=args.start, end=args.end)
     else:
         pack = fetch_intraday(args.code, days=args.days)
 

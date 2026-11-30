@@ -521,7 +521,12 @@
             <header class="chart-card__head">
               <div class="chart-card__title">
                 <span class="chart-card__mark" aria-hidden="true"></span>
-                <h3>实时</h3>
+                <h3 id="ticksChartTitle">实时</h3>
+                <div id="dealTicksSurfaceToggle" class="deal-mode-toggle deal-ticks-surface-toggle" hidden role="group" aria-label="实时视图">
+                  <button type="button" class="btn ghost sm deal-mode-btn is-active" data-ticks-surface="live" aria-pressed="true">分时</button>
+                  <button type="button" class="btn ghost sm deal-mode-btn" data-ticks-surface="day" aria-pressed="false">日线</button>
+                </div>
+                <button id="dealTicksRangeResetBtn" class="btn ghost sm deal-ticks-range-reset" type="button" hidden disabled title="清除日线选区，恢复近五日">恢复近五日</button>
               </div>
               <div id="ticksBigDealLegend" class="big-deal-chart-legend" aria-label="大单图例">
                 <span class="big-deal-chart-legend-item"><i class="big-deal-chart-swatch" data-type="active_buy"></i>主动买</span>
@@ -1583,6 +1588,6 @@
   <script src="/js/shared/company-analysis.js?v=20261027-deal-analysis"></script>
   <script src="/js/shared/line-compare.js?v=20261129-no-trader"></script>
   <script src="/js/company/ths-auth.js?v=ths-auth-20261117-deal-stats"></script>
-  <script src="/js/company.js?v=20261130-lc-intraday"></script>
+  <script src="/js/company.js?v=20261130-analysis-volume"></script>
 </body>
 </html>

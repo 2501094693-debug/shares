@@ -14,6 +14,7 @@ from market.industry.service import service as industry_service
 from analysis.ratio.analyze import analyze_volume_z
 from analysis.ratio.config import (
     DEFAULT_ADJUST,
+    DEFAULT_FORWARD_BARS,
     DEFAULT_WINDOW,
     DEFAULT_WORKERS,
     DEFAULT_Z_THRESHOLD,
@@ -21,6 +22,7 @@ from analysis.ratio.config import (
     MAX_WORKERS,
     PROGRESS_EVERY,
 )
+from analysis.ratio.forward import normalize_forward_bars
 from analysis.universe import is_eligible_stock
 from company.analysis.line.undulate.service import _iso, _today_iso
 
@@ -32,13 +34,69 @@ def _now_iso() -> str:
 
 
 def _hit_row(meta: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
-    return {
+    """透传 analyze 已算好的涨跌幅 / 峰谷 / 价格排名 / 后期涨跌字段。"""
+    out = {
         "code": str(meta.get("code") or "").strip(),
         "name": str(meta.get("name") or "").strip(),
         "date": row.get("date"),
         "volume": row.get("volume"),
         "z": row.get("z"),
+        "sign": row.get("sign"),
+        "close": row.get("close"),
+        "prev_close": row.get("prev_close"),
+        "day_chg": row.get("day_chg"),
+        "pct_chg": row.get("pct_chg"),
+        "close_rank": row.get("close_rank"),
+        "close_rank_n": row.get("close_rank_n"),
+        "close_rank_bars": row.get("close_rank_bars"),
+        "extrema_closer": row.get("extrema_closer"),
+        "extrema_closer_label": row.get("extrema_closer_label"),
+        "extrema_closer_date": row.get("extrema_closer_date"),
+        "extrema_closer_price": row.get("extrema_closer_price"),
+        "extrema_peak_date": row.get("extrema_peak_date"),
+        "extrema_peak_price": row.get("extrema_peak_price"),
+        "extrema_trough_date": row.get("extrema_trough_date"),
+        "extrema_trough_price": row.get("extrema_trough_price"),
+        "extrema_dist_peak": row.get("extrema_dist_peak"),
+        "extrema_dist_trough": row.get("extrema_dist_trough"),
+        "extrema_gap": row.get("extrema_gap"),
+        "extrema_gap_pct": row.get("extrema_gap_pct"),
+        "extrema_abs_gap": row.get("extrema_abs_gap"),
+        "extrema_abs_gap_pct": row.get("extrema_abs_gap_pct"),
+        "extrema_span": row.get("extrema_span"),
+        "extrema_span_pct": row.get("extrema_span_pct"),
+        "extrema_count": row.get("extrema_count"),
+        "extrema_bars": row.get("extrema_bars"),
+        "prior_extrema": row.get("prior_extrema"),
+        # 后期涨跌
+        "base_close": row.get("base_close"),
+        "hold_days": row.get("hold_days"),
+        "valid": row.get("valid"),
+        "end_date": row.get("end_date"),
+        "end_source": row.get("end_source"),
+        "open_ended": row.get("open_ended"),
+        "max_close_gain": row.get("max_close_gain"),
+        "max_close_date": row.get("max_close_date"),
+        "max_close_price": row.get("max_close_price"),
+        "max_close_drop": row.get("max_close_drop"),
+        "max_close_drop_date": row.get("max_close_drop_date"),
+        "max_close_drop_price": row.get("max_close_drop_price"),
+        "end_close": row.get("end_close"),
+        "end_close_gain": row.get("end_close_gain"),
+        "last_close": row.get("last_close"),
+        "last_close_gain": row.get("last_close_gain"),
+        "last_date": row.get("last_date"),
+        "asof_end_date": row.get("asof_end_date"),
+        "asof_max_close_gain": row.get("asof_max_close_gain"),
+        "asof_max_close_date": row.get("asof_max_close_date"),
+        "asof_max_close_price": row.get("asof_max_close_price"),
+        "asof_max_close_drop": row.get("asof_max_close_drop"),
+        "asof_max_close_drop_date": row.get("asof_max_close_drop_date"),
+        "asof_max_close_drop_price": row.get("asof_max_close_drop_price"),
+        "asof_end_close": row.get("asof_end_close"),
+        "asof_end_close_gain": row.get("asof_end_close_gain"),
     }
+    return out
 
 
 def assemble_days(
@@ -107,7 +165,13 @@ def _assemble(
         "note": (
             "主板/中小板等（非创业板、非科创板、非 ST、非退市）；"
             "成交量相对近 window 日均值的 z；"
-            f"z>{params.get('z_threshold')} 与 z<-{params.get('z_threshold')} 分开统计"
+            f"z>{params.get('z_threshold')} 与 z<-{params.get('z_threshold')} 分开统计；"
+            "命中日附带当日涨跌幅、往前峰谷、收盘价格排名、"
+            + (
+                "后期涨跌到最新交易日"
+                if not params.get("forward_bars")
+                else f"往后 {params.get('forward_bars')} 交易日后期涨跌"
+            )
         ),
     }
 
@@ -119,6 +183,7 @@ def _analyze_one(
     end: str,
     window: int,
     z_threshold: float,
+    forward_bars: int | None,
     adjust: str,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str | None]:
     code = str(meta.get("code") or "").strip()
@@ -129,6 +194,7 @@ def _analyze_one(
             end,
             window=window,
             z_threshold=z_threshold,
+            forward_bars=forward_bars,
             adjust=adjust,
             name=str(meta.get("name") or ""),
         )
@@ -146,6 +212,7 @@ def screen_volume_z(
     end: str = "",
     window: int = DEFAULT_WINDOW,
     z_threshold: float = DEFAULT_Z_THRESHOLD,
+    forward_bars: int | None = DEFAULT_FORWARD_BARS,
     adjust: str = DEFAULT_ADJUST,
     workers: int = DEFAULT_WORKERS,
     on_update: Callable[[dict[str, Any]], None] | None = None,
@@ -160,6 +227,7 @@ def screen_volume_z(
     if w < 2:
         raise ValueError(f"window 须 ≥ 2，收到 {window!r}")
     thr = abs(float(z_threshold))
+    fwd = normalize_forward_bars(forward_bars)
     adj = str(adjust or DEFAULT_ADJUST).strip().lower() or DEFAULT_ADJUST
 
     span_days = (
@@ -181,6 +249,7 @@ def screen_volume_z(
         "end": end_iso,
         "window": w,
         "z_threshold": thr,
+        "forward_bars": 0 if fwd is None else fwd,
         "adjust": adj,
         "exclude": "chinext+star+st+delisted",
     }
@@ -213,6 +282,7 @@ def screen_volume_z(
                 end=end_iso,
                 window=w,
                 z_threshold=thr,
+                forward_bars=fwd,
                 adjust=adj,
             ): meta
             for meta in stocks
