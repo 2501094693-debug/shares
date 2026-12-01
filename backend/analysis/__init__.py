@@ -1,11 +1,13 @@
 """形态筛选。
 
-- ``api``         FastAPI 路由
-- ``rotation``    三级行业轮动日历：每天谁涨过、还有谁没涨
-- ``macd``        MACD 金叉/即将金叉 + 稳定区间综合分 / 区间回测
+- ``api``          FastAPI 路由
+- ``rotation``     三级行业轮动日历：每天谁涨过、还有谁没涨
+- ``macd``         MACD 金叉/即将金叉 + 稳定区间综合分 / 区间回测
+- ``speculation``  涨跌停按申万一/二/三级：炒作 / 退潮 + 强势连板
 
-子模块请直接 ``from analysis.macd...`` / ``from analysis.rotation...`` 导入，
-本包 ``__init__`` 刻意不急载重模块，以免与 ``company.analysis.line.gene`` 循环导入。
+子模块请直接 ``from analysis.macd...`` / ``from analysis.rotation...`` /
+``from analysis.speculation...`` 导入，本包 ``__init__`` 刻意不急载重模块，
+以免与 ``company.analysis.line.gene`` 循环导入。
 """
 
 __all__ = [

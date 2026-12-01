@@ -13531,6 +13531,7 @@ function setupBackLink() {
     screen: { href: "/analysis", label: "返回研判" },
     analysis: { href: "/analysis?restore=shares", label: "返回研判" },
     "analysis-volume": { href: "/analysis?restore=volume", label: "返回研判" },
+    "analysis-limit": { href: "/analysis?restore=limit", label: "返回研判" },
   };
   const fallback = industry
     ? { href: industryHref, label: "返回行业树" }

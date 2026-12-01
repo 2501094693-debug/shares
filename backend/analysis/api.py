@@ -43,11 +43,49 @@ from analysis.ratio.service import service as ratio_service
 from analysis.rotation.config import DEFAULT_LOOKBACK_DAYS as ROTATION_LOOKBACK_DAYS
 from analysis.rotation.config import MAX_LOOKBACK_DAYS, MIN_LOOKBACK_DAYS
 from analysis.rotation.service import service as rotation_service
+from analysis.speculation.service import (
+    DEFAULT_SPEC_DAYS,
+    MAX_SPEC_DAYS,
+    service as speculation_service,
+)
 from company.analysis.line.evaluate.service import MAX_LOOKBACK_DAYS as EVALUATE_MAX_LOOKBACK
 from company.analysis.line.undulate.service import _iso
 from core.api import err, ok
 
 router = APIRouter()
+
+
+@router.get("/api/screen/speculation")
+def get_speculation_screen(
+    days: int = Query(
+        DEFAULT_SPEC_DAYS,
+        description=f"最近几个交易日，默认 {DEFAULT_SPEC_DAYS}，最大 {MAX_SPEC_DAYS}",
+    ),
+    refresh: str = Query("0", description="1=强制重拉涨跌停池"),
+):
+    """涨跌停按申万一/二/三级聚合：炒作（涨停侧）/ 退潮（跌停侧）+ 强势连板。"""
+    try:
+        data = speculation_service.recent(days=days, force=refresh == "1")
+        return ok(data)
+    except ValueError as exc:
+        return err(str(exc), 400)
+    except Exception as exc:  # noqa: BLE001
+        return err(str(exc), 500)
+
+
+@router.get("/api/screen/speculation/day")
+def get_speculation_day(
+    date: str = Query(..., description="交易日 YYYYMMDD 或 YYYY-MM-DD"),
+    refresh: str = Query("0", description="1=强制重拉涨跌停池"),
+):
+    """单日涨跌停行业炒作 / 退潮。"""
+    try:
+        data = speculation_service.day(date, force=refresh == "1")
+        return ok(data)
+    except ValueError as exc:
+        return err(str(exc), 400)
+    except Exception as exc:  # noqa: BLE001
+        return err(str(exc), 500)
 
 
 @router.get("/api/screen/rotation")

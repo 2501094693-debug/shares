@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=20261130-volume-progress" />
+  <link rel="stylesheet" href="/css/style.css?v=20261202-limit-tools-row" />
 </head>
 <body class="app-shell company-page-root market-page-root screen-page-root analysis-page" data-nav="analysis" data-screen-mode="industry">
   <nav class="app-rail" id="appRail" aria-label="主导航"></nav>
@@ -24,6 +24,7 @@
         <div class="top-actions">
           <div id="modeSeg" class="market-seg analysis-mode-seg" role="tablist" aria-label="研判模式">
             <button type="button" id="modeIndustryBtn" data-mode="industry" class="is-active" role="tab" aria-selected="true">行业轮动</button>
+            <button type="button" id="modeLimitBtn" data-mode="limit" role="tab" aria-selected="false">涨跌停</button>
             <button type="button" id="modeShareBtn" data-mode="shares" role="tab" aria-selected="false">MACD</button>
             <button type="button" id="modeVolumeBtn" data-mode="volume" role="tab" aria-selected="false">成交量</button>
           </div>
@@ -42,6 +43,11 @@
             <button type="button" data-days="120">近半年</button>
             <button type="button" data-days="245">一年</button>
             <button type="button" data-days="490">两年</button>
+          </div>
+          <div id="limitDaysSeg" class="market-seg screen-range judgment-limit hidden" role="group" aria-label="涨跌停回看">
+            <button type="button" data-days="15">15 日</button>
+            <button type="button" data-days="30">30 日</button>
+            <button type="button" data-days="60" class="is-active">60 日</button>
           </div>
         </div>
       </div>
@@ -116,6 +122,52 @@
               </thead>
               <tbody id="indRankBody"></tbody>
             </table>
+          </div>
+        </section>
+      </div>
+
+      <!-- 涨跌停：行业×日期矩阵 + 右侧明细 -->
+      <div class="limit-board hidden" id="limitBoard">
+        <section class="limit-matrix-pane" aria-label="涨跌停行业日期矩阵">
+          <header class="limit-matrix-head">
+            <div class="limit-tree-title">
+              <h2>行业 × 日期</h2>
+              <span id="limitMatrixHint" class="rot-pane-hint"></span>
+            </div>
+            <div class="limit-matrix-tools">
+              <div class="limit-tree-legend" aria-hidden="true">
+                <span data-tone="hot">炒作 ↑</span>
+                <span data-tone="fade">退潮 ↓</span>
+                <span data-tone="both">交织</span>
+                <span data-tone="calm">平静</span>
+              </div>
+              <label class="field limit-tree-search-field">
+                <span class="field-label">搜索</span>
+                <input
+                  id="limitTreeSearch"
+                  class="field-input"
+                  type="search"
+                  placeholder="筛选一级 / 二级 / 三级…"
+                  autocomplete="off"
+                />
+              </label>
+            </div>
+          </header>
+          <div id="limitMatrixScroll" class="limit-matrix-scroll rot-scroll">
+            <table class="limit-matrix-table" id="limitMatrixTable">
+              <thead id="limitMatrixHead"></thead>
+              <tbody id="limitMatrixBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="limit-detail-pane" aria-label="单元格明细">
+          <header class="rot-pane-head">
+            <h2 id="limitDetailTitle">明细</h2>
+            <span id="limitDetailHint" class="rot-pane-hint"></span>
+          </header>
+          <div id="limitDetailBody" class="limit-detail-scroll rot-scroll">
+            <p class="limit-detail-empty muted">点击矩阵中的色块，查看该行业当日涨停 / 跌停个股</p>
           </div>
         </section>
       </div>
@@ -328,7 +380,7 @@
   </div>
   <script src="/js/shared/orbit-http.js?v=prefetch-20260912"></script>
   <script src="/js/shared/orbit-prefetch.js?v=futures-20260923"></script>
-  <script src="/js/shared/nav.js?v=20261123-industry-only"></script>
-  <script src="/js/analysis.js?v=20261130-volume-wire"></script>
+  <script src="/js/shared/nav.js?v=20261201-limit-mode"></script>
+  <script src="/js/analysis.js?v=20261202-limit-days60"></script>
 </body>
 </html>

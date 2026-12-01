@@ -7,6 +7,8 @@
     "按区间回测 MACD 水下金叉 / 即将水下金叉：涨跌截至 DIF≥DEA 后首个 DIF<DEA；即将金叉未成立则标无效；评分=旧 prior 30%+结构 70%（峰谷距/炒作/收盘排名/近谷）；峰谷区间计涨停/炸板，金叉日收盘看近 480 日排名；点击股票进入公司详情";
   const PAGE_SUB_VOLUME =
     "按区间扫描成交量异常：相对近 window 日均值/标准差算 z；分开列出 z>阈值（放量）与 z<-阈值（缩量）；命中日附当日涨跌、往前峰谷、收盘排名与后期涨跌（默认到最新交易日）；点击股票进入公司详情";
+  const PAGE_SUB_LIMIT =
+    "行=申万一/二/三级，列=交易日；格内为当日涨停/跌停简要（绿炒作、红退潮、琥珀交织）。点击色块，右侧展示该行业当日个股明细";
   const SHARE_MACD_PRESETS = [
     { key: "10,20,7", fast: 10, slow: 20, signal: 7 },
     { key: "12,26,9", fast: 12, slow: 26, signal: 9 },
@@ -14,8 +16,9 @@
   const SHARE_MACD_DEFAULT = SHARE_MACD_PRESETS[0];
   const VOLUME_WINDOW_DEFAULT = 60;
   const VOLUME_THRESHOLD_DEFAULT = 3;
+  const LIMIT_DAYS_DEFAULT = 60;
 
-  /** @type {"industry"|"shares"|"volume"} */
+  /** @type {"industry"|"shares"|"volume"|"limit"} */
   let analysisMode = "industry";
 
   const industry = {
@@ -87,6 +90,31 @@
     reqGen: 0,
   };
 
+  const limit = {
+    days: LIMIT_DAYS_DEFAULT,
+    status: "idle",
+    items: [],
+    selectedDate: "",
+    updatedAt: "",
+    note: "",
+    errors: [],
+    fetching: false,
+    started: false,
+    error: "",
+    message: "",
+    tree: [],
+    treeLoading: false,
+    treeError: "",
+    search: "",
+    selectedL3: "",
+    selectedL3Name: "",
+    selectedL1Name: "",
+    selectedL2Name: "",
+    /** @type {Record<string, any>[]} */
+    dayMaps: [],
+    detailReq: 0,
+  };
+
   function isIndustryMode() {
     return analysisMode === "industry";
   }
@@ -97,6 +125,10 @@
 
   function isVolumeMode() {
     return analysisMode === "volume";
+  }
+
+  function isLimitMode() {
+    return analysisMode === "limit";
   }
 
   function resolveShareMacdPreset(raw) {
@@ -221,7 +253,7 @@
     el.classList.toggle("hidden", !show);
   }
 
-  /** 行业轮动顶栏进度；MACD/成交量模式下绝不改 liveDot / marketMeta / loading。 */
+  /** 行业轮动顶栏进度；其它模式下绝不改 liveDot / marketMeta / loading。 */
   function syncIndustryStatusUi() {
     if (!isIndustryMode()) return;
     showError(industry.error || "");
@@ -262,6 +294,7 @@
   function normalizeAnalysisMode(nextMode) {
     if (nextMode === true || nextMode === "shares") return "shares";
     if (nextMode === "volume") return "volume";
+    if (nextMode === "limit") return "limit";
     return "industry";
   }
 
@@ -274,6 +307,10 @@
       if (shares.started && shares.status === "running") scheduleSharesPoll();
     } else if (isVolumeMode()) {
       if (volume.started && volume.status === "running") scheduleVolumePoll();
+    } else if (isLimitMode()) {
+      void ensureLimitTree();
+      if (!limit.started || !limit.items.length) loadLimit(false);
+      else renderLimitAll();
     } else if (industry.status === "running") {
       schedulePoll();
     }
@@ -282,12 +319,14 @@
   function applyChrome() {
     document.title = "ORBIT · 行情研判";
     const board = $("rotBoard");
+    const limitBoard = $("limitBoard");
     const sharesView = $("sharesView");
     const volumeView = $("volumeView");
     const pageSub = $("pageSub");
     const mode = analysisMode;
     document.body.dataset.screenMode = mode;
     if (board) board.classList.toggle("hidden", mode !== "industry");
+    if (limitBoard) limitBoard.classList.toggle("hidden", mode !== "limit");
     if (sharesView) sharesView.classList.toggle("hidden", mode !== "shares");
     if (volumeView) volumeView.classList.toggle("hidden", mode !== "volume");
     document.querySelectorAll("#modeSeg [data-mode]").forEach((btn) => {
@@ -295,13 +334,26 @@
       btn.classList.toggle("is-active", on);
       btn.setAttribute("aria-selected", on ? "true" : "false");
     });
+    // 工具条分段也靠 data-screen-mode CSS 互斥；这里同步 hidden 作双保险
+    document.querySelectorAll(".judgment-industry").forEach((el) => {
+      el.classList.toggle("hidden", mode !== "industry");
+    });
+    document.querySelectorAll(".judgment-limit").forEach((el) => {
+      el.classList.toggle("hidden", mode !== "limit");
+    });
+    const summaryBar = $("summaryBar");
+    if (summaryBar && mode !== "industry" && mode !== "limit") {
+      summaryBar.innerHTML = "";
+    }
     if (pageSub) {
       pageSub.textContent =
         mode === "shares"
           ? PAGE_SUB_SHARES
           : mode === "volume"
             ? PAGE_SUB_VOLUME
-            : PAGE_SUB_INDUSTRY;
+            : mode === "limit"
+              ? PAGE_SUB_LIMIT
+              : PAGE_SUB_INDUSTRY;
     }
     if (mode === "shares") {
       stopPoll();
@@ -339,6 +391,25 @@
       renderVolumeStatus();
       const summaryBar = $("summaryBar");
       if (summaryBar) summaryBar.innerHTML = "";
+    } else if (mode === "limit") {
+      stopPoll();
+      stopSharesPoll();
+      stopVolumePoll();
+      const shareLoading = $("shareLoading");
+      if (shareLoading) shareLoading.classList.add("hidden");
+      const shareErr = $("shareErrorBox");
+      if (shareErr) {
+        shareErr.classList.add("hidden");
+        shareErr.textContent = "";
+      }
+      const volumeLoading = $("volumeLoading");
+      if (volumeLoading) volumeLoading.classList.add("hidden");
+      const volumeErr = $("volumeErrorBox");
+      if (volumeErr) {
+        volumeErr.classList.add("hidden");
+        volumeErr.textContent = "";
+      }
+      renderLimitAll();
     } else {
       stopSharesPoll();
       stopVolumePoll();
@@ -374,6 +445,593 @@
 
   function renderSeg() {
     markSeg("industryDaysSeg", "days", industry.days);
+    markSeg("limitDaysSeg", "days", limit.days);
+  }
+
+  function selectedLimitDay() {
+    return (
+      limit.items.find((d) => d.date === limit.selectedDate) || limit.items[0] || null
+    );
+  }
+
+  function fmtLimitPair(count, total) {
+    const c = Number(count);
+    const t = Number(total);
+    const left = Number.isFinite(c) ? String(c) : "0";
+    const right = Number.isFinite(t) && t > 0 ? String(t) : "—";
+    return `${left}/${right}`;
+  }
+
+  function limitBoardLabel(row) {
+    const high = String(row.high_days || "").trim();
+    if (high) return high;
+    const n = Number(row.board_count);
+    if (Number.isFinite(n) && n > 0) return `${n}板`;
+    return "—";
+  }
+
+  function limitTone(up, down) {
+    const u = Number(up) || 0;
+    const d = Number(down) || 0;
+    if (u > 0 && d > 0) return "both";
+    if (u > 0) return "hot";
+    if (d > 0) return "fade";
+    return "calm";
+  }
+
+  function limitDayL3Map(day) {
+    /** @type {Record<string, {up:number,down:number,total:number,max_board:number,name:string,code:string}>} */
+    const map = {};
+    const rows = (day && day.speculation && day.speculation.l3) || [];
+    const fadeRows = (day && day.fade && day.fade.l3) || [];
+    const absorb = (row) => {
+      const name = String(row.name || "").trim();
+      const code = String(row.code || "").trim();
+      if (!name && !code) return;
+      const keys = [];
+      if (code) keys.push(`c:${code}`);
+      if (name) keys.push(`n:${name}`);
+      const hit = {
+        up: Number(row.up_count) || 0,
+        down: Number(row.down_count) || 0,
+        total: Number(row.total) || 0,
+        max_board: Number(row.max_board) || 0,
+        name,
+        code,
+      };
+      for (const key of keys) {
+        const prev = map[key];
+        if (!prev) {
+          map[key] = { ...hit };
+          continue;
+        }
+        prev.up = Math.max(prev.up, hit.up);
+        prev.down = Math.max(prev.down, hit.down);
+        prev.total = Math.max(prev.total, hit.total);
+        prev.max_board = Math.max(prev.max_board, hit.max_board);
+      }
+    };
+    rows.forEach(absorb);
+    fadeRows.forEach(absorb);
+    return map;
+  }
+
+  function rebuildLimitDayMaps() {
+    limit.dayMaps = (limit.items || []).map((day) => ({
+      date: day.date,
+      map: limitDayL3Map(day),
+    }));
+  }
+
+  function limitLookupL3(map, code, name) {
+    if (code && map[`c:${code}`]) return map[`c:${code}`];
+    if (name && map[`n:${name}`]) return map[`n:${name}`];
+    return null;
+  }
+
+  function limitCellText(hit) {
+    if (!hit) return "";
+    const up = Number(hit.up) || 0;
+    const down = Number(hit.down) || 0;
+    if (!up && !down) return "";
+    if (up && down) return `↑${up} ↓${down}`;
+    if (up) return `↑${up}`;
+    return `↓${down}`;
+  }
+
+  function flattenLimitRows(tree, kw) {
+    const rows = [];
+    for (const l1 of tree || []) {
+      for (const l2 of l1.children || []) {
+        for (const l3 of l2.children || []) {
+          const pack = {
+            l1Name: String(l1.name || ""),
+            l1Code: String(l1.code || ""),
+            l2Name: String(l2.name || ""),
+            l2Code: String(l2.code || ""),
+            l3Name: String(l3.name || ""),
+            l3Code: String(l3.code || ""),
+          };
+          if (kw) {
+            const hay = `${pack.l1Name} ${pack.l2Name} ${pack.l3Name} ${pack.l1Code} ${pack.l2Code} ${pack.l3Code}`.toLowerCase();
+            if (!hay.includes(kw)) continue;
+          }
+          rows.push(pack);
+        }
+      }
+    }
+    return rows;
+  }
+
+  function rowHasActivity(row) {
+    for (const pack of limit.dayMaps || []) {
+      const hit = limitLookupL3(pack.map, row.l3Code, row.l3Name);
+      if (hit && ((hit.up || 0) > 0 || (hit.down || 0) > 0)) return true;
+    }
+    return false;
+  }
+
+  function renderLimitStatus() {
+    if (!isLimitMode()) return;
+    showError(limit.error || limit.treeError || "");
+    if (limit.status === "running" || limit.fetching || limit.treeLoading) {
+      showLoading(
+        true,
+        limit.treeLoading ? "正在加载行业树…" : limit.message || "正在分析涨跌停行业…"
+      );
+      setLive("busy");
+      const meta = $("marketMeta");
+      if (meta) meta.textContent = limit.message || "";
+      return;
+    }
+    showLoading(false);
+    if (limit.status === "done") setLive("live");
+    else if (limit.status === "error") setLive("idle");
+    else setLive(limit.started ? "live" : "idle");
+    const meta = $("marketMeta");
+    if (meta) {
+      meta.textContent = limit.updatedAt
+        ? `${limit.updatedAt}${limit.note ? ` · ${limit.note}` : ""}`
+        : limit.message || "";
+    }
+  }
+
+  function renderLimitSummary(day) {
+    const bar = $("summaryBar");
+    if (!bar || !isLimitMode()) return;
+    if (!day) {
+      bar.innerHTML = "";
+      return;
+    }
+    const map = limitDayL3Map(day);
+    let hot = 0;
+    let fadeN = 0;
+    let both = 0;
+    const seen = new Set();
+    Object.values(map).forEach((hit) => {
+      const key = hit.code || hit.name;
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      const tone = limitTone(hit.up, hit.down);
+      if (tone === "hot") hot += 1;
+      else if (tone === "fade") fadeN += 1;
+      else if (tone === "both") both += 1;
+    });
+    bar.innerHTML = `
+      <span>涨停 <b class="is-up">${Number(day.limit_up_count) || 0}</b></span>
+      <span>跌停 <b class="is-down">${Number(day.limit_down_count) || 0}</b></span>
+      <span>炒作 <b class="is-up">${hot}</b> 业</span>
+      <span>退潮 <b class="is-down">${fadeN}</b> 业</span>
+      <span>交织 <b>${both}</b> 业</span>
+      <span>窗口 <b>${limit.days} 日</b></span>
+    `;
+  }
+
+  function renderLimitMatrix() {
+    const head = $("limitMatrixHead");
+    const body = $("limitMatrixBody");
+    const hint = $("limitMatrixHint");
+    if (!head || !body) return;
+    if (limit.treeLoading) {
+      head.innerHTML = "";
+      body.innerHTML = `<tr class="is-empty"><td>行业树加载中…</td></tr>`;
+      return;
+    }
+    if (limit.treeError) {
+      head.innerHTML = "";
+      body.innerHTML = `<tr class="is-empty"><td>${esc(limit.treeError)}</td></tr>`;
+      return;
+    }
+    const dates = (limit.items || []).map((d) => d.date).filter(Boolean);
+    if (!dates.length) {
+      head.innerHTML = "";
+      body.innerHTML = `<tr class="is-empty"><td>暂无交易日数据</td></tr>`;
+      if (hint) hint.textContent = "";
+      return;
+    }
+    if (!limit.dayMaps.length) rebuildLimitDayMaps();
+
+    const kw = String(limit.search || "").trim().toLowerCase();
+    let rows = flattenLimitRows(limit.tree, kw);
+    if (!kw) rows = rows.filter(rowHasActivity);
+
+    head.innerHTML = `<tr>
+      <th class="limit-name limit-col-l1">一级</th>
+      <th class="limit-name limit-col-l2">二级</th>
+      <th class="limit-name limit-col-l3">三级</th>
+      ${dates
+        .map(
+          (date) =>
+            `<th class="limit-date-col" title="${esc(date)}"><span>${esc(
+              fmtMd(date)
+            )}</span><em>${esc(weekday(date))}</em></th>`
+        )
+        .join("")}
+    </tr>`;
+
+    if (!rows.length) {
+      body.innerHTML = `<tr class="is-empty"><td colspan="${
+        3 + dates.length
+      }">${kw ? "无匹配行业" : "窗口内暂无涨跌停行业"}</td></tr>`;
+      if (hint) hint.textContent = `${dates.length} 日`;
+      return;
+    }
+
+    const l1Span = new Array(rows.length).fill(0);
+    const l2Span = new Array(rows.length).fill(0);
+    for (let i = 0; i < rows.length; ) {
+      let j = i + 1;
+      while (j < rows.length && rows[j].l1Name === rows[i].l1Name) j += 1;
+      l1Span[i] = j - i;
+      i = j;
+    }
+    for (let i = 0; i < rows.length; ) {
+      let j = i + 1;
+      while (
+        j < rows.length &&
+        rows[j].l1Name === rows[i].l1Name &&
+        rows[j].l2Name === rows[i].l2Name
+      ) {
+        j += 1;
+      }
+      l2Span[i] = j - i;
+      i = j;
+    }
+
+    const selDate = limit.selectedDate || "";
+    const selCode = limit.selectedL3 || "";
+    const selName = limit.selectedL3Name || "";
+    body.innerHTML = rows
+      .map((row, idx) => {
+        const rowActive =
+          (selCode && selCode === row.l3Code) || (selName && selName === row.l3Name);
+        const cells = dates
+          .map((date, dayIdx) => {
+            const pack = limit.dayMaps[dayIdx];
+            const hit = pack ? limitLookupL3(pack.map, row.l3Code, row.l3Name) : null;
+            const tone = limitTone(hit?.up, hit?.down);
+            const text = limitCellText(hit) || "·";
+            const active = rowActive && selDate === date ? " is-active" : "";
+            return `<td class="limit-cell${active}" data-tone="${tone}" data-date="${esc(
+              date
+            )}">${esc(text)}</td>`;
+          })
+          .join("");
+        const l1Cell =
+          l1Span[idx] > 0
+            ? `<td class="limit-name limit-col-l1 limit-span limit-jump" data-jump="l1" rowspan="${l1Span[idx]}" title="打开行情 · ${esc(
+                row.l1Name || ""
+              )}">${esc(row.l1Name || "—")}</td>`
+            : "";
+        const l2Cell =
+          l2Span[idx] > 0
+            ? `<td class="limit-name limit-col-l2 limit-span limit-jump" data-jump="l2" rowspan="${l2Span[idx]}" title="打开行情 · ${esc(
+                row.l2Name || ""
+              )}">${esc(row.l2Name || "—")}</td>`
+            : "";
+        return `<tr class="limit-matrix-row" data-code="${esc(row.l3Code)}" data-name="${esc(
+          row.l3Name
+        )}" data-l1="${esc(row.l1Name)}" data-l2="${esc(row.l2Name)}" data-l1-code="${esc(
+          row.l1Code
+        )}" data-l2-code="${esc(row.l2Code)}">
+          ${l1Cell}
+          ${l2Cell}
+          <td class="limit-name limit-col-l3 limit-jump" data-jump="l3" title="打开行情 · ${esc(
+            row.l3Name || row.l3Code || ""
+          )}">${esc(row.l3Name || row.l3Code || "—")}</td>
+          ${cells}
+        </tr>`;
+      })
+      .join("");
+    if (hint) hint.textContent = `${rows.length} 业 · ${dates.length} 日`;
+  }
+
+  function markLimitActiveCell() {
+    const body = $("limitMatrixBody");
+    if (!body) return;
+    const prev = body.querySelector(".limit-cell.is-active");
+    if (prev) prev.classList.remove("is-active");
+    const date = limit.selectedDate || "";
+    const code = limit.selectedL3 || "";
+    const name = limit.selectedL3Name || "";
+    if (!date || (!code && !name)) return;
+    const rows = body.querySelectorAll("tr.limit-matrix-row");
+    for (const row of rows) {
+      if ((code && row.dataset.code === code) || (name && row.dataset.name === name)) {
+        const cell = row.querySelector(`td.limit-cell[data-date="${CSS.escape(date)}"]`);
+        if (cell) cell.classList.add("is-active");
+        break;
+      }
+    }
+  }
+
+  function limitDayHasDetail(day) {
+    return Boolean(day && day.lite !== true && Array.isArray(day.limit_up));
+  }
+
+  async function ensureLimitDayDetail(date) {
+    const iso = String(date || "").trim();
+    if (!iso) return null;
+    const day = (limit.items || []).find((d) => d.date === iso) || null;
+    if (limitDayHasDetail(day)) return day;
+    const qs = new URLSearchParams({ date: iso, refresh: "0" });
+    const res = await fetch(`/api/screen/speculation/day?${qs}`, { cache: "no-store" });
+    const json = await res.json();
+    if (!json.ok) throw new Error(json.error || "明细加载失败");
+    const full = json.data || {};
+    const cur = (limit.items || []).find((d) => d.date === iso) || day;
+    if (cur) {
+      Object.assign(cur, full, { lite: false });
+      return cur;
+    }
+    limit.items.push({ ...full, lite: false });
+    rebuildLimitDayMaps();
+    return full;
+  }
+
+  function stockMatchesL3(row, code, name) {
+    const c = String(row.l3_code || "").trim();
+    const n = String(row.l3_name || "").trim();
+    if (code && c && c === code) return true;
+    if (name && n && n === name) return true;
+    return false;
+  }
+
+  function paintLimitDetail(day, code, name) {
+    const title = $("limitDetailTitle");
+    const hint = $("limitDetailHint");
+    const body = $("limitDetailBody");
+    if (!body) return;
+    const map = limitDayL3Map(day);
+    const hit = limitLookupL3(map, code, name);
+    if (title) title.textContent = name || code || "明细";
+    if (hint) {
+      const when = day?.date ? `${fmtMd(day.date)} ${weekday(day.date)}` : "";
+      hint.textContent = hit
+        ? `${when} · 涨停 ${fmtLimitPair(hit.up, hit.total)} · 跌停 ${fmtLimitPair(
+            hit.down,
+            hit.total
+          )}`
+        : `${when} · 当日平静`;
+    }
+    const ups = ((day && day.limit_up) || []).filter((r) => stockMatchesL3(r, code, name));
+    const downs = ((day && day.limit_down) || []).filter((r) =>
+      stockMatchesL3(r, code, name)
+    );
+    const reasonCell = (row) => {
+      const text = String(row.reason_type || "").trim();
+      if (!text) return `<td class="limit-reason is-blank"></td>`;
+      return `<td class="limit-reason" title="${esc(text)}">${esc(text)}</td>`;
+    };
+    const upRows = ups.length
+      ? ups
+          .map((row) => {
+            return `<tr class="is-row is-clickable" data-code="${esc(row.code || "")}" data-name="${esc(
+              row.name || row.code || ""
+            )}">
+              <td><span class="market-stock-name">${esc(row.name || "")}</span><span class="market-stock-code">${esc(
+                row.code || ""
+              )}</span></td>
+              <td class="num" data-tone="up">${esc(limitBoardLabel(row))}</td>
+              ${reasonCell(row)}
+            </tr>`;
+          })
+          .join("")
+      : `<tr class="is-empty"><td colspan="3">无涨停</td></tr>`;
+    const downRows = downs.length
+      ? downs
+          .map((row) => {
+            return `<tr class="is-row is-clickable" data-code="${esc(row.code || "")}" data-name="${esc(
+              row.name || row.code || ""
+            )}">
+              <td><span class="market-stock-name">${esc(row.name || "")}</span><span class="market-stock-code">${esc(
+                row.code || ""
+              )}</span></td>
+              <td class="num" data-tone="down">${esc(fmtPct(row.change_pct))}</td>
+              ${reasonCell(row)}
+            </tr>`;
+          })
+          .join("")
+      : `<tr class="is-empty"><td colspan="3">无跌停</td></tr>`;
+    body.innerHTML = `
+      <h3 class="limit-detail-sec">涨停 ${ups.length}</h3>
+      <table class="rot-table limit-table"><thead><tr><th>股票</th><th class="num">连板</th><th>原因</th></tr></thead><tbody>${upRows}</tbody></table>
+      <h3 class="limit-detail-sec">跌停 ${downs.length}</h3>
+      <table class="rot-table limit-table"><thead><tr><th>股票</th><th class="num">跌幅</th><th>原因</th></tr></thead><tbody>${downRows}</tbody></table>
+    `;
+  }
+
+  function renderLimitDetail() {
+    const title = $("limitDetailTitle");
+    const hint = $("limitDetailHint");
+    const body = $("limitDetailBody");
+    if (!body) return;
+    const code = limit.selectedL3;
+    const name = limit.selectedL3Name;
+    if (!code && !name) {
+      if (title) title.textContent = "明细";
+      if (hint) hint.textContent = "";
+      body.innerHTML =
+        `<p class="limit-detail-empty muted">点击矩阵中的色块，查看该行业当日涨停 / 跌停个股</p>`;
+      return;
+    }
+    const date = limit.selectedDate || selectedLimitDay()?.date || "";
+    const cached = selectedLimitDay();
+    if (limitDayHasDetail(cached)) {
+      paintLimitDetail(cached, code, name);
+      return;
+    }
+    if (title) title.textContent = name || code || "明细";
+    if (hint) hint.textContent = date ? `${fmtMd(date)} · 加载明细…` : "加载明细…";
+    body.innerHTML = `<p class="limit-detail-empty muted">加载个股明细…</p>`;
+    const req = ++limit.detailReq;
+    ensureLimitDayDetail(date)
+      .then((day) => {
+        if (req !== limit.detailReq) return;
+        if (limit.selectedL3 !== code || limit.selectedL3Name !== name) return;
+        paintLimitDetail(day, code, name);
+      })
+      .catch((err) => {
+        if (req !== limit.detailReq) return;
+        body.innerHTML = `<p class="limit-detail-empty muted">${esc(
+          err.message || String(err)
+        )}</p>`;
+      });
+  }
+
+  function renderLimitBoards() {
+    renderLimitSummary(selectedLimitDay());
+    renderLimitMatrix();
+    renderLimitDetail();
+  }
+
+  function renderLimitAll() {
+    renderSeg();
+    renderLimitBoards();
+    renderLimitStatus();
+  }
+
+  function applyLimitData(data) {
+    const items = Array.isArray(data.items) ? data.items : [];
+    limit.items = items;
+    limit.updatedAt = data.updated_at || "";
+    limit.note = data.note || "";
+    limit.errors = Array.isArray(data.errors) ? data.errors : [];
+    rebuildLimitDayMaps();
+    const valid = limit.items.some((d) => d.date === limit.selectedDate);
+    if (!valid) {
+      limit.selectedDate = limit.items[0]?.date || "";
+    }
+  }
+
+  async function ensureLimitTree() {
+    if (limit.tree.length || limit.treeLoading) return;
+    limit.treeLoading = true;
+    limit.treeError = "";
+    if (isLimitMode()) renderLimitStatus();
+    try {
+      const res = await fetch("/api/market/tree?lite=1", { cache: "no-store" });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || "行业树加载失败");
+      const data = json.data;
+      limit.tree = Array.isArray(data) ? data : data?.tree || data?.items || [];
+      if (!Array.isArray(limit.tree)) limit.tree = [];
+    } catch (err) {
+      limit.treeError = err.message || String(err);
+      limit.tree = [];
+    } finally {
+      limit.treeLoading = false;
+      if (isLimitMode()) {
+        renderLimitMatrix();
+        renderLimitStatus();
+      }
+    }
+  }
+
+  async function loadLimit(force) {
+    if (limit.fetching && !force) return;
+    limit.fetching = true;
+    limit.started = true;
+    limit.error = "";
+    limit.status = "running";
+    limit.message = force ? "正在重新拉取涨跌停…" : "正在分析涨跌停行业…";
+    if (isLimitMode()) {
+      showError("");
+      renderLimitStatus();
+    }
+    void ensureLimitTree();
+    const qs = new URLSearchParams({
+      days: String(limit.days || LIMIT_DAYS_DEFAULT),
+      refresh: force ? "1" : "0",
+    });
+    try {
+      const res = await fetch(`/api/screen/speculation?${qs}`, { cache: "no-store" });
+      const json = await res.json();
+      if (!json.ok) throw new Error(json.error || "请求失败");
+      applyLimitData(json.data || {});
+      limit.status = "done";
+      limit.message = "";
+      if (limit.errors.length) {
+        limit.error = limit.errors.join("；");
+      }
+      if (isLimitMode()) renderLimitAll();
+    } catch (err) {
+      limit.status = "error";
+      limit.error = err.message || String(err);
+      limit.message = "";
+      if (isLimitMode()) {
+        showLoading(false);
+        showError(limit.error);
+        setLive("idle");
+        renderLimitAll();
+      }
+    } finally {
+      limit.fetching = false;
+      if (isLimitMode() && limit.status === "done") renderLimitStatus();
+    }
+  }
+
+  function persistLimitState() {
+    try {
+      sessionStorage.setItem(
+        "orbit:analysis-limit",
+        JSON.stringify({
+          days: limit.days,
+          selectedDate: limit.selectedDate || "",
+          selectedL3: limit.selectedL3 || "",
+          selectedL3Name: limit.selectedL3Name || "",
+          selectedL1Name: limit.selectedL1Name || "",
+          selectedL2Name: limit.selectedL2Name || "",
+          search: limit.search || "",
+        })
+      );
+    } catch (_) {}
+  }
+
+  function openLimitStock(row, ev) {
+    const code = (row.dataset.code || "").trim();
+    if (!code) return;
+    const name = row.dataset.name || code;
+    persistLimitState();
+    const url = `/company?${new URLSearchParams({
+      code,
+      name,
+      from: "analysis-limit",
+    }).toString()}`;
+    if (ev && (ev.metaKey || ev.ctrlKey)) window.open(url, "_blank");
+    else window.location.href = url;
+  }
+
+  function openLimitIndustry(row, level) {
+    const l1 = row.dataset.l1Code || "";
+    const l2 = row.dataset.l2Code || "";
+    const l3 = row.dataset.code || "";
+    const qs = new URLSearchParams();
+    if (l1) qs.set("l1", l1);
+    if ((level === "l2" || level === "l3") && l2) qs.set("l2", l2);
+    if (level === "l3" && l3) qs.set("l3", l3);
+    const suffix = qs.toString();
+    window.location.href = suffix ? `/market?${suffix}` : "/market";
   }
 
   function windowLabel(days) {
@@ -1746,6 +2404,7 @@
     $("refreshBtn").addEventListener("click", () => {
       if (isSharesMode()) startSharesAnalysis(true);
       else if (isVolumeMode()) startVolumeAnalysis(true);
+      else if (isLimitMode()) loadLimit(true);
       else loadIndustry(true);
     });
 
@@ -1758,6 +2417,62 @@
       renderSeg();
       loadIndustry(true);
     });
+
+    const limitDaysSeg = $("limitDaysSeg");
+    if (limitDaysSeg) {
+      limitDaysSeg.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("button[data-days]");
+        if (!btn) return;
+        const days = Number(btn.dataset.days);
+        if (days === limit.days) return;
+        limit.days = days;
+        renderSeg();
+        // 走缓存，不要 refresh=1（否则会重拉全部交易日）
+        loadLimit(false);
+      });
+    }
+
+    const limitMatrixBody = $("limitMatrixBody");
+    if (limitMatrixBody) {
+      limitMatrixBody.addEventListener("click", (ev) => {
+        const jump = ev.target.closest("td.limit-jump");
+        if (jump) {
+          const row = jump.closest("tr.limit-matrix-row");
+          if (!row) return;
+          openLimitIndustry(row, jump.dataset.jump || "l3");
+          return;
+        }
+        const cell = ev.target.closest("td.limit-cell");
+        if (!cell) return;
+        const row = cell.closest("tr.limit-matrix-row");
+        if (!row) return;
+        limit.selectedDate = cell.dataset.date || "";
+        limit.selectedL3 = row.dataset.code || "";
+        limit.selectedL3Name = row.dataset.name || "";
+        limit.selectedL1Name = row.dataset.l1 || "";
+        limit.selectedL2Name = row.dataset.l2 || "";
+        markLimitActiveCell();
+        renderLimitDetail();
+        renderLimitSummary(selectedLimitDay());
+      });
+    }
+
+    const limitTreeSearch = $("limitTreeSearch");
+    if (limitTreeSearch) {
+      limitTreeSearch.value = limit.search || "";
+      limitTreeSearch.addEventListener("input", (ev) => {
+        limit.search = ev.target.value || "";
+        renderLimitMatrix();
+      });
+    }
+
+    const limitDetailBody = $("limitDetailBody");
+    if (limitDetailBody) {
+      limitDetailBody.addEventListener("click", (ev) => {
+        const row = ev.target.closest("tr.is-row");
+        if (row) openLimitStock(row, ev);
+      });
+    }
 
     function openIndustry(row) {
       const l1 = row.dataset.l1 || "";
@@ -2024,13 +2739,43 @@
     return true;
   }
 
+  function restoreLimitState() {
+    let restore = "";
+    try {
+      restore = new URLSearchParams(window.location.search).get("restore") || "";
+    } catch (_) {
+      return false;
+    }
+    if (restore !== "limit") return false;
+    let st = null;
+    try {
+      st = JSON.parse(sessionStorage.getItem("orbit:analysis-limit") || "null");
+    } catch (_) {
+      st = null;
+    }
+    analysisMode = "limit";
+    if (st && typeof st === "object") {
+      if (Number(st.days) > 0) limit.days = Number(st.days);
+      if (st.selectedDate) limit.selectedDate = st.selectedDate;
+      if (st.selectedL3) limit.selectedL3 = st.selectedL3;
+      if (st.selectedL3Name) limit.selectedL3Name = st.selectedL3Name;
+      if (st.selectedL1Name) limit.selectedL1Name = st.selectedL1Name;
+      if (st.selectedL2Name) limit.selectedL2Name = st.selectedL2Name;
+      if (typeof st.search === "string") limit.search = st.search;
+    }
+    return true;
+  }
+
   const restoredShares = restoreSharesState();
   const restoredVolume = !restoredShares && restoreVolumeState();
+  const restoredLimit = !restoredShares && !restoredVolume && restoreLimitState();
   applyChrome();
   bindEvents();
   window.OrbitPrefetch?.boot("analysis");
-  // MACD / 成交量不自动分析；从公司页返回只还原区间/模式，等用户点「开始分析」
-  if (!restoredShares && !restoredVolume) {
+  // MACD / 成交量不自动分析；涨跌停与行业轮动进入即拉
+  if (restoredLimit) {
+    loadLimit(false);
+  } else if (!restoredShares && !restoredVolume) {
     syncStatusUi();
     loadIndustry(false);
   }
