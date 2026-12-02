@@ -1,4 +1,4 @@
-"""线程内进度上报：供业务简述 / 巴菲特读表等 LangGraph 节点与 data_fetcher 写入当前任务状态。"""
+"""线程内进度上报：供 LangGraph 节点与采集逻辑写入当前任务状态。"""
 
 from __future__ import annotations
 
@@ -15,15 +15,6 @@ AGENT_LABELS: dict[str, str] = {
     "be_search": "联网补充",
     "be_explain": "生成简述",
     "be_save": "保存报告",
-    "bf_init": "解析公司",
-    "bf_fetch": "采集数据",
-    "bf_understand": "一、生意能否看懂",
-    "bf_owner": "二、所有者盈余",
-    "bf_capital": "三、资本饥饿",
-    "bf_honesty": "四、会计与配置",
-    "bf_synthesis": "五、综合判决",
-    "bf_assemble": "拼装报告",
-    "bf_save": "保存报告",
 }
 
 PHASE_LABELS: dict[str, str] = {
