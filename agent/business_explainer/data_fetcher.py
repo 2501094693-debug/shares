@@ -1,0 +1,482 @@
+"""业务简述数据采集。
+
+主线来源：交易所（沪深北）、巨潮资讯、七家指定披露媒体官网。
+补充来源：联网搜索最新财报解读、行业报告等公开网页（不得覆盖主线事实）。
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+from typing import Any
+
+from agent.config import BACKEND_ROOT, DATA_LOOKBACK_DAYS
+
+logger = logging.getLogger(__name__)
+
+# 七家指定披露媒体（与 backend company.news.taxonomy.constants.PRESS_OUTLETS 一致）
+OFFICIAL_PRESS_OUTLETS: tuple[tuple[str, str], ...] = (
+    ("cs", "中证网"),
+    ("cnstock", "中国证券网"),
+    ("stcn", "证券时报网"),
+    ("zqrb", "证券日报网"),
+    ("financialnews", "金融时报网"),
+    ("jjckb", "经济参考网"),
+    ("chinadaily", "中国日报网"),
+)
+
+OFFICIAL_SOURCE_LABELS: tuple[str, ...] = (
+    "上海证券交易所 / 深圳证券交易所 / 北京证券交易所",
+    "巨潮资讯网",
+    "、".join(name for _, name in OFFICIAL_PRESS_OUTLETS),
+)
+
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+
+def _import_backend():
+    from company.news.query import (
+        query_cninfo,
+        query_exchange,
+        query_press,
+        resolve_keywords,
+    )
+    from core.codes import detect_market, normalize_code
+
+    return {
+        "query_cninfo": query_cninfo,
+        "query_exchange": query_exchange,
+        "query_press": query_press,
+        "resolve_keywords": resolve_keywords,
+        "detect_market": detect_market,
+        "normalize_code": normalize_code,
+    }
+
+
+def resolve_company(company: str) -> dict[str, str]:
+    """解析公司名/代码 → 6 位股票代码。禁止把中文简称当成代码。"""
+    api = _import_backend()
+    raw = (company or "").strip()
+    if not raw:
+        raise ValueError("缺少公司名称或代码")
+
+    resolved = api["resolve_keywords"](raw)
+    code = api["normalize_code"](resolved.get("code") or "") or api["normalize_code"](raw)
+    name = (resolved.get("name") or "").strip()
+
+    if len(code) != 6:
+        code, name = _resolve_from_stock_index(raw, name, api["normalize_code"])
+
+    if len(code) != 6:
+        raise ValueError(
+            f"无法解析「{raw}」的股票代码。请输入 6 位代码，例如 600519 或 600990。"
+        )
+
+    market = api["detect_market"](code) if code else "unknown"
+    return {
+        "code": code,
+        "name": name or raw,
+        "keyword": resolved.get("keyword") or name or raw,
+        "market": market,
+    }
+
+
+def _resolve_from_stock_index(
+    company: str,
+    name: str,
+    normalize_code,
+) -> tuple[str, str]:
+    """申万成分股索引按简称兜底。"""
+    try:
+        from market.industry.service import service as industry
+
+        industry.stocks.ensure_populated()
+        rows = industry.search_stocks(name=company, limit=12) or []
+        if not rows and name and name != company:
+            rows = industry.search_stocks(name=name, limit=12) or []
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("行业索引解析失败 %s: %s", company, exc)
+        return "", name
+
+    if not rows:
+        return "", name
+
+    needle = (name or company).strip()
+    exact = [row for row in rows if (row.get("name") or "").strip() == needle]
+    hit = (exact or rows)[0]
+    code = normalize_code(str(hit.get("code") or ""))
+    title = str(hit.get("name") or "").strip()
+    return (code if len(code) == 6 else ""), (title or name)
+
+
+def _fmt_items(items: list[dict[str, Any]], *, limit: int = 20) -> str:
+    if not items:
+        return "（无数据）"
+    lines = []
+    for i, item in enumerate(items[:limit], 1):
+        title = item.get("title") or item.get("name") or "无标题"
+        pub = str(item.get("published_at") or item.get("date") or "")[:19]
+        source = item.get("source") or item.get("channel") or item.get("media_name") or ""
+        url = item.get("url") or ""
+        summary = (item.get("summary") or item.get("abstract") or "")[:200]
+        line = f"{i}. [{pub}] {title}"
+        if source:
+            line += f" | 来源: {source}"
+        if url:
+            line += f"\n   链接: {url}"
+        if summary:
+            line += f"\n   摘要: {summary}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+_BUSINESS_NOTICE_KEYWORDS = (
+    "经营", "业务", "产品", "营收", "收入", "订单", "项目", "投产", "合作",
+    "收购", "并购", "产能", "销量", "客户", "合同", "中标", "研发", "年报",
+    "半年报", "季报", "业绩", "盈利", "分部", "主营业务",
+)
+
+
+def _filter_business_notices(items: list[dict[str, Any]], limit: int = 30) -> list[dict[str, Any]]:
+    business: list[dict[str, Any]] = []
+    other: list[dict[str, Any]] = []
+    for item in items:
+        title = (item.get("title") or "").lower()
+        if any(kw in title for kw in _BUSINESS_NOTICE_KEYWORDS):
+            business.append(item)
+        else:
+            other.append(item)
+    return (business + other)[:limit]
+
+
+def _safe_call(label: str, fn, *args, **kwargs) -> Any:
+    try:
+        return fn(*args, **kwargs)
+    except Exception as exc:
+        logger.warning("%s 失败: %s", label, exc)
+        return None
+
+
+PERIODIC_KINDS: tuple[tuple[str, str], ...] = (
+    ("annual", "年报"),
+    ("semi", "半年报"),
+    ("q1", "一季报"),
+    ("q3", "三季报"),
+)
+
+
+def _merge_notice_items(*packs: dict[str, Any] | None) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for pack in packs:
+        if pack and isinstance(pack, dict):
+            items.extend(pack.get("items") or [])
+    from agent.tools.notice_pdf import prefer_cninfo_items
+
+    unique = prefer_cninfo_items(items)
+    unique.sort(
+        key=lambda x: str(x.get("published_at") or x.get("date") or ""),
+        reverse=True,
+    )
+    return unique
+
+
+def _collect_periodic_items(
+    code: str,
+    name: str,
+    *,
+    days: int | None = None,
+    limit_per_kind: int = 6,
+) -> dict[str, list[dict[str, Any]]]:
+    window = days if days is not None else DATA_LOOKBACK_DAYS
+    api = _import_backend()
+    by_kind: dict[str, list[dict[str, Any]]] = {}
+    for kind, label in PERIODIC_KINDS:
+        cninfo_pack = _safe_call(
+            f"巨潮{label}",
+            api["query_cninfo"],
+            code,
+            category=kind,
+            days=window,
+            max_pages=5,
+            limit=limit_per_kind,
+        )
+        exchange_pack = _safe_call(
+            f"交易所{label}",
+            api["query_exchange"],
+            code,
+            category=kind,
+            days=window,
+            max_pages=5,
+            limit=limit_per_kind,
+        )
+        by_kind[label] = _merge_notice_items(cninfo_pack, exchange_pack)[:limit_per_kind]
+    return by_kind
+
+
+def _format_periodic_catalog(
+    by_kind: dict[str, list[dict[str, Any]]],
+    name: str,
+    code: str,
+    *,
+    days: int | None = None,
+) -> str:
+    window = days if days is not None else DATA_LOOKBACK_DAYS
+    blocks: list[str] = []
+    for label, items in by_kind.items():
+        blocks.append(f"#### {label}（近{window}天，{len(items)} 条）\n{_fmt_items(items, limit=6)}")
+    header = f"### 定期报告公告目录（{name} {code}，近{window}天）\n"
+    return header + "\n\n".join(blocks)
+
+
+def _collect_business_notices(
+    code: str,
+    name: str,
+    *,
+    days: int | None = None,
+    limit: int = 40,
+) -> list[dict[str, Any]]:
+    window = days if days is not None else DATA_LOOKBACK_DAYS
+    api = _import_backend()
+    cninfo_pack = _safe_call(
+        "巨潮公告",
+        api["query_cninfo"],
+        code,
+        days=window,
+        max_pages=6,
+        limit=60,
+    )
+    exchange_pack = _safe_call(
+        "交易所公告",
+        api["query_exchange"],
+        code,
+        days=window,
+        max_pages=6,
+        limit=60,
+    )
+    return _filter_business_notices(
+        _merge_notice_items(cninfo_pack, exchange_pack),
+        limit=limit,
+    )
+
+
+def _fetch_business_notices(
+    code: str,
+    name: str,
+    *,
+    days: int | None = None,
+    limit: int = 40,
+) -> str:
+    """从巨潮 + 所属交易所拉取经营相关公告。"""
+    window = days if days is not None else DATA_LOOKBACK_DAYS
+    items = _collect_business_notices(code, name, days=days, limit=limit)
+    header = f"### 经营相关公告目录（{name} {code}，近{window}天，{len(items)} 条）\n"
+    return header + _fmt_items(items, limit=limit)
+
+
+def _fetch_press_coverage(
+    code: str,
+    name: str,
+    *,
+    days: int | None = None,
+    limit_per_outlet: int = 12,
+) -> str:
+    """从七家指定披露媒体官网拉取公司相关报道。"""
+    window = days if days is not None else DATA_LOOKBACK_DAYS
+    api = _import_backend()
+    pack = _safe_call(
+        "七网",
+        api["query_press"],
+        code or name,
+        days=window,
+        max_pages=4,
+        limit=limit_per_outlet * len(OFFICIAL_PRESS_OUTLETS),
+    )
+    if not pack or not isinstance(pack, dict):
+        return "（未能获取七网报道）"
+
+    by_outlet: dict[str, list[dict[str, Any]]] = pack.get("outlets") or {}
+    blocks: list[str] = []
+    total = 0
+
+    for oid, label in OFFICIAL_PRESS_OUTLETS:
+        rows = by_outlet.get(oid) or []
+        if not rows:
+            continue
+        filtered = _filter_business_notices(rows, limit=limit_per_outlet)
+        if not filtered:
+            filtered = rows[:limit_per_outlet]
+        total += len(filtered)
+        blocks.append(f"#### {label}（{len(filtered)} 条）\n{_fmt_items(filtered, limit=limit_per_outlet)}")
+
+    if not blocks:
+        flat = pack.get("items") or []
+        if flat:
+            filtered = _filter_business_notices(flat, limit=30)
+            blocks.append(_fmt_items(filtered or flat[:30], limit=30))
+            total = len(filtered or flat[:30])
+
+    header = f"### 七网相关报道（{name} {code}，近{window}天，共 {total} 条）\n"
+    return header + ("\n\n".join(blocks) if blocks else "（无相关报道）")
+
+
+def fetch_business_explainer_data(
+    company: str,
+    stock: dict[str, str] | None = None,
+    *,
+    progress_node: str = "be_fetch",
+) -> dict[str, Any]:
+    """采集指定公司近一年业务简述资料。"""
+    from agent.tools.progress import report
+
+    resolved = stock or resolve_company(company)
+    code = resolved["code"]
+    name = resolved["name"]
+    node = progress_node
+    sections: dict[str, str] = {}
+    sources: list[str] = []
+    errors: list[str] = []
+
+    report(node, f"采集 {name} 近 {DATA_LOOKBACK_DAYS} 天业务资料", phase="fetch_data", status="running")
+    sources.extend(OFFICIAL_SOURCE_LABELS)
+
+    report(node, "正在拉取定期报告公告（交易所 + 巨潮）…", phase="fetch_section")
+    periodic_by_kind = _collect_periodic_items(code, name)
+    sections["定期报告"] = _format_periodic_catalog(periodic_by_kind, name, code)
+
+    report(node, "正在拉取经营相关公告（交易所 + 巨潮）…", phase="fetch_section")
+    notice_items = _collect_business_notices(code, name)
+    notices_text = (
+        f"### 经营相关公告目录（{name} {code}，近 {DATA_LOOKBACK_DAYS} 天，{len(notice_items)} 条）\n"
+        + _fmt_items(notice_items, limit=40)
+    )
+    if notice_items:
+        sections["经营相关公告"] = notices_text
+
+    from agent.tools.notice_pdf import (
+        ingest_notice_pdfs,
+        pick_latest_full_report,
+        pick_notice_pdfs,
+    )
+
+    pdf_targets: list[dict[str, Any]] = []
+    for items in periodic_by_kind.values():
+        picked = pick_latest_full_report(items)
+        if picked:
+            pdf_targets.append(picked)
+    pdf_targets.extend(pick_notice_pdfs(notice_items, already=pdf_targets, limit=5))
+
+    if pdf_targets:
+        report(
+            node,
+            f"正在下载并抽取 {len(pdf_targets)} 份公告 PDF 正文…",
+            phase="fetch_pdf",
+        )
+        pdf_text = ingest_notice_pdfs(
+            pdf_targets,
+            code=code,
+            progress=lambda msg: report(node, msg, phase="fetch_pdf"),
+        )
+        if pdf_text:
+            sections["公告 PDF 正文"] = pdf_text
+            sources.append("公告 PDF 正文（巨潮/交易所）")
+
+    report(node, "正在拉取七网相关报道…", phase="fetch_section")
+    press_text = _fetch_press_coverage(code, name)
+    if "（无相关报道）" not in press_text and "（未能获取" not in press_text:
+        sections["七网报道"] = press_text
+
+    window_note = (
+        f"> **主线范围**：仅 {name}（{code}）· 近 {DATA_LOOKBACK_DAYS} 天 · "
+        f"信息来源：交易所、巨潮资讯、公告 PDF 正文、七家指定披露媒体官网\n\n"
+    )
+    text_parts = [window_note]
+    for title, body in sections.items():
+        text_parts.append(f"## {title}\n{body}")
+    text = "\n\n".join(text_parts) if sections else (
+        "（未能获取任何结构化数据，请基于已知信息分析并标注数据缺口）"
+    )
+
+    report(node, f"采集完成：{len(sections)} 类数据", phase="fetch_data_done", status="running")
+
+    return {
+        "code": code,
+        "name": name,
+        "market": resolved.get("market", ""),
+        "sections": sections,
+        "text": text,
+        "sources_used": sources,
+        "errors": errors,
+        "data_available": bool(sections),
+    }
+
+
+def fetch_web_supplement(
+    company: str,
+    stock: dict[str, str] | None = None,
+    *,
+    progress_node: str = "be_search",
+) -> dict[str, Any]:
+    """联网搜索补充：最新财报、行业报告、护城河与客户价值公开信息。"""
+    from agent.tools.progress import report
+    from agent.tools.web_search import search_for_business, web_search_status
+
+    resolved = stock or resolve_company(company)
+    code = resolved["code"]
+    name = resolved["name"]
+    available, engine_hint = web_search_status()
+    if not available:
+        report(progress_node, engine_hint, phase="web_search_skip", status="done")
+        return {
+            "text": "",
+            "engines": [],
+            "used": False,
+            "sources_used": [],
+        }
+
+    report(
+        progress_node,
+        f"联网补充检索（{engine_hint}）…",
+        phase="web_search",
+        status="running",
+    )
+
+    def _on_query(query: str) -> None:
+        report(progress_node, f"检索：{query}", phase="web_search")
+
+    text, engines = search_for_business(
+        name,
+        stock_code=code,
+        progress_cb=_on_query,
+    )
+    used = bool(text)
+    if used:
+        engine_label = "+".join(engines) if engines else engine_hint
+        sources = [f"联网搜索（{engine_label}）"]
+        report(
+            progress_node,
+            f"联网补充完成（{engine_label}）",
+            phase="web_search_done",
+            status="running",
+        )
+    else:
+        report(
+            progress_node,
+            "联网搜索未返回有效结果，将仅依据官方披露撰写",
+            phase="web_search_done",
+            status="running",
+            level="warn",
+        )
+        sources = []
+
+    header = (
+        f"> **补充范围**：{name}（{code}）的公开网页检索；"
+        "数字与事实若与交易所/巨潮冲突，以官方披露为准。\n\n"
+    )
+    return {
+        "text": (header + text) if text else "",
+        "engines": engines,
+        "used": used,
+        "sources_used": sources,
+    }
+

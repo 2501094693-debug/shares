@@ -49,8 +49,13 @@ from company.analysis.line.local_extrema.api import router as line_local_extrema
 from company.analysis.line.undulate.api import router as line_undulate_router
 from company.analysis.line.section.api import router as line_section_router
 from company.analysis.line.speculation.api import router as line_speculation_router
-from company.analysis.line.MACD.api import router as line_macd_router
-from company.analysis.line.MACDP.api import router as line_macdp_router
+from company.analysis.line.indicator.trend.MACD.api import router as line_macd_router
+from company.analysis.line.indicator.volatility.NATR.api import router as line_natr_router
+from company.analysis.line.indicator.volatility.BOLL.api import router as line_boll_router
+from company.analysis.line.indicator.momentum.RSI.api import router as line_rsi_router
+from company.analysis.line.indicator.trend.ADX.api import router as line_adx_router
+from company.analysis.line.indicator.trend.SAR.api import router as line_sar_router
+from company.analysis.line.indicator.momentum.KDJ.api import router as line_kdj_router
 from company.analysis.line.gene.api import router as line_gene_router
 from company.analysis.line.chip.api import router as line_chip_router
 from company.analysis.line.chip.v2_api import router as line_chip_v2_router
@@ -235,7 +240,12 @@ app.include_router(line_undulate_router)
 app.include_router(line_section_router)
 app.include_router(line_speculation_router)
 app.include_router(line_macd_router)
-app.include_router(line_macdp_router)
+app.include_router(line_natr_router)
+app.include_router(line_boll_router)
+app.include_router(line_rsi_router)
+app.include_router(line_adx_router)
+app.include_router(line_sar_router)
+app.include_router(line_kdj_router)
 app.include_router(line_gene_router)
 app.include_router(line_chip_router)
 app.include_router(line_chip_v2_router)

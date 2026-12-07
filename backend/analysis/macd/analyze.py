@@ -41,7 +41,7 @@ from company.analysis.line.evaluate.service import (
     _extrema_bars,
     _safe_divergence,
 )
-from company.analysis.line.MACD.core import compute_macd
+from company.analysis.line.indicator.trend.MACD.core import compute_macd
 from company.analysis.line.undulate.service import (
     _bar_date,
     _fetch_day_range,

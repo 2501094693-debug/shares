@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from company.analysis.line.evaluate.core import DEFAULT_BAND
 from company.analysis.line.evaluate.service import DEFAULT_INDEX
-from company.analysis.line.MACD.core import (
+from company.analysis.line.indicator.trend.MACD.core import (
     DEFAULT_FAST,
     DEFAULT_SIGNAL,
     DEFAULT_SLOW,

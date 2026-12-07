@@ -19,7 +19,7 @@ from company.analysis.line.gene.core import (
     interval_close_extremes,
 )
 from company.analysis.line.undulate.service import _bar_date, _fetch_day_range, _iso, _today_iso
-from company.analysis.line.MACD.core import compute_macd
+from company.analysis.line.indicator.trend.MACD.core import compute_macd
 from analysis.macd.config import DEFAULT_FAST, DEFAULT_SIGNAL, DEFAULT_SLOW
 
 

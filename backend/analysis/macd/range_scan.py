@@ -52,8 +52,8 @@ from analysis.macd.signals import (
 )
 from analysis.universe import is_eligible_stock
 from company.analysis.line.compare.series import fetch_index_day
-from company.analysis.line.MACD.core import compute_macd
-from company.analysis.line.MACD.prior_below import analyze_prior_below
+from company.analysis.line.indicator.trend.MACD.core import compute_macd
+from company.analysis.line.indicator.trend.MACD.prior_below import analyze_prior_below
 from company.analysis.line.undulate.service import (
     _bar_date,
     _fetch_day_range,

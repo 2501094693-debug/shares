@@ -17681,7 +17681,7 @@ const lcIntradayState = {
 
 let lcComboMetricState = "macd";
 
-const LC_MACD_FAMILY = new Set(["macd", "macdp"]);
+const LC_MACD_FAMILY = new Set(["macd"]);
 const LC_MACD_PRICE_OPTS = new Set(["close", "open", "high", "low"]);
 const LC_MACD_PARAM_PRESETS = [
   { key: "12,26,9", fast: 12, slow: 26, signal: 9 },
@@ -17695,8 +17695,8 @@ function isLcMacdFamily(metric = lcComboMetricState) {
   return LC_MACD_FAMILY.has(metric);
 }
 
-function lcMacdFamilyLabel(metric = lcComboMetricState) {
-  return metric === "macdp" ? "MACDP" : "MACD";
+function lcMacdFamilyLabel() {
+  return "MACD";
 }
 
 const lcMacdState = {
@@ -17747,7 +17747,6 @@ function syncLcComboLegend() {
   if (lcEls.comboMetricWrap) lcEls.comboMetricWrap.classList.remove("hidden");
   if (lcEls.compareIndexWrap) lcEls.compareIndexWrap.classList.toggle("hidden", metric !== "compare");
   if (lcEls.compareFactorWrap) lcEls.compareFactorWrap.classList.toggle("hidden", metric !== "compare");
-  // 价格字段仅标准 MACD；参数快慢信号 MACD / MACDP 共用
   if (lcEls.macdPriceWrap) lcEls.macdPriceWrap.classList.toggle("hidden", metric !== "macd");
   if (lcEls.macdParamsWrap) lcEls.macdParamsWrap.classList.toggle("hidden", !macdFamily);
   if (lcEls.peLegendWrap) lcEls.peLegendWrap.classList.toggle("hidden", metric !== "pe");
@@ -17755,13 +17754,10 @@ function syncLcComboLegend() {
   if (lcEls.marginLegendWrap) lcEls.marginLegendWrap.classList.toggle("hidden", metric !== "margin");
 }
 
-function readLcMacdParamsFromUi(variant = lcComboMetricState) {
+function readLcMacdParamsFromUi() {
   const preset = resolveLcMacdParamPreset(
     lcEls.macdParamsSelect?.value || lcMacdParamsKey(lcMacdState)
   );
-  if (variant === "macdp") {
-    return { fast: preset.fast, slow: preset.slow, signal: preset.signal, price: "avg" };
-  }
   const priceRaw = String(lcEls.macdPriceSelect?.value || lcMacdState.price || "close")
     .trim()
     .toLowerCase();
@@ -17772,7 +17768,7 @@ function readLcMacdParamsFromUi(variant = lcComboMetricState) {
 function syncLcMacdParamsUi(params = lcMacdState) {
   if (
     params.price &&
-    params.price !== "avg" &&
+    LC_MACD_PRICE_OPTS.has(params.price) &&
     lcEls.macdPriceSelect &&
     lcEls.macdPriceSelect.value !== params.price
   ) {
@@ -17810,8 +17806,8 @@ function abortLcMacd() {
 
 async function refreshLcMacd({ force = false } = {}) {
   if (!isLcMacdFamily()) return null;
-  const variant = lcComboMetricState === "macdp" ? "macdp" : "macd";
-  const label = lcMacdFamilyLabel(variant);
+  const variant = "macd";
+  const label = lcMacdFamilyLabel();
   const stock = String(code || "").trim();
   const all = lcChartState.allItems || [];
   if (!stock || !all.length) {
@@ -17830,7 +17826,7 @@ async function refreshLcMacd({ force = false } = {}) {
     return null;
   }
 
-  const params = readLcMacdParamsFromUi(variant);
+  const params = readLcMacdParamsFromUi();
   lcMacdState.variant = variant;
   lcMacdState.fast = params.fast;
   lcMacdState.slow = params.slow;
@@ -17868,10 +17864,8 @@ async function refreshLcMacd({ force = false } = {}) {
       signal: String(params.signal),
       adjust: "qfq",
     });
-    if (variant === "macd") qs.set("price", params.price);
-    const path =
-      variant === "macdp" ? "/api/stocks/line-macdp" : "/api/stocks/line-macd";
-    const json = await api(`${path}?${qs.toString()}`, {
+    qs.set("price", params.price);
+    const json = await api(`/api/stocks/line-macd?${qs.toString()}`, {
       signal: ac?.signal,
     });
     if (gen !== lcMacdState.gen) return null;
@@ -18041,9 +18035,6 @@ function fmtMacdNum(n) {
 function macdHoverRows(hit, row, { histLabel = "MACD" } = {}) {
   if (!hit) return [];
   const rows = [];
-  if (hit.price != null && Number.isFinite(Number(hit.price)) && histLabel === "MACDP") {
-    rows.push(row("均价", escapeHtml(fmtMacdNum(hit.price))));
-  }
   if (hit.dif != null && Number.isFinite(Number(hit.dif))) {
     rows.push(
       row("DIF", `<span style="color:${LC_MACD_DIF_COLOR}">${escapeHtml(fmtMacdNum(hit.dif))}</span>`)
@@ -20759,7 +20750,7 @@ function panLcChartByPixels(dx, canvasWidth) {
 
 function applyLcComboMetric(metric) {
   if (
-    !["pe", "fundflow", "margin", "compare", "macd", "macdp"].includes(metric) ||
+    !["pe", "fundflow", "margin", "compare", "macd"].includes(metric) ||
     metric === lcComboMetricState
   ) {
     return;

@@ -5,8 +5,12 @@
 - ``local_extrema`` 日线局部极值点（峰 / 谷）检测；最新收盘/最低价最近最低回溯
 - ``undulate``  个股相对基准收盘的四价涨跌幅（波动范围 / 均值 / 标准差，前复权）
 - ``speculation`` 区间涨停次数与炸板次数（不复权日线）
-- ``MACD``      区间日线 MACD（快/慢/信号线可配，默认 10/20/7；价格可选开高低收）
-- ``MACDP``     成交均价 + 量加权快慢线 + 固定 1/(signal+1) DEA（默认 10/20/7）
+- ``indicator`` 技术指标
+    - ``trend``       趋势类：MACD / ADX / SAR
+    - ``momentum``    动量类：RSI / KDJ
+    - ``volatility``  波动类：BOLL / NATR
 - ``gene``      股性：区间内 MACD 金叉/即将金叉 + 后续 DIF≥DEA 段最大收盘涨/跌幅
 - ``evaluate``  最新交易日起的最大 ±9% 波动区间 + 区间最低价日评分 + 股/指 σ 坐标
+- ``chip``      筹码分布
+- ``section``   区间切片分析
 """

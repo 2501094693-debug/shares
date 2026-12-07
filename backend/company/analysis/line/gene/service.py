@@ -8,8 +8,8 @@ from typing import Any
 from core.codes import normalize_code
 from core.fmt import to_float
 
-from company.analysis.line.MACD.core import compute_macd
-from company.analysis.line.MACD.service import (
+from company.analysis.line.indicator.trend.MACD.core import compute_macd
+from company.analysis.line.indicator.trend.MACD.service import (
     _fetch_day_range,
     _warmup_calendar_days,
 )
