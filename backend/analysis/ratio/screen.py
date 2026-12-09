@@ -24,7 +24,7 @@ from analysis.ratio.config import (
 )
 from analysis.ratio.forward import normalize_forward_bars
 from analysis.universe import is_eligible_stock
-from company.analysis.line.undulate.service import _iso, _today_iso
+from company.analysis.line.indicator.volatility.undulate.service import _iso, _today_iso
 
 logger = logging.getLogger(__name__)
 

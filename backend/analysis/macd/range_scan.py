@@ -1,4 +1,4 @@
-"""区间内逐交易日 MACD 筛选 + 事后最大涨幅。
+﻿"""区间内逐交易日 MACD 筛选 + 事后最大涨幅。
 
 股票池 / 日线 / MACD 序列在区间内共用：每只股票只拉一次 K 线、
 只算一次 MACD，再按交易日切片判定金叉；命中后对金叉前 DIF<DEA 段
@@ -51,16 +51,16 @@ from analysis.macd.signals import (
     classify_macd_cross,
 )
 from analysis.universe import is_eligible_stock
-from company.analysis.line.compare.series import fetch_index_day
+from company.analysis.line.indicator.compare.series import fetch_index_day
 from company.analysis.line.indicator.trend.MACD.core import compute_macd
 from company.analysis.line.indicator.trend.MACD.prior_below import analyze_prior_below
-from company.analysis.line.undulate.service import (
+from company.analysis.line.indicator.volatility.undulate.service import (
     _bar_date,
     _fetch_day_range,
     _iso,
     _today_iso,
 )
-from company.analysis.line.undulate.volatility import _norm_index_code
+from company.analysis.line.indicator.volatility.undulate.volatility import _norm_index_code
 from core.codes import normalize_code
 from market.industry.service import service as industry_service
 from market.steep.calendar import recent_trade_dates

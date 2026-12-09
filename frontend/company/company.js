@@ -15449,6 +15449,109 @@ function drawSectionMarks(ctx, items, sections, xAt, yAt, priceRect, colors) {
   ctx.restore();
 }
 
+function drawSarDots(ctx, sarItems, xAt, yAt, colors) {
+  const rows = Array.isArray(sarItems) ? sarItems : [];
+  if (!rows.length) return;
+  for (let i = 0; i < rows.length; i += 1) {
+    const sar = Number(rows[i]?.sar);
+    if (!Number.isFinite(sar)) continue;
+    const trend = Number(rows[i]?.trend);
+    const reversal = Boolean(rows[i]?.reversal);
+    const color = trend === -1 ? colors.down : colors.up;
+    const x = xAt(i);
+    const y = yAt(sar);
+    const r = reversal ? 3.1 : 2.15;
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    if (reversal) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 1.6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+const LC_BOLL_COLORS = {
+  upper: "#e07a5f",
+  mid: "#2ad4b8",
+  lower: "#7aa2f7",
+};
+
+function drawBollBands(ctx, bollItems, xAt, yAt) {
+  const rows = Array.isArray(bollItems) ? bollItems : [];
+  if (!rows.length) return;
+
+  const strokeSeries = (key, color, width = 1.2) => {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < rows.length; i += 1) {
+      const v = Number(rows[i]?.[key]);
+      if (!Number.isFinite(v)) {
+        started = false;
+        continue;
+      }
+      const x = xAt(i);
+      const y = yAt(v);
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  // 上轨 / 下轨之间淡色填充
+  ctx.save();
+  ctx.fillStyle = "rgba(42, 212, 184, 0.08)";
+  let segment = [];
+  const flushFill = () => {
+    if (segment.length < 2) {
+      segment = [];
+      return;
+    }
+    ctx.beginPath();
+    for (let i = 0; i < segment.length; i += 1) {
+      const p = segment[i];
+      if (i === 0) ctx.moveTo(p.x, p.yu);
+      else ctx.lineTo(p.x, p.yu);
+    }
+    for (let i = segment.length - 1; i >= 0; i -= 1) {
+      const p = segment[i];
+      ctx.lineTo(p.x, p.yl);
+    }
+    ctx.closePath();
+    ctx.fill();
+    segment = [];
+  };
+  for (let i = 0; i < rows.length; i += 1) {
+    const up = Number(rows[i]?.upper);
+    const lo = Number(rows[i]?.lower);
+    if (!Number.isFinite(up) || !Number.isFinite(lo)) {
+      flushFill();
+      continue;
+    }
+    segment.push({ x: xAt(i), yu: yAt(up), yl: yAt(lo) });
+  }
+  flushFill();
+  ctx.restore();
+
+  strokeSeries("upper", LC_BOLL_COLORS.upper, 1.15);
+  strokeSeries("lower", LC_BOLL_COLORS.lower, 1.15);
+  strokeSeries("mid", LC_BOLL_COLORS.mid, 1.35);
+}
+
 function drawKlineChart(
   ctx,
   layout,
@@ -15458,7 +15561,9 @@ function drawKlineChart(
   hoverIndex,
   maBundle = null,
   extrema = null,
-  sections = null
+  sections = null,
+  sarItems = null,
+  bollItems = null
 ) {
   const n = items.length;
   if (!n) return;
@@ -15474,8 +15579,28 @@ function drawKlineChart(
       if (v != null) maNums.push(v);
     }
   }
-  const lo = Math.min(...lows, ...(maNums.length ? maNums : lows));
-  const hi = Math.max(...highs, ...(maNums.length ? maNums : highs));
+  const sarNums = [];
+  if (Array.isArray(sarItems)) {
+    for (const row of sarItems) {
+      const v = Number(row?.sar);
+      if (Number.isFinite(v)) sarNums.push(v);
+    }
+  }
+  const bollNums = [];
+  if (Array.isArray(bollItems)) {
+    for (const row of bollItems) {
+      for (const k of ["upper", "mid", "lower"]) {
+        const v = Number(row?.[k]);
+        if (Number.isFinite(v)) bollNums.push(v);
+      }
+    }
+  }
+  const extraNums =
+    maNums.length || sarNums.length || bollNums.length
+      ? [...maNums, ...sarNums, ...bollNums]
+      : [];
+  const lo = Math.min(...lows, ...(extraNums.length ? extraNums : lows));
+  const hi = Math.max(...highs, ...(extraNums.length ? extraNums : highs));
   const { price, volume } = layout;
   const priceScale = buildPriceScale(lo, hi, {
     tickCount: priceScaleTickCount(price.h),
@@ -15535,7 +15660,9 @@ function drawKlineChart(
     ctx.fillRect(x - bodyW / 2, volume.y + volume.h - vh, bodyW, vh);
   }
 
+  drawBollBands(ctx, bollItems, xAt, yAt);
   drawMaLines(ctx, maVisible, yAt, xAt, n);
+  drawSarDots(ctx, sarItems, xAt, yAt, colors);
 
   // 日线段连线 + 标签（不改背景，避免色带马赛克）
   drawSectionMarks(ctx, items, sections, xAt, yAt, price, colors);
@@ -15964,8 +16091,37 @@ function scheduleExtremaForVisible() {
     });
 }
 
+/** 研判 K线分析：均线显示（可逐条关闭） */
+const lcMaState = {
+  visible: new Set(KLINE_MA_LINES.map((line) => line.key)),
+};
+
+function syncLcMaLegendUi() {
+  const wrap = lcEls.maLegendWrap;
+  if (!wrap) return;
+  wrap.querySelectorAll(".fundflow-legend-item").forEach((el) => {
+    const key = el.getAttribute("data-series");
+    const input = el.querySelector("input[type=checkbox]");
+    if (!key || !input) return;
+    const on = lcMaState.visible.has(key);
+    if (input.checked !== on) input.checked = on;
+  });
+}
+
+function filterLcMaBundle(maBundle) {
+  const src = maBundle || { full: {}, visible: {} };
+  const visible = {};
+  for (const line of KLINE_MA_LINES) {
+    visible[line.key] = lcMaState.visible.has(line.key)
+      ? src.visible?.[line.key] || []
+      : [];
+  }
+  return { full: src.full || {}, visible };
+}
+
 /** 研判 K线分析：日线段划分状态（涨/跌/横盘） */
 const lcSectionState = {
+  enabled: true,
   segments: [],
   rangeBeg: "",
   rangeEnd: "",
@@ -15974,6 +16130,16 @@ const lcSectionState = {
   gen: 0,
 };
 let lcSectionTimer = 0;
+
+function syncLcSectionToggleUi(enabled = lcSectionState.enabled) {
+  if (lcEls.sectionToggle && lcEls.sectionToggle.checked !== Boolean(enabled)) {
+    lcEls.sectionToggle.checked = Boolean(enabled);
+  }
+}
+
+function visibleLcSectionSegments() {
+  return lcSectionState.enabled ? lcSectionState.segments : null;
+}
 
 function lcSectionQueryRange() {
   const pick = lcChartState.rangePick || {};
@@ -16031,7 +16197,7 @@ async function loadLcSections(beg, end) {
 }
 
 function fetchLcSectionsNow() {
-  if (!lcChartState.visible) return;
+  if (!lcChartState.visible || !lcSectionState.enabled) return;
   const range = lcSectionQueryRange();
   if (!range) return;
   const beg = range.beg.replace(/-/g, "");
@@ -16081,7 +16247,7 @@ function fetchLcSectionsNow() {
 }
 
 function scheduleLcSections() {
-  if (!lcChartState.visible) return;
+  if (!lcChartState.visible || !lcSectionState.enabled) return;
   window.clearTimeout(lcSectionTimer);
   lcSectionTimer = window.setTimeout(() => {
     fetchLcSectionsNow();
@@ -17634,6 +17800,12 @@ const lcEls = {
   macdParamsSelect: document.getElementById("lcMacdParamsSelect"),
   extremaLayerWrap: document.getElementById("lcExtremaLayerWrap"),
   extremaLayerSelect: document.getElementById("lcExtremaLayerSelect"),
+  maLegendWrap: document.getElementById("lcMaLegendWrap"),
+  sectionToggle: document.getElementById("lcSectionToggle"),
+  sarLegendWrap: document.getElementById("lcSarLegendWrap"),
+  sarToggle: document.getElementById("lcSarToggle"),
+  bollLegendWrap: document.getElementById("lcBollLegendWrap"),
+  bollToggle: document.getElementById("lcBollToggle"),
   peLegendWrap: document.getElementById("lcPeLegendWrap"),
   fundflowLegendWrap: document.getElementById("lcFundflowLegendWrap"),
   marginLegendWrap: document.getElementById("lcMarginLegendWrap"),
@@ -17737,7 +17909,15 @@ const lcIndexState = {
   error: "",
   gen: 0,
   hoverAbsIndex: null,
+  source: "",
+  complete: true,
+  coverage: null,
 };
+
+/** 同页指数日线请求合流：key=code|beg|end → Promise<pack> */
+const lcIndexFetchInflights = new Map();
+/** 已完成包：按指数码保留最宽已拉区间，供覆盖复用 */
+const lcIndexFetchPacks = new Map();
 
 function syncLcComboLegend() {
   const card = lcEls.priceChart?.closest(".chart-card--kline");
@@ -17801,6 +17981,311 @@ function abortLcMacd() {
       /* ignore */
     }
     lcMacdState.abort = null;
+  }
+}
+
+const LC_SAR_ACCELERATION = 0.02;
+const LC_SAR_MAXIMUM = 0.2;
+
+const lcSarState = {
+  enabled: true,
+  acceleration: LC_SAR_ACCELERATION,
+  maximum: LC_SAR_MAXIMUM,
+  key: "",
+  beg: "",
+  end: "",
+  loading: false,
+  error: "",
+  items: [],
+  gen: 0,
+  abort: null,
+};
+
+function syncLcSarToggleUi(enabled = lcSarState.enabled) {
+  if (lcEls.sarToggle && lcEls.sarToggle.checked !== Boolean(enabled)) {
+    lcEls.sarToggle.checked = Boolean(enabled);
+  }
+}
+
+function abortLcSar() {
+  if (lcSarState.abort) {
+    try {
+      lcSarState.abort.abort();
+    } catch {
+      /* ignore */
+    }
+    lcSarState.abort = null;
+  }
+}
+
+function lcSarCacheKey(stock, beg, end, acceleration, maximum) {
+  return [stock || "", beg || "", end || "", acceleration, maximum].join("|");
+}
+
+function visibleLcSarItems(klineItems) {
+  if (!lcSarState.enabled) return null;
+  return alignMetricsToKline(klineItems, lcSarState.items);
+}
+
+function sarHoverRows(hit, row) {
+  const sar = Number(hit?.sar);
+  if (!Number.isFinite(sar)) return [];
+  const trend = Number(hit?.trend);
+  const color = trend === -1 ? cssVar("--down", "#3dd68c") : cssVar("--up", "#ff5d6c");
+  const dir = trend === -1 ? "空" : trend === 1 ? "多" : "";
+  const rev = hit?.reversal ? " · 转向" : "";
+  const text = `${fmtNum(sar)}${dir ? ` ${dir}` : ""}${rev}`;
+  return [row("SAR", `<span style="color:${color}">${escapeHtml(text)}</span>`)];
+}
+
+async function refreshLcSar({ force = false } = {}) {
+  if (!lcSarState.enabled) {
+    lcSarState.items = [];
+    lcSarState.key = "";
+    lcSarState.error = "";
+    lcSarState.loading = false;
+    renderLcChart();
+    return null;
+  }
+  const stock = String(code || "").trim();
+  const all = lcChartState.allItems || [];
+  if (!stock || !all.length) {
+    lcSarState.items = [];
+    lcSarState.key = "";
+    lcSarState.error = "";
+    renderLcChart();
+    return null;
+  }
+  const beg = String(all[0]?.time || "").slice(0, 10);
+  const end = String(all[all.length - 1]?.time || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(beg) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    lcSarState.error = "日K日期无效";
+    renderLcChart();
+    return null;
+  }
+
+  const acceleration = LC_SAR_ACCELERATION;
+  const maximum = LC_SAR_MAXIMUM;
+  lcSarState.acceleration = acceleration;
+  lcSarState.maximum = maximum;
+  const key = lcSarCacheKey(stock, beg, end, acceleration, maximum);
+  if (lcSarState.loading && lcSarState.key === key && !force) {
+    return lcSarState.items || null;
+  }
+  if (!force && key === lcSarState.key && (lcSarState.items || []).length) {
+    renderLcChart();
+    return lcSarState.items;
+  }
+
+  abortLcSar();
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  lcSarState.abort = ac;
+  const gen = ++lcSarState.gen;
+  lcSarState.key = key;
+  lcSarState.beg = beg;
+  lcSarState.end = end;
+  lcSarState.loading = true;
+  lcSarState.error = "";
+  renderLcChart();
+
+  try {
+    const qs = new URLSearchParams({
+      code: stock,
+      beg,
+      end,
+      acceleration: String(acceleration),
+      maximum: String(maximum),
+      adjust: "qfq",
+    });
+    const json = await api(`/api/stocks/line-sar?${qs.toString()}`, {
+      signal: ac?.signal,
+    });
+    if (gen !== lcSarState.gen) return null;
+    const rows = Array.isArray(json?.data?.items) ? json.data.items : [];
+    lcSarState.items = rows.map((row) => ({
+      ...row,
+      time: String(row?.date || row?.time || "").slice(0, 10),
+    }));
+    lcSarState.error = "";
+    return lcSarState.items;
+  } catch (err) {
+    if (err?.name === "AbortError") return null;
+    if (gen !== lcSarState.gen) return null;
+    lcSarState.items = [];
+    lcSarState.key = "";
+    lcSarState.error = err?.message || String(err) || "SAR 加载失败";
+    return null;
+  } finally {
+    if (gen === lcSarState.gen) {
+      lcSarState.loading = false;
+      if (lcSarState.abort === ac) lcSarState.abort = null;
+      renderLcChart();
+      hideLcHoverCard();
+    }
+  }
+}
+
+const LC_BOLL_PERIOD = 20;
+const LC_BOLL_K = 2;
+
+const lcBollState = {
+  enabled: true,
+  period: LC_BOLL_PERIOD,
+  k: LC_BOLL_K,
+  key: "",
+  beg: "",
+  end: "",
+  loading: false,
+  error: "",
+  items: [],
+  gen: 0,
+  abort: null,
+};
+
+function syncLcBollToggleUi(enabled = lcBollState.enabled) {
+  if (lcEls.bollToggle && lcEls.bollToggle.checked !== Boolean(enabled)) {
+    lcEls.bollToggle.checked = Boolean(enabled);
+  }
+}
+
+function abortLcBoll() {
+  if (lcBollState.abort) {
+    try {
+      lcBollState.abort.abort();
+    } catch {
+      /* ignore */
+    }
+    lcBollState.abort = null;
+  }
+}
+
+function lcBollCacheKey(stock, beg, end, period, k) {
+  return [stock || "", beg || "", end || "", period, k].join("|");
+}
+
+function visibleLcBollItems(klineItems) {
+  if (!lcBollState.enabled) return null;
+  return alignMetricsToKline(klineItems, lcBollState.items);
+}
+
+function bollHoverRows(hit, row) {
+  if (!hit) return [];
+  const out = [];
+  const mid = Number(hit.mid);
+  const upper = Number(hit.upper);
+  const lower = Number(hit.lower);
+  const pb = Number(hit.pb);
+  const bw = Number(hit.bandwidth);
+  if (Number.isFinite(upper)) {
+    out.push(
+      row("上轨", `<span style="color:${LC_BOLL_COLORS.upper}">${escapeHtml(fmtNum(upper))}</span>`)
+    );
+  }
+  if (Number.isFinite(mid)) {
+    out.push(
+      row("中轨", `<span style="color:${LC_BOLL_COLORS.mid}">${escapeHtml(fmtNum(mid))}</span>`)
+    );
+  }
+  if (Number.isFinite(lower)) {
+    out.push(
+      row("下轨", `<span style="color:${LC_BOLL_COLORS.lower}">${escapeHtml(fmtNum(lower))}</span>`)
+    );
+  }
+  if (Number.isFinite(pb)) {
+    out.push(row("%B", escapeHtml(fmtNum(pb))));
+  }
+  if (Number.isFinite(bw)) {
+    out.push(row("带宽", escapeHtml(fmtNum(bw))));
+  }
+  return out;
+}
+
+function clearLcBollState() {
+  lcBollState.items = [];
+  lcBollState.key = "";
+  lcBollState.error = "";
+  lcBollState.loading = false;
+}
+
+async function refreshLcBoll({ force = false } = {}) {
+  if (!lcBollState.enabled) {
+    clearLcBollState();
+    renderLcChart();
+    return null;
+  }
+  const stock = String(code || "").trim();
+  const all = lcChartState.allItems || [];
+  if (!stock || !all.length) {
+    clearLcBollState();
+    renderLcChart();
+    return null;
+  }
+  const beg = String(all[0]?.time || "").slice(0, 10);
+  const end = String(all[all.length - 1]?.time || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(beg) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    lcBollState.error = "日K日期无效";
+    renderLcChart();
+    return null;
+  }
+
+  const period = LC_BOLL_PERIOD;
+  const k = LC_BOLL_K;
+  lcBollState.period = period;
+  lcBollState.k = k;
+  const key = lcBollCacheKey(stock, beg, end, period, k);
+  if (lcBollState.loading && lcBollState.key === key && !force) {
+    return lcBollState.items || null;
+  }
+  if (!force && key === lcBollState.key && (lcBollState.items || []).length) {
+    renderLcChart();
+    return lcBollState.items;
+  }
+
+  abortLcBoll();
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  lcBollState.abort = ac;
+  const gen = ++lcBollState.gen;
+  lcBollState.key = key;
+  lcBollState.beg = beg;
+  lcBollState.end = end;
+  lcBollState.loading = true;
+  lcBollState.error = "";
+  renderLcChart();
+
+  try {
+    const qs = new URLSearchParams({
+      code: stock,
+      beg,
+      end,
+      period: String(period),
+      k: String(k),
+      adjust: "qfq",
+    });
+    const json = await api(`/api/stocks/line-boll?${qs.toString()}`, {
+      signal: ac?.signal,
+    });
+    if (gen !== lcBollState.gen) return null;
+    const rows = Array.isArray(json?.data?.items) ? json.data.items : [];
+    lcBollState.items = rows.map((row) => ({
+      ...row,
+      time: String(row?.date || row?.time || "").slice(0, 10),
+    }));
+    lcBollState.error = "";
+    return lcBollState.items;
+  } catch (err) {
+    if (err?.name === "AbortError") return null;
+    if (gen !== lcBollState.gen) return null;
+    lcBollState.items = [];
+    lcBollState.key = "";
+    lcBollState.error = err?.message || String(err) || "BOLL 加载失败";
+    return null;
+  } finally {
+    if (gen === lcBollState.gen) {
+      lcBollState.loading = false;
+      if (lcBollState.abort === ac) lcBollState.abort = null;
+      renderLcChart();
+      hideLcHoverCard();
+    }
   }
 }
 
@@ -19555,8 +20040,9 @@ function refreshLcChartWindowStatus() {
   const tail =
     lcChartState.historyExhausted && first ? ` · 自 ${first}上市起` : "";
   const loading = lcChartState.historyLoading ? " · 正在加载更早日线…" : "";
-  const sectioning = lcSectionState.fetching ? " · 分段中…" : "";
-  const sectionText = lcSectionSummaryText(lcSectionState.segments);
+  const sectionOn = Boolean(lcSectionState.enabled);
+  const sectioning = sectionOn && lcSectionState.fetching ? " · 分段中…" : "";
+  const sectionText = sectionOn ? lcSectionSummaryText(lcSectionState.segments) : "";
   const sectionTail = sectionText ? ` · ${sectionText}` : "";
   setLcChartSource(
     (lcChartState.source || "") + tail + loading + sectioning + sectionTail
@@ -19680,6 +20166,8 @@ function zoomLcChartViewport(anchorRatio, factor, { render = true } = {}) {
           lcChartState.items = lcChartViewWindow().items;
           syncLcChartScrollBar();
           refreshLcChartWindowStatus();
+          void refreshLcSar();
+          void refreshLcBoll();
           if (lcComboMetricState === "compare") await refreshLcComparePane();
           else if (isLcMacdFamily()) await refreshLcMacd();
           else renderLcChart();
@@ -19736,6 +20224,8 @@ async function loadOlderLcKline() {
     syncLcChartScrollBar();
     if (lcChartState.allItems.length) {
       refreshLcChartWindowStatus();
+      void refreshLcSar();
+      void refreshLcBoll();
       if (lcComboMetricState === "compare") {
         try {
           await refreshLcComparePane();
@@ -20248,7 +20738,7 @@ function renderLcIndexChart(hoverIndex = null) {
     return;
   }
   const n = items.filter((d) => Number.isFinite(Number(d.close))).length;
-  setLcIndexChartStatus(`同步窗口 · ${n}/${stockItems.length} 日`);
+  setLcIndexChartStatus(lcIndexStatusText(n, stockItems.length));
   const layout = chartLayout(cssW, cssH);
   const emptyMa = { visible: {} };
   drawKlineChart(ctx, layout, items, "day", colors, hoverIndex, emptyMa);
@@ -20366,29 +20856,127 @@ function hideLcIndexHoverPair() {
   updateLcIndexHoverPair(null);
 }
 
-async function fetchLcIndexKline(index, beg, end) {
-  const begYmd = beg.replace(/-/g, "");
-  const endYmd = end.replace(/-/g, "");
-  // auto：同花顺 → 磁盘缓存 → 腾讯 → 东财；避免只打东财时 RemoteDisconnected 挂死
-  const qs = new URLSearchParams({
-    code: index,
-    period: "day",
-    beg: begYmd,
-    end: endYmd,
-    limit: "5000",
-    source: "auto",
-  });
-  const json = await api(`/api/exponent/kline?${qs.toString()}`);
-  const rows = Array.isArray(json.data?.items) ? json.data.items : [];
-  if (!rows.length) {
-    throw new Error("指数空 K 线");
+function lcIndexFetchKey(index, beg, end) {
+  return `${index}|${beg}|${end}`;
+}
+
+function lcIndexPackCovers(pack, beg, end) {
+  if (!pack || !Array.isArray(pack.items) || !pack.items.length) return false;
+  const first = lcIndexDay(pack.items[0]?.time);
+  const last = lcIndexDay(pack.items[pack.items.length - 1]?.time);
+  return Boolean(first && last && first <= beg && last >= end);
+}
+
+function rememberLcIndexPack(index, pack) {
+  if (!pack?.items?.length) return;
+  // 残缺结果不进长期复用槽，避免挡住后续重试 / 完整源
+  if (pack.complete === false) return;
+  const prev = lcIndexFetchPacks.get(index);
+  if (!prev?.items?.length) {
+    lcIndexFetchPacks.set(index, pack);
+    return;
   }
-  return {
-    code: String(json.data?.code || index),
-    name: String(json.data?.name || "").trim(),
-    source: String(json.data?.source || "auto"),
-    items: rows,
-  };
+  const map = new Map();
+  for (const row of [...prev.items, ...pack.items]) {
+    const day = lcIndexDay(row?.time);
+    if (day) map.set(day, row);
+  }
+  const items = [...map.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([, row]) => row);
+  lcIndexFetchPacks.set(index, {
+    ...pack,
+    items,
+    complete: true,
+    coverage: pack.coverage || prev.coverage || null,
+  });
+}
+
+async function fetchLcIndexKline(index, beg, end, { force = false } = {}) {
+  const begIso = lcIndexDay(beg);
+  const endIso = lcIndexDay(end);
+  if (!force) {
+    const cached = lcIndexFetchPacks.get(index);
+    if (lcIndexPackCovers(cached, begIso, endIso)) {
+      return cached;
+    }
+    for (const [key, pending] of lcIndexFetchInflights) {
+      if (!key.startsWith(`${index}|`)) continue;
+      try {
+        const pack = await pending;
+        if (lcIndexPackCovers(pack, begIso, endIso)) return pack;
+      } catch {
+        /* 并发失败时继续自己拉 */
+      }
+    }
+  }
+
+  const key = lcIndexFetchKey(index, begIso, endIso);
+  if (!force && lcIndexFetchInflights.has(key)) {
+    return lcIndexFetchInflights.get(key);
+  }
+
+  const begYmd = begIso.replace(/-/g, "");
+  const endYmd = endIso.replace(/-/g, "");
+  // auto：同花顺 → 磁盘缓存 → 腾讯 → 东财；避免只打东财时 RemoteDisconnected 挂死
+  const task = (async () => {
+    const qs = new URLSearchParams({
+      code: index,
+      period: "day",
+      beg: begYmd,
+      end: endYmd,
+      limit: "5000",
+      source: "auto",
+    });
+    const json = await api(`/api/exponent/kline?${qs.toString()}`);
+    const rows = Array.isArray(json.data?.items) ? json.data.items : [];
+    if (!rows.length) {
+      throw new Error("指数空 K 线");
+    }
+    const pack = {
+      code: String(json.data?.code || index),
+      name: String(json.data?.name || "").trim(),
+      source: String(json.data?.source || "auto"),
+      complete: json.data?.complete !== false,
+      coverage: json.data?.coverage || null,
+      items: rows,
+    };
+    rememberLcIndexPack(index, pack);
+    return pack;
+  })();
+
+  lcIndexFetchInflights.set(key, task);
+  try {
+    return await task;
+  } finally {
+    lcIndexFetchInflights.delete(key);
+  }
+}
+
+/** 个股日K加载同时预拉指数宽窗，避免 finally 才起步 */
+function prefetchLcIndexBars({ force = false } = {}) {
+  const index = String(lcEls.compareIndexSelect?.value || "000001").trim() || "000001";
+  const end = cnNowParts().dateStr || lcLatestTradeDay();
+  const beg = shiftIsoDate(end, -450) || end;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(beg) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return null;
+  return fetchLcIndexKline(index, beg, end, { force }).catch(() => null);
+}
+
+function lcIndexStatusText(matched, total) {
+  const src = String(lcIndexState.source || "").trim();
+  const cov = lcIndexState.coverage;
+  const covBars = Number(cov?.bars);
+  const gap = Number(total) - Number(matched);
+  // 后端 complete 可能因容差误报；窗口内缺日一律标残缺
+  const incomplete = lcIndexState.complete === false || gap > 0;
+  const parts = [`同步窗口 · ${matched}/${total} 日`];
+  if (src) parts.push(src);
+  if (incomplete) {
+    if (gap > 0) parts.push(`缺 ${gap} 日`);
+    else if (Number.isFinite(covBars) && covBars > 0) parts.push(`残缺 ${covBars} 根`);
+    else parts.push("残缺");
+  }
+  return parts.join(" · ");
 }
 
 async function ensureLcIndexBars({ force = false } = {}) {
@@ -20405,10 +20993,36 @@ async function ensureLcIndexBars({ force = false } = {}) {
     lcIndexState.beg &&
     lcIndexState.end &&
     lcIndexState.beg <= beg &&
-    lcIndexState.end >= end;
+    lcIndexState.end >= end &&
+    lcIndexState.complete !== false;
   if (covered) {
     renderLcIndexChart();
     return;
+  }
+
+  // 预取/缓存已盖住区间：直接灌入 state，免二次请求
+  if (!force) {
+    const cached = lcIndexFetchPacks.get(index);
+    if (lcIndexPackCovers(cached, beg, end)) {
+      const map = new Map();
+      for (const row of cached.items) {
+        const day = lcIndexDay(row?.time);
+        if (day) map.set(day, row);
+      }
+      lcIndexState.code = cached.code || index;
+      lcIndexState.name = cached.name || lcIndexState.name;
+      lcIndexState.beg = beg;
+      lcIndexState.end = end;
+      lcIndexState.byDate = map;
+      lcIndexState.source = cached.source || "";
+      lcIndexState.complete = true;
+      lcIndexState.coverage = cached.coverage || null;
+      lcIndexState.error = map.size ? "" : "暂无指数走势";
+      lcIndexState.loading = false;
+      renderLcIndexChart();
+      renderLcUndulate();
+      return;
+    }
   }
 
   // 仅向前补缺口时保留已有 map，避免整段重拉闪烁
@@ -20438,7 +21052,7 @@ async function ensureLcIndexBars({ force = false } = {}) {
   lcIndexState.error = "";
   renderLcIndexChart();
   try {
-    const pack = await fetchLcIndexKline(index, fetchBeg, fetchEnd);
+    const pack = await fetchLcIndexKline(index, fetchBeg, fetchEnd, { force });
     if (gen !== lcIndexState.gen) return;
     const map = merge ? new Map(lcIndexState.byDate) : new Map();
     for (const row of pack.items) {
@@ -20447,6 +21061,9 @@ async function ensureLcIndexBars({ force = false } = {}) {
     }
     lcIndexState.code = pack.code || index;
     lcIndexState.name = pack.name || lcIndexState.name;
+    lcIndexState.source = pack.source || "";
+    lcIndexState.complete = pack.complete !== false;
+    lcIndexState.coverage = pack.coverage || null;
     if (merge) {
       lcIndexState.beg = beg < (lcIndexState.beg || beg) ? beg : lcIndexState.beg;
       lcIndexState.end = end > (lcIndexState.end || end) ? end : lcIndexState.end;
@@ -20455,10 +21072,19 @@ async function ensureLcIndexBars({ force = false } = {}) {
       lcIndexState.end = end;
     }
     lcIndexState.byDate = map;
-    lcIndexState.error = map.size ? "" : "暂无指数走势";
+    if (!map.size) {
+      lcIndexState.error = "暂无指数走势";
+    } else if (pack.complete === false) {
+      lcIndexState.error = "指数覆盖不完整";
+    } else {
+      lcIndexState.error = "";
+    }
   } catch (err) {
     if (gen !== lcIndexState.gen) return;
     if (!merge) lcIndexState.byDate = new Map();
+    lcIndexState.source = "";
+    lcIndexState.complete = false;
+    lcIndexState.coverage = null;
     lcIndexState.error = err.message || "指数走势加载失败";
   } finally {
     if (gen === lcIndexState.gen) {
@@ -20506,11 +21132,15 @@ function renderLcChart(hoverIndex = null) {
     combo: true,
     fundflow: fundflow || margin || compare || macdFamily,
   });
-  const maBundle = getKlineMaBundle(
-    lcChartState.allItems,
-    lcChartState.viewStart,
-    Number(lcChartState.viewSize) || items.length
+  const maBundle = filterLcMaBundle(
+    getKlineMaBundle(
+      lcChartState.allItems,
+      lcChartState.viewStart,
+      Number(lcChartState.viewSize) || items.length
+    )
   );
+  const sarAligned = visibleLcSarItems(items);
+  const bollAligned = visibleLcBollItems(items);
   drawKlineChart(
     ctx,
     layout,
@@ -20520,7 +21150,9 @@ function renderLcChart(hoverIndex = null) {
     hoverIndex,
     maBundle,
     chartState.extrema,
-    lcSectionState.segments
+    visibleLcSectionSegments(),
+    sarAligned,
+    bollAligned
   );
   drawLcRangePick(ctx, layout, items);
   scheduleExtremaForVisible();
@@ -20659,6 +21291,7 @@ function fillLcKlineQuoteCard(absIndex) {
     lcChartState.viewSize
   );
   const maRows = KLINE_MA_LINES.map((line) => {
+    if (!lcMaState.visible.has(line.key)) return "";
     const v = maPoint(maFull[line.key] || [], absIndex);
     if (v == null) return "";
     return row(line.label, `<span style="color:${line.color}">${escapeHtml(fmtNum(v))}</span>`);
@@ -20672,6 +21305,14 @@ function fillLcKlineQuoteCard(absIndex) {
     row("成交量", escapeHtml(fmtVol(d.volume))),
   ].filter(Boolean);
   const auxRows = [...maRows];
+  if (lcSarState.enabled) {
+    const sarHit = alignMetricsToKline([d], lcSarState.items)[0];
+    if (sarHit) auxRows.push(...sarHoverRows(sarHit, row));
+  }
+  if (lcBollState.enabled) {
+    const bollHit = alignMetricsToKline([d], lcBollState.items)[0];
+    if (bollHit) auxRows.push(...bollHoverRows(bollHit, row));
+  }
   if (lcComboMetricState === "fundflow") {
     const ff = fundflowAtTime(d.time);
     if (ff) auxRows.push(...fundflowHoverRows(ff, row));
@@ -20783,6 +21424,8 @@ async function loadLcChart({ force = false } = {}) {
   setLcChartSource("加载中…");
   setLcChartStatus(`正在加载日K…`);
   hideLcHoverCard();
+  // 与个股日K并行预拉指数，缩短左栏等待
+  void prefetchLcIndexBars({ force });
 
   try {
     const canReuse =
@@ -20813,6 +21456,13 @@ async function loadLcChart({ force = false } = {}) {
     lcChartState.code = code;
     const count = lcChartState.allItems.length;
     if (!count) {
+      abortLcSar();
+      lcSarState.items = [];
+      lcSarState.key = "";
+      lcSarState.error = "";
+      lcSarState.loading = false;
+      abortLcBoll();
+      clearLcBollState();
       setLcChartSource("");
       setLcChartStatus("暂无走势数据", { empty: true });
       hideLcHoverCard();
@@ -20822,8 +21472,12 @@ async function loadLcChart({ force = false } = {}) {
     refreshLcChartWindowStatus();
     syncLcComboLegend();
     hideLcHoverCard();
+    // 有日K后立刻对齐指数，不再等 compare/macd 结束
+    void ensureLcIndexBars({ force });
     void refreshLcUndulate();
     ensureLcIntradayDefault();
+    void refreshLcSar();
+    void refreshLcBoll();
     if (lcComboMetricState === "compare") {
       await refreshLcComparePane();
     } else if (isLcMacdFamily()) {
@@ -20832,6 +21486,13 @@ async function loadLcChart({ force = false } = {}) {
       renderLcChart();
     }
   } catch (err) {
+    abortLcSar();
+    lcSarState.items = [];
+    lcSarState.key = "";
+    lcSarState.error = "";
+    lcSarState.loading = false;
+    abortLcBoll();
+    clearLcBollState();
     resetLcChartViewport([]);
     lcChartState.source = "";
     setLcChartSource("");
@@ -20840,7 +21501,6 @@ async function loadLcChart({ force = false } = {}) {
     renderLcChart();
   } finally {
     lcChartState.loading = false;
-    if ((lcChartState.allItems || []).length) void ensureLcIndexBars();
   }
 }
 
@@ -20863,6 +21523,7 @@ function setupLcChart() {
   lcEls.compareIndexSelect?.addEventListener("change", () => {
     const next = String(lcEls.compareIndexSelect.value || "000001").trim() || "000001";
     window.LineCompare?.setPaneIndex?.(next);
+    lcIndexFetchPacks.delete(next);
     if (lcComboMetricState === "compare") void refreshLcComparePane({ force: true });
     window.LineCompare?.rerunForPaneIndex?.(next)?.catch?.(() => {});
     void ensureLcIndexBars({ force: true });
@@ -20881,6 +21542,44 @@ function setupLcChart() {
   lcEls.macdPriceSelect?.addEventListener("change", onLcMacdParamChange);
   lcEls.macdParamsSelect?.addEventListener("change", onLcMacdParamChange);
   syncLcMacdParamsUi();
+  syncLcSarToggleUi();
+  lcEls.sarToggle?.addEventListener("change", () => {
+    lcSarState.enabled = Boolean(lcEls.sarToggle.checked);
+    void refreshLcSar({ force: true });
+  });
+  syncLcBollToggleUi();
+  lcEls.bollToggle?.addEventListener("change", () => {
+    lcBollState.enabled = Boolean(lcEls.bollToggle.checked);
+    void refreshLcBoll({ force: true });
+  });
+  syncLcSectionToggleUi();
+  lcEls.sectionToggle?.addEventListener("change", () => {
+    lcSectionState.enabled = Boolean(lcEls.sectionToggle.checked);
+    if (lcSectionState.enabled) {
+      scheduleLcSections();
+    } else {
+      window.clearTimeout(lcSectionTimer);
+      lcSectionTimer = 0;
+    }
+    refreshLcChartWindowStatus();
+    renderLcChart();
+    hideLcHoverCard();
+  });
+  syncLcMaLegendUi();
+  lcEls.maLegendWrap
+    ?.querySelectorAll(".fundflow-legend-item input[type=checkbox]")
+    .forEach((input) => {
+      input.addEventListener("change", () => {
+        const label = input.closest(".fundflow-legend-item");
+        const key = label?.getAttribute("data-series");
+        if (!key || !KLINE_MA_LINES.some((line) => line.key === key)) return;
+        if (input.checked) lcMaState.visible.add(key);
+        else lcMaState.visible.delete(key);
+        syncLcMaLegendUi();
+        renderLcChart();
+        hideLcHoverCard();
+      });
+    });
 
   const bindLegend = (wrap, kind) => {
     if (!wrap) return;
@@ -21111,6 +21810,9 @@ window.CompanyLcKline = {
     abortLcMacd();
     lcMacdState.gen += 1;
     lcMacdState.loading = false;
+    abortLcBoll();
+    lcBollState.gen += 1;
+    lcBollState.loading = false;
     // 保留 section / range 缓存，来回切换成交分析时不必重建
   },
   sync() {

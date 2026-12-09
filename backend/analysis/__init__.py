@@ -7,7 +7,7 @@
 
 子模块请直接 ``from analysis.macd...`` / ``from analysis.rotation...`` /
 ``from analysis.speculation...`` 导入，本包 ``__init__`` 刻意不急载重模块，
-以免与 ``company.analysis.line.gene`` 循环导入。
+以免与 ``company.analysis.line.backtesting.MACD`` 循环导入。
 """
 
 __all__ = [

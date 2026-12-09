@@ -1,4 +1,4 @@
-"""最近 N 个交易日：相对指数偏离选出 Top 股票（默认不考虑前低交易间隔）。
+﻿"""最近 N 个交易日：相对指数偏离选出 Top 股票（默认不考虑前低交易间隔）。
 
 偏离口径（脚本本地汇总，日线对齐复用 compare）：
   - 四项涨跌幅差值 dif = rs − rb（裸百分点）
@@ -42,13 +42,13 @@ for path in (_BACKEND, _ROOT):
     if text not in sys.path:
         sys.path.insert(0, text)
 
-from company.analysis.line.compare.codes import FACTORS, normalize_index_code  # noqa: E402
-from company.analysis.line.compare.score import (  # noqa: E402
+from company.analysis.line.indicator.compare.codes import FACTORS, normalize_index_code  # noqa: E402
+from company.analysis.line.indicator.compare.score import (  # noqa: E402
     DIR_SAME_DOWN,
     DIR_SAME_UP,
 )
-from company.analysis.line.compare.service import compare_one  # noqa: E402
-from company.analysis.line.compare.series import (  # noqa: E402
+from company.analysis.line.indicator.compare.service import compare_one  # noqa: E402
+from company.analysis.line.indicator.compare.series import (  # noqa: E402
     factors_of,
     fetch_index_day,
     fetch_stock_day,

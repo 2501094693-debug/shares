@@ -35,7 +35,7 @@ from analysis.persist import (
     load_disk,
     save_disk,
 )
-from company.analysis.line.undulate.service import _iso
+from company.analysis.line.indicator.volatility.undulate.service import _iso
 
 
 def rank_weight_tag() -> str:

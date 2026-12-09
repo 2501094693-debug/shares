@@ -1,4 +1,4 @@
-"""A 股指数 HTTP 路由（同花顺 / 东财双数据源）。"""
+﻿"""A 股指数 HTTP 路由（同花顺 / 东财双数据源）。"""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def exponent_kline(
         if key in ("auto", "fallback", "any"):
             # 前端指数图走自动回退，避免同花顺/东财挂死时整页空白
             if (period or "day").strip().lower() in ("day", "d", "daily", "101"):
-                from company.analysis.line.compare.series import fetch_index_day
+                from company.analysis.line.indicator.compare.series import fetch_index_day
 
                 pack = fetch_index_day(code, beg=beg or "", end=end or "")
                 items = list(pack.get("items") or [])
@@ -82,6 +82,8 @@ def exponent_kline(
                         "period": "day",
                         "adjust": "none",
                         "source": pack.get("source") or "auto",
+                        "complete": bool(pack.get("complete", True)),
+                        "coverage": pack.get("coverage") or {},
                         "count": len(items),
                         "items": items,
                     }

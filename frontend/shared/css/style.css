@@ -3405,48 +3405,32 @@ html.company-charts-on .company-page.app {
   cursor: not-allowed;
 }
 
-.lc-section-legend {
+.lc-section-legend-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-left: 2px;
-  font-style: normal;
-  font-size: 0.68rem;
-  letter-spacing: 0.04em;
-  opacity: 0.92;
+  margin-left: 4px;
+  cursor: pointer;
+  user-select: none;
 }
 
-.lc-section-legend i {
-  font-style: normal;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  line-height: 1.35;
+.lc-section-legend-toggle input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--accent, #2ad4b8);
+  cursor: pointer;
 }
 
-.lc-section-legend__up {
-  color: var(--up, #ff5d6c);
-  background: rgba(255, 93, 108, 0.12);
-  border-color: rgba(255, 93, 108, 0.28);
-}
-
-.lc-section-legend__down {
-  color: var(--down, #3dd68c);
-  background: rgba(61, 214, 140, 0.12);
-  border-color: rgba(61, 214, 140, 0.28);
-}
-
-.lc-section-legend__flat {
-  color: #c9a227;
-  background: rgba(201, 162, 39, 0.14);
-  border-color: rgba(201, 162, 39, 0.32);
+.lc-section-legend-toggle:has(input:not(:checked)) {
+  opacity: 0.45;
 }
 
 .lc-section-legend {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-left: 2px;
+  margin-left: 0;
   font-style: normal;
   font-size: 0.68rem;
   letter-spacing: 0.04em;

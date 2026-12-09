@@ -13,7 +13,7 @@ from typing import Any
 
 from core.fmt import to_float
 
-from company.analysis.line.undulate.service import (
+from company.analysis.line.indicator.volatility.undulate.service import (
     FACTORS,
     FACTOR_LABELS,
     _bar_date,
@@ -331,7 +331,7 @@ def score_low_point(
     ``series`` 不在可选序列内时回退到 ``close``。
     """
     del match_beg, match_end
-    from company.analysis.line.local_extrema.service import (
+    from company.analysis.line.indicator.trend.local_extrema.service import (
         SERIES_OPTIONS,
         compute_alternating_extrema,
     )

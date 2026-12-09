@@ -14,7 +14,7 @@ from typing import Any, Sequence
 from analysis.macd.config import RANGE_CLOSE_RANK_BARS
 from analysis.macd.extrema import bars_ending_on
 from company.analysis.line.speculation.core import compute_boards
-from company.analysis.line.undulate.service import _bar_date
+from company.analysis.line.indicator.volatility.undulate.service import _bar_date
 
 
 def _iso_day(value: Any) -> str:

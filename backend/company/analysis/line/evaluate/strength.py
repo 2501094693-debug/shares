@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 from typing import Any, Sequence
 
-from company.analysis.line.undulate.stats import compute_stats
+from company.analysis.line.indicator.volatility.undulate.stats import compute_stats
 
 # 价差样本标准差下限（约 1%），避免几乎贴齐时 z 爆炸
 _STD_FLOOR = 0.01

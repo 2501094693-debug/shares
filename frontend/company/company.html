@@ -167,11 +167,18 @@
                       <button id="lcChartStepPrev" type="button" class="lc-chart-step-btn" title="左移一根K线" aria-label="左移一根K线">←</button>
                       <button id="lcChartStepNext" type="button" class="lc-chart-step-btn" title="右移一根K线" aria-label="右移一根K线">→</button>
                     </div>
-                    <span class="lc-section-legend" title="日线涨/跌/横盘段标注" aria-label="线段图例">
-                      <i class="lc-section-legend__up">涨</i>
-                      <i class="lc-section-legend__down">跌</i>
-                      <i class="lc-section-legend__flat">横</i>
-                    </span>
+                    <label
+                      class="lc-section-legend-toggle"
+                      title="日线涨/跌/横盘段标注"
+                      aria-label="分段开关"
+                    >
+                      <input id="lcSectionToggle" type="checkbox" checked />
+                      <span class="lc-section-legend">
+                        <i class="lc-section-legend__up">涨</i>
+                        <i class="lc-section-legend__down">跌</i>
+                        <i class="lc-section-legend__flat">横</i>
+                      </span>
+                    </label>
                   </div>
                   <div class="chart-card__controls">
                     <div class="chart-select-group">
@@ -229,6 +236,43 @@
                           <option value="4">4层</option>
                           <option value="5">5层</option>
                         </select>
+                      </label>
+                    </div>
+                    <div id="lcMaLegendWrap" class="fundflow-legend" aria-label="均线标注">
+                      <label class="fundflow-legend-item" data-series="ma5" title="5 日均线">
+                        <input type="checkbox" checked />
+                        <span class="fundflow-legend-swatch" style="--tier-color: #f0b429"></span>
+                        MA5
+                      </label>
+                      <label class="fundflow-legend-item" data-series="ma10" title="10 日均线">
+                        <input type="checkbox" checked />
+                        <span class="fundflow-legend-swatch" style="--tier-color: #5b9dff"></span>
+                        MA10
+                      </label>
+                      <label class="fundflow-legend-item" data-series="ma20" title="20 日均线">
+                        <input type="checkbox" checked />
+                        <span class="fundflow-legend-swatch" style="--tier-color: #d48cff"></span>
+                        MA20
+                      </label>
+                    </div>
+                    <div id="lcSarLegendWrap" class="fundflow-legend" aria-label="SAR标注">
+                      <label class="fundflow-legend-item" data-series="sar" title="抛物线 SAR：多头在下方、空头在上方">
+                        <input id="lcSarToggle" type="checkbox" checked />
+                        <span class="fundflow-legend-swatch" style="--tier-color: #f0b429"></span>
+                        SAR
+                      </label>
+                    </div>
+                    <div id="lcBollLegendWrap" class="fundflow-legend" aria-label="布林带标注">
+                      <label
+                        class="fundflow-legend-item"
+                        data-series="boll"
+                        title="布林带：收盘 SMA ± 2×总体标准差（默认 20 日）"
+                      >
+                        <input id="lcBollToggle" type="checkbox" checked />
+                        <span class="fundflow-legend-swatch" style="--tier-color: #e07a5f"></span>
+                        <span class="fundflow-legend-swatch" style="--tier-color: #2ad4b8"></span>
+                        <span class="fundflow-legend-swatch" style="--tier-color: #7aa2f7"></span>
+                        BOLL
                       </label>
                     </div>
                     <div id="lcPeLegendWrap" class="fundflow-legend hidden" aria-label="估值口径">
@@ -1587,6 +1631,6 @@
   <script src="/js/shared/company-analysis.js?v=20261027-deal-analysis"></script>
   <script src="/js/shared/line-compare.js?v=20261129-no-trader"></script>
   <script src="/js/company/ths-auth.js?v=ths-auth-20261117-deal-stats"></script>
-  <script src="/js/company.js?v=20261130-analysis-volume"></script>
+  <script src="/js/company.js?v=20261208-index-tipfill"></script>
 </body>
 </html>

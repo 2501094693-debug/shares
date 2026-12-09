@@ -37,8 +37,8 @@ from company.analysis.line.evaluate.service import (
     EXTREMA_LOOKBACK_DAYS,
     MAX_LOOKBACK_DAYS,
 )
-from company.analysis.line.undulate.service import _iso, _today_iso
-from company.analysis.line.undulate.volatility import (
+from company.analysis.line.indicator.volatility.undulate.service import _iso, _today_iso
+from company.analysis.line.indicator.volatility.undulate.volatility import (
     _fetch_index_day_range,
     _norm_index_code,
 )

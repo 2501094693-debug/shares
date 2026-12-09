@@ -1,4 +1,4 @@
-"""全市场「社保 / 养老增持 + 股价回落」扫描，命中写入「我的」分组。
+﻿"""全市场「社保 / 养老增持 + 股价回落」扫描，命中写入「我的」分组。
 
 扫描范围：全 A 股（默认排除创业板 300/301 与 ST/*ST）。
 对每只股票（复用系统现有功能 ``company.statistics.holdings`` 的前十大股东）：
@@ -47,7 +47,7 @@ for path in (_BACKEND, _ROOT):
     if text not in sys.path:
         sys.path.insert(0, text)
 
-from company.analysis.line.compare.series import fetch_stock_day  # noqa: E402
+from company.analysis.line.indicator.compare.series import fetch_stock_day  # noqa: E402
 from company.statistics.holdings.holders import fetch_top_holders  # noqa: E402
 from core.codes import normalize_code, safe_str  # noqa: E402
 from core.fmt import fmt_pct, fmt_shares, to_float  # noqa: E402

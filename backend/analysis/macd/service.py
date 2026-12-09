@@ -25,7 +25,7 @@ from analysis.macd.config import (
 )
 from analysis.macd.screen import screen_macd_stable
 from analysis.persist import KIND_MACD, JobSlot, is_fresh, load_disk, save_disk
-from company.analysis.line.undulate.service import _iso
+from company.analysis.line.indicator.volatility.undulate.service import _iso
 
 
 class MacdStableScreenService:

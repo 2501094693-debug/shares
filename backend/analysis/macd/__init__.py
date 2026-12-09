@@ -1,7 +1,7 @@
 """全市场 MACD 金叉 + 稳定区间综合分筛选。
 
 算法在 ``screen`` / ``analyze`` / ``range_scan``；后台任务在 ``service`` / ``range_service``。
-本包 ``__init__`` 延迟加载，避免与 ``company.analysis.line.gene`` 循环导入。
+本包 ``__init__`` 延迟加载，避免与 ``company.analysis.line.backtesting.MACD`` 循环导入。
 """
 
 __all__ = [

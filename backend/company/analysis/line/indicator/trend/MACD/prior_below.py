@@ -1,4 +1,4 @@
-"""金叉前区间：相对对数匀速路径的偏离累加（纯函数）。
+﻿"""金叉前区间：相对对数匀速路径的偏离累加（纯函数）。
 
 对水下金叉 / 即将水下金叉，先定位连续 ``DIF < DEA`` 核段，再扩成分析窗：
 
@@ -24,7 +24,7 @@ import math
 from typing import Any, Mapping, Sequence
 
 from core.fmt import to_float
-from company.analysis.line.compare.relative import score_relative
+from company.analysis.line.indicator.compare.relative import score_relative
 
 # 与 analysis.macd.signals 文案一致；此处自持常量，避免 company→analysis 循环导入
 SIGNAL_UNDER_CROSS = "水下金叉"

@@ -1,4 +1,4 @@
-"""区间评估主入口：±band 最大波动区间 + 最低价日评分 + 股指四价走势 + 股指反向偏离分。
+﻿"""区间评估主入口：±band 最大波动区间 + 最低价日评分 + 股指四价走势 + 股指反向偏离分。
 
 流程：
 
@@ -32,16 +32,16 @@ from typing import Any
 
 from core.codes import normalize_code
 
-from company.analysis.line.compare.codes import FACTORS as COMPARE_FACTORS
-from company.analysis.line.compare.service import compare_divergence
-from company.analysis.line.undulate.service import (
+from company.analysis.line.indicator.compare.codes import FACTORS as COMPARE_FACTORS
+from company.analysis.line.indicator.compare.service import compare_divergence
+from company.analysis.line.indicator.volatility.undulate.service import (
     FACTORS as UNDULATE_FACTORS,
     _bar_date,
     _fetch_day_range,
     _iso,
     _today_iso,
 )
-from company.analysis.line.undulate.volatility import (
+from company.analysis.line.indicator.volatility.undulate.volatility import (
     _fetch_index_day_range,
     _norm_index_code,
     compute_volatility,

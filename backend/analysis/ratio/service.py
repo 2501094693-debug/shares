@@ -15,7 +15,7 @@ from analysis.ratio.config import (
     DEFAULT_Z_THRESHOLD,
 )
 from analysis.ratio.screen import screen_volume_z
-from company.analysis.line.undulate.service import _iso
+from company.analysis.line.indicator.volatility.undulate.service import _iso
 
 
 class RatioScreenService:

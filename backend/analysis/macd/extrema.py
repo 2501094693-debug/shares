@@ -10,9 +10,9 @@ from analysis.macd.config import (
     RANGE_EXTREMA_SERIES,
     RANGE_EXTREMA_SMOOTH,
 )
-from company.analysis.line.gene.core import nearest_prior_extrema
-from company.analysis.line.local_extrema.service import compute_alternating_extrema
-from company.analysis.line.undulate.service import _bar_date
+from company.analysis.line.backtesting.MACD.core import nearest_prior_extrema
+from company.analysis.line.indicator.trend.local_extrema.service import compute_alternating_extrema
+from company.analysis.line.indicator.volatility.undulate.service import _bar_date
 
 
 def bars_ending_on(

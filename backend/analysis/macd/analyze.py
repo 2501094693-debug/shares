@@ -42,13 +42,13 @@ from company.analysis.line.evaluate.service import (
     _safe_divergence,
 )
 from company.analysis.line.indicator.trend.MACD.core import compute_macd
-from company.analysis.line.undulate.service import (
+from company.analysis.line.indicator.volatility.undulate.service import (
     _bar_date,
     _fetch_day_range,
     _iso,
     _today_iso,
 )
-from company.analysis.line.undulate.volatility import _norm_index_code
+from company.analysis.line.indicator.volatility.undulate.volatility import _norm_index_code
 
 
 def _match_score(scored: dict[str, Any] | None) -> float | None:
@@ -311,7 +311,7 @@ def analyze_macd_stable_on_bars(
     )
     if resolved_index is None and allow_fetch_more:
         try:
-            from company.analysis.line.undulate.volatility import (
+            from company.analysis.line.indicator.volatility.undulate.volatility import (
                 _fetch_index_day_range,
             )
 

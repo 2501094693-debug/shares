@@ -23,8 +23,8 @@ from company.analysis.line.evaluate.service import (
     _series_factor,
     analyze_evaluate,
 )
-from company.analysis.line.undulate.service import compute_undulate
-from company.analysis.line.undulate.volatility import compute_volatility
+from company.analysis.line.indicator.volatility.undulate.service import compute_undulate
+from company.analysis.line.indicator.volatility.undulate.volatility import compute_volatility
 
 
 def _bar(

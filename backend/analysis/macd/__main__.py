@@ -38,7 +38,7 @@ from analysis.macd.config import (
 from analysis.macd.mine import default_group_name, write_mine_group
 from analysis.macd.range_scan import screen_macd_range
 from analysis.macd.screen import cross_type_matches, screen_macd_stable, slim_row
-from company.analysis.line.undulate.service import _iso, _today_iso
+from company.analysis.line.indicator.volatility.undulate.service import _iso, _today_iso
 
 
 def _end_arg(value: str) -> str:

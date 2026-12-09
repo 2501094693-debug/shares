@@ -44,10 +44,10 @@ from company.analysis.riskassessment.api import router as riskassessment_router
 from company.analysis.speculation.api import router as speculation_router
 from company.analysis.businessoverview.interfaces.api import router as businessoverview_router
 from company.analysis.businessoverview.bizprofile.api import router as bizprofile_router
-from company.analysis.line.compare.api import router as line_compare_router
-from company.analysis.line.local_extrema.api import router as line_local_extrema_router
-from company.analysis.line.undulate.api import router as line_undulate_router
-from company.analysis.line.section.api import router as line_section_router
+from company.analysis.line.indicator.compare.api import router as line_compare_router
+from company.analysis.line.indicator.trend.local_extrema.api import router as line_local_extrema_router
+from company.analysis.line.indicator.volatility.undulate.api import router as line_undulate_router
+from company.analysis.line.indicator.volatility.section.api import router as line_section_router
 from company.analysis.line.speculation.api import router as line_speculation_router
 from company.analysis.line.indicator.trend.MACD.api import router as line_macd_router
 from company.analysis.line.indicator.volatility.NATR.api import router as line_natr_router
@@ -56,7 +56,7 @@ from company.analysis.line.indicator.momentum.RSI.api import router as line_rsi_
 from company.analysis.line.indicator.trend.ADX.api import router as line_adx_router
 from company.analysis.line.indicator.trend.SAR.api import router as line_sar_router
 from company.analysis.line.indicator.momentum.KDJ.api import router as line_kdj_router
-from company.analysis.line.gene.api import router as line_gene_router
+from company.analysis.line.backtesting.MACD.api import router as line_gene_router
 from company.analysis.line.chip.api import router as line_chip_router
 from company.analysis.line.chip.v2_api import router as line_chip_v2_router
 from company.analysis.line.evaluate.api import router as line_evaluate_router

@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any, Sequence
 
 from analysis.ratio.config import DEFAULT_FORWARD_BARS
-from company.analysis.line.gene.core import interval_close_extremes
+from company.analysis.line.backtesting.MACD.core import interval_close_extremes
 
 
 def _num(value: Any) -> float | None:

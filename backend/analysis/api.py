@@ -49,7 +49,7 @@ from analysis.speculation.service import (
     service as speculation_service,
 )
 from company.analysis.line.evaluate.service import MAX_LOOKBACK_DAYS as EVALUATE_MAX_LOOKBACK
-from company.analysis.line.undulate.service import _iso
+from company.analysis.line.indicator.volatility.undulate.service import _iso
 from core.api import err, ok
 
 router = APIRouter()
