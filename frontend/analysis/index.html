@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=20261202-limit-tools-row" />
+  <link rel="stylesheet" href="/css/style.css?v=20260310-adx" />
 </head>
 <body class="app-shell company-page-root market-page-root screen-page-root analysis-page" data-nav="analysis" data-screen-mode="industry">
   <nav class="app-rail" id="appRail" aria-label="主导航"></nav>
@@ -26,6 +26,9 @@
             <button type="button" id="modeIndustryBtn" data-mode="industry" class="is-active" role="tab" aria-selected="true">行业轮动</button>
             <button type="button" id="modeLimitBtn" data-mode="limit" role="tab" aria-selected="false">涨跌停</button>
             <button type="button" id="modeShareBtn" data-mode="shares" role="tab" aria-selected="false">MACD</button>
+            <button type="button" id="modeAdxBtn" data-mode="adx" role="tab" aria-selected="false">ADX</button>
+            <button type="button" id="modeSarBtn" data-mode="sar" role="tab" aria-selected="false">SAR</button>
+            <button type="button" id="modeLowestBtn" data-mode="lowest" role="tab" aria-selected="false">前低</button>
             <button type="button" id="modeVolumeBtn" data-mode="volume" role="tab" aria-selected="false">成交量</button>
           </div>
           <button id="refreshBtn" class="btn ghost" type="button">重新分析</button>
@@ -272,6 +275,308 @@
         </div>
       </div>
 
+      <!-- SAR 区间回测（多头：即将翻多 / 翻多） -->
+      <div class="judgment-shares judgment-sar hidden" id="sarView">
+        <div class="judgment-shares-panel">
+          <header class="judgment-shares-head">
+            <h2>SAR · 区间回测</h2>
+            <span class="judgment-shares-hint" id="sarHint"></span>
+          </header>
+          <div class="judgment-shares-toolbar">
+            <label class="field">
+              <span class="field-label">起始日</span>
+              <input type="date" id="sarStartDate" class="field-input" />
+            </label>
+            <label class="field">
+              <span class="field-label">截止日</span>
+              <input type="date" id="sarEndDate" class="field-input" />
+            </label>
+            <label class="field">
+              <span class="field-label">SAR</span>
+              <select id="sarAfSelect" class="field-input" aria-label="SAR 加速因子">
+                <option value="0.02,0.2">0.02 / 0.2</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">排序</span>
+              <select id="sarSortSelect" class="field-input" aria-label="股票列表排序">
+                <option value="default">默认顺序（评分优先）</option>
+                <option value="rank_desc">评分降序</option>
+                <option value="max_close_gain_desc">最大收盘涨幅降序</option>
+                <option value="max_close_drop_desc">最大收盘跌幅降序</option>
+              </select>
+            </label>
+            <button type="button" id="sarRefreshBtn" class="btn">开始分析</button>
+          </div>
+          <div id="sarErrorBox" class="judgment-inline-error hidden"></div>
+          <div id="sarLoading" class="judgment-inline-progress hidden">正在分析…</div>
+          <aside class="judgment-shares-dates" aria-label="交易日列表">
+            <div class="judgment-shares-dates-head">交易日</div>
+            <div class="judgment-shares-dates-scroll" id="sarDateList" role="listbox" aria-label="选择交易日"></div>
+          </aside>
+        </div>
+
+        <div class="judgment-shares-body">
+          <section class="judgment-shares-row" data-kind="near">
+            <button type="button" class="judgment-shares-label" data-kind="near" aria-expanded="true" title="折叠即将翻多">
+              <span>即将翻多</span>
+              <span class="judgment-shares-row-count">0</span>
+            </button>
+            <div class="judgment-shares-pane-scroll">
+              <table class="share-table">
+                <thead>
+                  <tr>
+                    <th>股票</th>
+                    <th class="num" title="旧 prior 两因子 30% + 结构四因子 70%（峰谷距/炒作/收盘排名/近谷优先），0~100，越高越可能后期涨幅大">评分</th>
+                    <th title="各信号日往前 240 个交易日算三级峰谷；取 date&lt;信号日 的最近峰，再取 date&lt;峰日 的最近谷">峰谷</th>
+                    <th class="num" title="峰谷齐全后，在[谷日, 峰日]用前复权日线统计涨停/炸板（投机盘口判定逻辑）">涨停/炸板</th>
+                    <th class="num" title="信号日收盘在截至当日最近 480 个交易日收盘中从高到低的名次，1 为最高">收盘排名</th>
+                    <th>前序窗</th>
+                    <th>谷底</th>
+                    <th class="num">下跌段</th>
+                    <th class="num">上涨段</th>
+                    <th class="num">上涨段相对指数</th>
+                    <th>后期涨跌</th>
+                    <th>最终涨跌</th>
+                  </tr>
+                </thead>
+                <tbody id="sarNearBody"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="judgment-shares-row" data-kind="under">
+            <button type="button" class="judgment-shares-label" data-kind="under" aria-expanded="true" title="折叠翻多">
+              <span>翻多</span>
+              <span class="judgment-shares-row-count">0</span>
+            </button>
+            <div class="judgment-shares-pane-scroll">
+              <table class="share-table">
+                <thead>
+                  <tr>
+                    <th>股票</th>
+                    <th class="num" title="旧 prior 两因子 30% + 结构四因子 70%（峰谷距/炒作/收盘排名/近谷优先），0~100，越高越可能后期涨幅大">评分</th>
+                    <th title="各信号日往前 240 个交易日算三级峰谷；取 date&lt;信号日 的最近峰，再取 date&lt;峰日 的最近谷">峰谷</th>
+                    <th class="num" title="峰谷齐全后，在[谷日, 峰日]用前复权日线统计涨停/炸板（投机盘口判定逻辑）">涨停/炸板</th>
+                    <th class="num" title="信号日收盘在截至当日最近 480 个交易日收盘中从高到低的名次，1 为最高">收盘排名</th>
+                    <th>前序窗</th>
+                    <th>谷底</th>
+                    <th class="num">下跌段</th>
+                    <th class="num">上涨段</th>
+                    <th class="num">上涨段相对指数</th>
+                    <th>后期涨跌</th>
+                    <th>最终涨跌</th>
+                  </tr>
+                </thead>
+                <tbody id="sarFlipBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- ADX 区间回测（多头：即将多头交叉 / 多头交叉） -->
+      <div class="judgment-shares judgment-adx hidden" id="adxView">
+        <div class="judgment-shares-panel">
+          <header class="judgment-shares-head">
+            <h2>ADX · 区间回测</h2>
+            <span class="judgment-shares-hint" id="adxHint"></span>
+          </header>
+          <div class="judgment-shares-toolbar">
+            <label class="field">
+              <span class="field-label">起始日</span>
+              <input type="date" id="adxStartDate" class="field-input" />
+            </label>
+            <label class="field">
+              <span class="field-label">截止日</span>
+              <input type="date" id="adxEndDate" class="field-input" />
+            </label>
+            <label class="field">
+              <span class="field-label">周期</span>
+              <select id="adxPeriodSelect" class="field-input" aria-label="ADX 周期">
+                <option value="14">14</option>
+                <option value="10">10</option>
+                <option value="20">20</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">排序</span>
+              <select id="adxSortSelect" class="field-input" aria-label="股票列表排序">
+                <option value="default">默认顺序（评分优先）</option>
+                <option value="rank_desc">评分降序</option>
+                <option value="max_close_gain_desc">最大收盘涨幅降序</option>
+                <option value="max_close_drop_desc">最大收盘跌幅降序</option>
+              </select>
+            </label>
+            <button type="button" id="adxRefreshBtn" class="btn">开始分析</button>
+          </div>
+          <div id="adxErrorBox" class="judgment-inline-error hidden"></div>
+          <div id="adxLoading" class="judgment-inline-progress hidden">正在分析…</div>
+          <aside class="judgment-shares-dates" aria-label="交易日列表">
+            <div class="judgment-shares-dates-head">交易日</div>
+            <div class="judgment-shares-dates-scroll" id="adxDateList" role="listbox" aria-label="选择交易日"></div>
+          </aside>
+        </div>
+
+        <div class="judgment-shares-body">
+          <section class="judgment-shares-row" data-kind="near">
+            <button type="button" class="judgment-shares-label" data-kind="near" aria-expanded="true" title="折叠即将多头交叉">
+              <span>即将多头交叉</span>
+              <span class="judgment-shares-row-count">0</span>
+            </button>
+            <div class="judgment-shares-pane-scroll">
+              <table class="share-table">
+                <thead>
+                  <tr>
+                    <th>股票</th>
+                    <th class="num" title="旧 prior 两因子 30% + 结构四因子 70%（峰谷距/炒作/收盘排名/近谷优先），0~100，越高越可能后期涨幅大">评分</th>
+                    <th title="各信号日往前 240 个交易日算三级峰谷；取 date&lt;信号日 的最近峰，再取 date&lt;峰日 的最近谷">峰谷</th>
+                    <th class="num" title="峰谷齐全后，在[谷日, 峰日]用前复权日线统计涨停/炸板（投机盘口判定逻辑）">涨停/炸板</th>
+                    <th class="num" title="信号日收盘在截至当日最近 480 个交易日收盘中从高到低的名次，1 为最高">收盘排名</th>
+                    <th>前序窗</th>
+                    <th>谷底</th>
+                    <th class="num">下跌段</th>
+                    <th class="num">上涨段</th>
+                    <th class="num">上涨段相对指数</th>
+                    <th>后期涨跌</th>
+                    <th>最终涨跌</th>
+                  </tr>
+                </thead>
+                <tbody id="adxNearBody"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="judgment-shares-row" data-kind="under">
+            <button type="button" class="judgment-shares-label" data-kind="under" aria-expanded="true" title="折叠多头交叉">
+              <span>多头交叉</span>
+              <span class="judgment-shares-row-count">0</span>
+            </button>
+            <div class="judgment-shares-pane-scroll">
+              <table class="share-table">
+                <thead>
+                  <tr>
+                    <th>股票</th>
+                    <th class="num" title="旧 prior 两因子 30% + 结构四因子 70%（峰谷距/炒作/收盘排名/近谷优先），0~100，越高越可能后期涨幅大">评分</th>
+                    <th title="各信号日往前 240 个交易日算三级峰谷；取 date&lt;信号日 的最近峰，再取 date&lt;峰日 的最近谷">峰谷</th>
+                    <th class="num" title="峰谷齐全后，在[谷日, 峰日]用前复权日线统计涨停/炸板（投机盘口判定逻辑）">涨停/炸板</th>
+                    <th class="num" title="信号日收盘在截至当日最近 480 个交易日收盘中从高到低的名次，1 为最高">收盘排名</th>
+                    <th>前序窗</th>
+                    <th>谷底</th>
+                    <th class="num">下跌段</th>
+                    <th class="num">上涨段</th>
+                    <th class="num">上涨段相对指数</th>
+                    <th>后期涨跌</th>
+                    <th>最终涨跌</th>
+                  </tr>
+                </thead>
+                <tbody id="adxCrossBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- 前低/前高贴近 -->
+      <div class="judgment-shares judgment-lowest hidden" id="lowestView">
+        <div class="judgment-shares-panel">
+          <header class="judgment-shares-head">
+            <h2>前低 · 峰谷贴近</h2>
+            <span class="judgment-shares-hint" id="lowestHint"></span>
+          </header>
+          <div class="judgment-shares-toolbar">
+            <label class="field">
+              <span class="field-label">起始日</span>
+              <input type="date" id="lowestStartDate" class="field-input" />
+            </label>
+            <label class="field">
+              <span class="field-label">截止日</span>
+              <input type="date" id="lowestEndDate" class="field-input" />
+            </label>
+            <label class="field">
+              <span class="field-label">价距阈值</span>
+              <select id="lowestThresholdSelect" class="field-input" aria-label="相对价距阈值">
+                <option value="0.01">1%</option>
+                <option value="0.02">2%</option>
+                <option value="0.03" selected>3%</option>
+                <option value="0.05">5%</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">侧别</span>
+              <select id="lowestSideSelect" class="field-input" aria-label="贴谷/贴峰">
+                <option value="all" selected>全部</option>
+                <option value="trough">仅贴谷</option>
+                <option value="peak">仅贴峰</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">排序</span>
+              <select id="lowestSortSelect" class="field-input" aria-label="前低列表排序">
+                <option value="dist_asc" selected>价距升序</option>
+                <option value="span_desc">跨度降序</option>
+                <option value="gap_desc">两侧差降序</option>
+                <option value="score_desc">分数降序</option>
+              </select>
+            </label>
+            <button type="button" id="lowestRefreshBtn" class="btn">开始分析</button>
+          </div>
+          <div id="lowestErrorBox" class="judgment-inline-error hidden"></div>
+          <div id="lowestLoading" class="judgment-inline-progress hidden">正在分析…</div>
+          <aside class="judgment-shares-dates" aria-label="交易日列表">
+            <div class="judgment-shares-dates-head">交易日</div>
+            <div class="judgment-shares-dates-scroll" id="lowestDateList" role="listbox" aria-label="选择交易日"></div>
+          </aside>
+        </div>
+
+        <div class="judgment-shares-body">
+          <section class="judgment-shares-row" data-kind="trough">
+            <button type="button" class="judgment-shares-label" data-kind="trough" aria-expanded="true" title="折叠贴谷">
+              <span>贴谷</span>
+              <span class="judgment-shares-row-count">0</span>
+            </button>
+            <div class="judgment-shares-pane-scroll">
+              <table class="share-table">
+                <thead>
+                  <tr>
+                    <th>股票</th>
+                    <th class="num" title="门控：距最近更低价的真实交易日间隔 ≥ 60">前低间隔</th>
+                    <th class="num" title="|参照价 − 谷价| / 谷价">价距</th>
+                    <th title="判定日参照：close 或 low">参照</th>
+                    <th title="命中谷的日期与价格">极值</th>
+                    <th class="num" title="向左/向右延续交易日数（峰不更高、谷不更低）">跨度(左/右)</th>
+                    <th class="num" title="相对左右峰的相对价差">两侧差(左/右)</th>
+                    <th class="num" title="峰谷综合分（价格+天数+两侧差距）">分数</th>
+                  </tr>
+                </thead>
+                <tbody id="lowestTroughBody"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="judgment-shares-row" data-kind="peak">
+            <button type="button" class="judgment-shares-label" data-kind="peak" aria-expanded="true" title="折叠贴峰">
+              <span>贴峰</span>
+              <span class="judgment-shares-row-count">0</span>
+            </button>
+            <div class="judgment-shares-pane-scroll">
+              <table class="share-table">
+                <thead>
+                  <tr>
+                    <th>股票</th>
+                    <th class="num" title="门控：距最近更高价的真实交易日间隔 ≥ 60">前高间隔</th>
+                    <th class="num" title="|参照价 − 峰价| / 峰价">价距</th>
+                    <th title="判定日参照：close 或 high">参照</th>
+                    <th title="命中峰的日期与价格">极值</th>
+                    <th class="num" title="向左/向右延续交易日数（峰不更高、谷不更低）">跨度(左/右)</th>
+                    <th class="num" title="相对左右谷的相对价差">两侧差(左/右)</th>
+                    <th class="num" title="峰谷综合分（价格+天数+两侧差距）">分数</th>
+                  </tr>
+                </thead>
+                <tbody id="lowestPeakBody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+
       <!-- 成交量异常（volume z） -->
       <div class="judgment-shares judgment-volume hidden" id="volumeView">
         <div class="judgment-shares-panel">
@@ -381,6 +686,6 @@
   <script src="/js/shared/orbit-http.js?v=prefetch-20260912"></script>
   <script src="/js/shared/orbit-prefetch.js?v=futures-20260923"></script>
   <script src="/js/shared/nav.js?v=20261201-limit-mode"></script>
-  <script src="/js/analysis.js?v=20261202-limit-days60"></script>
+  <script src="/js/analysis.js?v=20260310-adx"></script>
 </body>
 </html>

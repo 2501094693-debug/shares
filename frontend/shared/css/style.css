@@ -10042,8 +10042,11 @@ body.app-shell.screen-page-root .screen-page.market-page {
 }
 
 .screen-page-root[data-screen-mode="shares"] .judgment-industry,
+.screen-page-root[data-screen-mode="sar"] .judgment-industry,
+.screen-page-root[data-screen-mode="adx"] .judgment-industry,
 .screen-page-root[data-screen-mode="volume"] .judgment-industry,
 .screen-page-root[data-screen-mode="limit"] .judgment-industry,
+.screen-page-root[data-screen-mode="lowest"] .judgment-industry,
 .screen-page-root:not([data-screen-mode="limit"]) .judgment-limit,
 .screen-page-root[data-screen-mode="industry"] .judgment-query,
 .screen-page-root[data-screen-mode="industry"] .screen-layout,
@@ -10056,7 +10059,10 @@ body.app-shell.screen-page-root .screen-page.market-page {
 
 /* 个股/成交量模式下隐藏行业轮动全局进度条，避免与面板内 loading 叠在一起 */
 .screen-page-root[data-screen-mode="shares"] .loading.screen-progress,
-.screen-page-root[data-screen-mode="volume"] .loading.screen-progress {
+.screen-page-root[data-screen-mode="sar"] .loading.screen-progress,
+.screen-page-root[data-screen-mode="adx"] .loading.screen-progress,
+.screen-page-root[data-screen-mode="volume"] .loading.screen-progress,
+.screen-page-root[data-screen-mode="lowest"] .loading.screen-progress {
   display: none !important;
 }
 

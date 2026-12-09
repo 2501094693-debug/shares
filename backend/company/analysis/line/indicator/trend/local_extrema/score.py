@@ -204,6 +204,8 @@ def _score_group(
             "index": pt.get("index"),
             "price": pt.get("price"),
             "span_days": pt.get("span_days"),
+            "left_span": pt.get("left_span"),
+            "right_span": pt.get("right_span"),
             "side_days": m["side_days"],
             "left_gap": m["left_gap"],
             "right_gap": m["right_gap"],

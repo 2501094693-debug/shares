@@ -5,20 +5,32 @@
     "按交易日复盘申万三级行业轮动：上涨/待涨/领涨均按所选交易日切片；行情与主力净流入（当日/5日/10日）回溯至该日。点击行业进入行情树";
   const PAGE_SUB_SHARES =
     "按区间回测 MACD 水下金叉 / 即将水下金叉：涨跌截至 DIF≥DEA 后首个 DIF<DEA；即将金叉未成立则标无效；评分=旧 prior 30%+结构 70%（峰谷距/炒作/收盘排名/近谷）；峰谷区间计涨停/炸板，金叉日收盘看近 480 日排名；点击股票进入公司详情";
+  const PAGE_SUB_SAR =
+    "按区间回测 SAR 翻多 / 即将翻多：涨跌截至翻多后首个翻空；即将翻多后续未真正翻多则标无效；评分=旧 prior 30%+结构 70%（峰谷距/炒作/收盘排名/近谷）；峰谷区间计涨停/炸板，信号日收盘看近 480 日排名；点击股票进入公司详情";
+  const PAGE_SUB_ADX =
+    "按区间回测 ADX +DI/−DI 多头交叉 / 即将多头交叉：涨跌截至 +DI 占优后首个 −DI 占优；即将交叉后续未真正交叉则标无效；评分=旧 prior 30%+结构 70%（峰谷距/炒作/收盘排名/近谷）；峰谷区间计涨停/炸板，信号日收盘看近 480 日排名；点击股票进入公司详情";
   const PAGE_SUB_VOLUME =
     "按区间扫描成交量异常：相对近 window 日均值/标准差算 z；分开列出 z>阈值（放量）与 z<-阈值（缩量）；命中日附当日涨跌、往前峰谷、收盘排名与后期涨跌（默认到最新交易日）；点击股票进入公司详情";
   const PAGE_SUB_LIMIT =
     "行=申万一/二/三级，列=交易日；格内为当日涨停/跌停简要（绿炒作、红退潮、琥珀交织）。点击色块，右侧展示该行业当日个股明细";
+  const PAGE_SUB_LOWEST =
+    "按区间逐日扫描前低/前高贴近：须先过门控（前低/前高真实间隔≥60），再算三年窗三级峰谷；相对价距≤阈值入选。贴谷看收盘/最低，贴峰看收盘/最高；极值日可等于判定日。点击股票进入公司详情";
   const SHARE_MACD_PRESETS = [
     { key: "10,20,7", fast: 10, slow: 20, signal: 7 },
     { key: "12,26,9", fast: 12, slow: 26, signal: 9 },
   ];
   const SHARE_MACD_DEFAULT = SHARE_MACD_PRESETS[0];
+  const SAR_AF_PRESETS = [{ key: "0.02,0.2", acceleration: 0.02, maximum: 0.2 }];
+  const SAR_AF_DEFAULT = SAR_AF_PRESETS[0];
+  const ADX_PERIOD_PRESETS = [14, 10, 20];
+  const ADX_PERIOD_DEFAULT = ADX_PERIOD_PRESETS[0];
   const VOLUME_WINDOW_DEFAULT = 60;
   const VOLUME_THRESHOLD_DEFAULT = 3;
+  const LOWEST_THRESHOLD_DEFAULT = 0.03;
+  const LOWEST_SIDE_DEFAULT = "all";
   const LIMIT_DAYS_DEFAULT = 60;
 
-  /** @type {"industry"|"shares"|"volume"|"limit"} */
+  /** @type {"industry"|"shares"|"sar"|"adx"|"volume"|"limit"|"lowest"} */
   let analysisMode = "industry";
 
   const industry = {
@@ -64,6 +76,52 @@
     fetching: false,
     started: false,
     /** 请求代数：强制重跑时递增，丢弃过期轮询响应 */
+    reqGen: 0,
+  };
+
+  const sar = {
+    status: "idle",
+    start: "",
+    end: "",
+    dayRows: [],
+    selectedDate: "",
+    sort: "default",
+    afKey: SAR_AF_DEFAULT.key,
+    acceleration: SAR_AF_DEFAULT.acceleration,
+    maximum: SAR_AF_DEFAULT.maximum,
+    nearItems: [],
+    flipItems: [],
+    nearCount: 0,
+    flipCount: 0,
+    loading: false,
+    error: "",
+    message: "",
+    note: "",
+    pollTimer: 0,
+    fetching: false,
+    started: false,
+    reqGen: 0,
+  };
+
+  const adx = {
+    status: "idle",
+    start: "",
+    end: "",
+    dayRows: [],
+    selectedDate: "",
+    sort: "default",
+    period: ADX_PERIOD_DEFAULT,
+    nearItems: [],
+    crossItems: [],
+    nearCount: 0,
+    crossCount: 0,
+    loading: false,
+    error: "",
+    message: "",
+    note: "",
+    pollTimer: 0,
+    fetching: false,
+    started: false,
     reqGen: 0,
   };
 
@@ -115,6 +173,31 @@
     detailReq: 0,
   };
 
+  const lowest = {
+    status: "idle",
+    start: "",
+    end: "",
+    dayRows: [],
+    selectedDate: "",
+    sort: "dist_asc",
+    threshold: LOWEST_THRESHOLD_DEFAULT,
+    side: LOWEST_SIDE_DEFAULT,
+    troughItems: [],
+    peakItems: [],
+    troughCount: 0,
+    peakCount: 0,
+    hitCount: 0,
+    bothCount: 0,
+    loading: false,
+    error: "",
+    message: "",
+    note: "",
+    pollTimer: 0,
+    fetching: false,
+    started: false,
+    reqGen: 0,
+  };
+
   function isIndustryMode() {
     return analysisMode === "industry";
   }
@@ -123,12 +206,24 @@
     return analysisMode === "shares";
   }
 
+  function isSarMode() {
+    return analysisMode === "sar";
+  }
+
+  function isAdxMode() {
+    return analysisMode === "adx";
+  }
+
   function isVolumeMode() {
     return analysisMode === "volume";
   }
 
   function isLimitMode() {
     return analysisMode === "limit";
+  }
+
+  function isLowestMode() {
+    return analysisMode === "lowest";
   }
 
   function resolveShareMacdPreset(raw) {
@@ -143,6 +238,29 @@
     shares.slow = preset.slow;
     shares.signal = preset.signal;
     return preset;
+  }
+
+  function resolveSarAfPreset(raw) {
+    const key = String(raw || "").trim();
+    return SAR_AF_PRESETS.find((p) => p.key === key) || SAR_AF_DEFAULT;
+  }
+
+  function applySarAfPreset(raw) {
+    const preset = resolveSarAfPreset(raw);
+    sar.afKey = preset.key;
+    sar.acceleration = preset.acceleration;
+    sar.maximum = preset.maximum;
+    return preset;
+  }
+
+  function resolveAdxPeriod(raw) {
+    const n = Number(raw);
+    return ADX_PERIOD_PRESETS.includes(n) ? n : ADX_PERIOD_DEFAULT;
+  }
+
+  function applyAdxPeriod(raw) {
+    adx.period = resolveAdxPeriod(raw);
+    return adx.period;
   }
 
   const $ = (id) => document.getElementById(id);
@@ -293,9 +411,19 @@
 
   function normalizeAnalysisMode(nextMode) {
     if (nextMode === true || nextMode === "shares") return "shares";
+    if (nextMode === "sar") return "sar";
+    if (nextMode === "adx") return "adx";
     if (nextMode === "volume") return "volume";
     if (nextMode === "limit") return "limit";
+    if (nextMode === "lowest") return "lowest";
     return "industry";
+  }
+
+  function hideInlineBox(id) {
+    const el = $(id);
+    if (!el) return;
+    el.classList.add("hidden");
+    if (id.endsWith("ErrorBox") || id.endsWith("Err")) el.textContent = "";
   }
 
   function setAnalysisMode(nextMode) {
@@ -305,8 +433,14 @@
     applyChrome();
     if (isSharesMode()) {
       if (shares.started && shares.status === "running") scheduleSharesPoll();
+    } else if (isSarMode()) {
+      if (sar.started && sar.status === "running") scheduleSarPoll();
+    } else if (isAdxMode()) {
+      if (adx.started && adx.status === "running") scheduleAdxPoll();
     } else if (isVolumeMode()) {
       if (volume.started && volume.status === "running") scheduleVolumePoll();
+    } else if (isLowestMode()) {
+      if (lowest.started && lowest.status === "running") scheduleLowestPoll();
     } else if (isLimitMode()) {
       void ensureLimitTree();
       if (!limit.started || !limit.items.length) loadLimit(false);
@@ -321,14 +455,20 @@
     const board = $("rotBoard");
     const limitBoard = $("limitBoard");
     const sharesView = $("sharesView");
+    const sarView = $("sarView");
+    const adxView = $("adxView");
     const volumeView = $("volumeView");
+    const lowestView = $("lowestView");
     const pageSub = $("pageSub");
     const mode = analysisMode;
     document.body.dataset.screenMode = mode;
     if (board) board.classList.toggle("hidden", mode !== "industry");
     if (limitBoard) limitBoard.classList.toggle("hidden", mode !== "limit");
     if (sharesView) sharesView.classList.toggle("hidden", mode !== "shares");
+    if (sarView) sarView.classList.toggle("hidden", mode !== "sar");
+    if (adxView) adxView.classList.toggle("hidden", mode !== "adx");
     if (volumeView) volumeView.classList.toggle("hidden", mode !== "volume");
+    if (lowestView) lowestView.classList.toggle("hidden", mode !== "lowest");
     document.querySelectorAll("#modeSeg [data-mode]").forEach((btn) => {
       const on = btn.dataset.mode === mode;
       btn.classList.toggle("is-active", on);
@@ -349,84 +489,157 @@
       pageSub.textContent =
         mode === "shares"
           ? PAGE_SUB_SHARES
-          : mode === "volume"
-            ? PAGE_SUB_VOLUME
-            : mode === "limit"
-              ? PAGE_SUB_LIMIT
-              : PAGE_SUB_INDUSTRY;
+          : mode === "sar"
+            ? PAGE_SUB_SAR
+            : mode === "adx"
+              ? PAGE_SUB_ADX
+              : mode === "volume"
+                ? PAGE_SUB_VOLUME
+                : mode === "limit"
+                  ? PAGE_SUB_LIMIT
+                  : mode === "lowest"
+                    ? PAGE_SUB_LOWEST
+                    : PAGE_SUB_INDUSTRY;
     }
     if (mode === "shares") {
       stopPoll();
+      stopSarPoll();
+      stopAdxPoll();
       stopVolumePoll();
+      stopLowestPoll();
       showLoading(false);
       showError("");
-      const volumeLoading = $("volumeLoading");
-      if (volumeLoading) volumeLoading.classList.add("hidden");
-      const volumeErr = $("volumeErrorBox");
-      if (volumeErr) {
-        volumeErr.classList.add("hidden");
-        volumeErr.textContent = "";
-      }
+      hideInlineBox("sarLoading");
+      hideInlineBox("sarErrorBox");
+      hideInlineBox("adxLoading");
+      hideInlineBox("adxErrorBox");
+      hideInlineBox("volumeLoading");
+      hideInlineBox("volumeErrorBox");
+      hideInlineBox("lowestLoading");
+      hideInlineBox("lowestErrorBox");
       syncSharesDateInputs();
       renderShareDays();
       renderShareBoards();
       renderShareStatus();
-      const summaryBar = $("summaryBar");
+      if (summaryBar) summaryBar.innerHTML = "";
+    } else if (mode === "sar") {
+      stopPoll();
+      stopSharesPoll();
+      stopAdxPoll();
+      stopVolumePoll();
+      stopLowestPoll();
+      showLoading(false);
+      showError("");
+      hideInlineBox("shareLoading");
+      hideInlineBox("shareErrorBox");
+      hideInlineBox("adxLoading");
+      hideInlineBox("adxErrorBox");
+      hideInlineBox("volumeLoading");
+      hideInlineBox("volumeErrorBox");
+      hideInlineBox("lowestLoading");
+      hideInlineBox("lowestErrorBox");
+      syncSarDateInputs();
+      renderSarDays();
+      renderSarBoards();
+      renderSarStatus();
+      if (summaryBar) summaryBar.innerHTML = "";
+    } else if (mode === "adx") {
+      stopPoll();
+      stopSharesPoll();
+      stopSarPoll();
+      stopVolumePoll();
+      stopLowestPoll();
+      showLoading(false);
+      showError("");
+      hideInlineBox("shareLoading");
+      hideInlineBox("shareErrorBox");
+      hideInlineBox("sarLoading");
+      hideInlineBox("sarErrorBox");
+      hideInlineBox("volumeLoading");
+      hideInlineBox("volumeErrorBox");
+      hideInlineBox("lowestLoading");
+      hideInlineBox("lowestErrorBox");
+      syncAdxDateInputs();
+      renderAdxDays();
+      renderAdxBoards();
+      renderAdxStatus();
       if (summaryBar) summaryBar.innerHTML = "";
     } else if (mode === "volume") {
       stopPoll();
       stopSharesPoll();
+      stopSarPoll();
+      stopAdxPoll();
+      stopLowestPoll();
       showLoading(false);
       showError("");
-      const shareLoading = $("shareLoading");
-      if (shareLoading) shareLoading.classList.add("hidden");
-      const shareErr = $("shareErrorBox");
-      if (shareErr) {
-        shareErr.classList.add("hidden");
-        shareErr.textContent = "";
-      }
+      hideInlineBox("shareLoading");
+      hideInlineBox("shareErrorBox");
+      hideInlineBox("sarLoading");
+      hideInlineBox("sarErrorBox");
+      hideInlineBox("adxLoading");
+      hideInlineBox("adxErrorBox");
+      hideInlineBox("lowestLoading");
+      hideInlineBox("lowestErrorBox");
       syncVolumeDateInputs();
       renderVolumeDays();
       renderVolumeBoards();
       renderVolumeStatus();
-      const summaryBar = $("summaryBar");
+      if (summaryBar) summaryBar.innerHTML = "";
+    } else if (mode === "lowest") {
+      stopPoll();
+      stopSharesPoll();
+      stopSarPoll();
+      stopAdxPoll();
+      stopVolumePoll();
+      showLoading(false);
+      showError("");
+      hideInlineBox("shareLoading");
+      hideInlineBox("shareErrorBox");
+      hideInlineBox("sarLoading");
+      hideInlineBox("sarErrorBox");
+      hideInlineBox("adxLoading");
+      hideInlineBox("adxErrorBox");
+      hideInlineBox("volumeLoading");
+      hideInlineBox("volumeErrorBox");
+      syncLowestDateInputs();
+      renderLowestDays();
+      renderLowestBoards();
+      renderLowestStatus();
       if (summaryBar) summaryBar.innerHTML = "";
     } else if (mode === "limit") {
       stopPoll();
       stopSharesPoll();
+      stopSarPoll();
+      stopAdxPoll();
       stopVolumePoll();
-      const shareLoading = $("shareLoading");
-      if (shareLoading) shareLoading.classList.add("hidden");
-      const shareErr = $("shareErrorBox");
-      if (shareErr) {
-        shareErr.classList.add("hidden");
-        shareErr.textContent = "";
-      }
-      const volumeLoading = $("volumeLoading");
-      if (volumeLoading) volumeLoading.classList.add("hidden");
-      const volumeErr = $("volumeErrorBox");
-      if (volumeErr) {
-        volumeErr.classList.add("hidden");
-        volumeErr.textContent = "";
-      }
+      stopLowestPoll();
+      hideInlineBox("shareLoading");
+      hideInlineBox("shareErrorBox");
+      hideInlineBox("sarLoading");
+      hideInlineBox("sarErrorBox");
+      hideInlineBox("adxLoading");
+      hideInlineBox("adxErrorBox");
+      hideInlineBox("volumeLoading");
+      hideInlineBox("volumeErrorBox");
+      hideInlineBox("lowestLoading");
+      hideInlineBox("lowestErrorBox");
       renderLimitAll();
     } else {
       stopSharesPoll();
+      stopSarPoll();
+      stopAdxPoll();
       stopVolumePoll();
-      const shareLoading = $("shareLoading");
-      if (shareLoading) shareLoading.classList.add("hidden");
-      const shareErr = $("shareErrorBox");
-      if (shareErr) {
-        shareErr.classList.add("hidden");
-        shareErr.textContent = "";
-      }
-      const volumeLoading = $("volumeLoading");
-      if (volumeLoading) volumeLoading.classList.add("hidden");
-      const volumeErr = $("volumeErrorBox");
-      if (volumeErr) {
-        volumeErr.classList.add("hidden");
-        volumeErr.textContent = "";
-      }
+      stopLowestPoll();
+      hideInlineBox("shareLoading");
+      hideInlineBox("shareErrorBox");
+      hideInlineBox("sarLoading");
+      hideInlineBox("sarErrorBox");
+      hideInlineBox("adxLoading");
+      hideInlineBox("adxErrorBox");
+      hideInlineBox("volumeLoading");
+      hideInlineBox("volumeErrorBox");
+      hideInlineBox("lowestLoading");
+      hideInlineBox("lowestErrorBox");
       syncIndustryStatusUi();
       renderAll();
     }
@@ -1818,6 +2031,909 @@
 
   /* ---------- 个股分析 end ---------- */
 
+  /* ---------- SAR：区间回测（多头翻多 / 即将翻多） ---------- */
+
+  function syncSarDateInputs() {
+    const now = new Date();
+    const today = localIso(now);
+    const twoMonthsAgoDate = new Date(now);
+    twoMonthsAgoDate.setMonth(twoMonthsAgoDate.getMonth() - 2);
+    const twoMonthsAgo = localIso(twoMonthsAgoDate);
+    const startEl = $("sarStartDate");
+    const endEl = $("sarEndDate");
+    if (startEl && sar.start) startEl.value = sar.start;
+    else if (startEl && !startEl.value) startEl.value = twoMonthsAgo;
+    if (endEl && sar.end) endEl.value = sar.end;
+    else if (endEl && !endEl.value) endEl.value = today;
+  }
+
+  function isSarNearSignal(row) {
+    const signals = Array.isArray(row.sar_signals) ? row.sar_signals : [];
+    const primary = String(row.sar_signal || "");
+    return signals.includes("即将翻多") || primary === "即将翻多";
+  }
+
+  function isSarFlipSignal(row) {
+    const signals = Array.isArray(row.sar_signals) ? row.sar_signals : [];
+    const primary = String(row.sar_signal || "");
+    return signals.includes("翻多") || primary === "翻多";
+  }
+
+  function sortSarItems(items) {
+    const mode = sar.sort || "default";
+    if (mode === "default") return items || [];
+    const list = [...(items || [])];
+    if (mode === "rank_desc") {
+      list.sort((a, b) => {
+        const diff = compareShareSortValues(a.rank_score, b.rank_score);
+        if (diff) return diff;
+        return String(a.code || "").localeCompare(String(b.code || ""));
+      });
+      return list;
+    }
+    if (mode !== "max_close_gain_desc" && mode !== "max_close_drop_desc") return items || [];
+    list.sort((a, b) => {
+      let diff = 0;
+      if (mode === "max_close_gain_desc") {
+        diff = compareShareSortValues(a.max_close_gain, b.max_close_gain);
+      } else if (mode === "max_close_drop_desc") {
+        const aDrop = shareSortNumber(a.max_close_drop);
+        const bDrop = shareSortNumber(b.max_close_drop);
+        diff = compareShareSortValues(
+          aDrop == null ? null : Math.abs(aDrop),
+          bDrop == null ? null : Math.abs(bDrop)
+        );
+      }
+      if (diff) return diff;
+      return String(a.code || "").localeCompare(String(b.code || ""));
+    });
+    return list;
+  }
+
+  function partitionSarItems(items) {
+    const near = [];
+    const flip = [];
+    for (const row of sortSarItems(items)) {
+      if (!row || !row.code) continue;
+      if (isSarNearSignal(row)) near.push(row);
+      else if (isSarFlipSignal(row)) flip.push(row);
+    }
+    return { near, flip };
+  }
+
+  function applySelectedSarDay() {
+    const day = sar.dayRows.find((d) => d.date === sar.selectedDate) || {};
+    const parts = partitionSarItems(day.items || []);
+    sar.nearItems = parts.near;
+    sar.flipItems = parts.flip;
+    sar.nearCount = parts.near.length;
+    sar.flipCount = parts.flip.length;
+  }
+
+  function renderSarDays() {
+    const list = $("sarDateList");
+    if (!list) return;
+    if (!sar.dayRows.length) {
+      list.innerHTML = `<div class="share-date-empty">暂无交易日</div>`;
+      return;
+    }
+    list.innerHTML = sar.dayRows
+      .map((day) => {
+        const active = day.date === sar.selectedDate ? " is-active" : "";
+        const n = Number(day.found_count || 0);
+        return `<button type="button" class="share-day${active}" data-date="${esc(day.date)}">
+          <span class="share-day-when">
+            <b>${esc(fmtMd(day.date))}</b>
+            <em>${esc(weekday(day.date))}</em>
+          </span>
+          <span class="share-day-n">${n}</span>
+        </button>`;
+      })
+      .join("");
+  }
+
+  function renderSarBoard(kind) {
+    const bodyId = kind === "near" ? "sarNearBody" : "sarFlipBody";
+    const items = kind === "near" ? sar.nearItems : sar.flipItems;
+    const title = kind === "near" ? "即将翻多" : "翻多";
+    const body = $(bodyId);
+    if (!body) return;
+
+    const countEl = body.closest(".judgment-shares-row")?.querySelector(".judgment-shares-row-count");
+    if (countEl) countEl.textContent = items.length;
+
+    if (!items.length) {
+      body.innerHTML = `<tr class="is-empty"><td colspan="12">今天没有${title}股票</td></tr>`;
+      return;
+    }
+
+    body.innerHTML = items.map((row) => {
+      const invalid = row.valid === false || row.judgment_failed === true;
+      const endGain = fmtGainPct(row.end_close_gain);
+      const maxGain = fmtGainPct(row.max_close_gain);
+      const maxDrop = fmtGainPct(row.max_close_drop);
+      const troughDate = row.trough_date ? fmtShortDate(row.trough_date) : "—";
+      const troughClose = Number.isFinite(row.trough_close) ? Number(row.trough_close).toFixed(2) : "—";
+      const downChg = fmtGainPct(row.down_chg);
+      const upChg = fmtGainPct(row.up_chg);
+      const downAccel = Number.isFinite(row.down_accel) ? Number(row.down_accel).toFixed(4) : "—";
+      const upAccel = Number.isFinite(row.up_accel) ? Number(row.up_accel).toFixed(4) : "—";
+      const upEdge = fmtGainPct(row.up_edge);
+      const upMad = fmtGainPct(row.up_mean_abs_dif);
+      const pxLabel = row.extrema_closer === "peak" ? "近峰" : row.extrema_closer === "trough" ? "近谷" : "—";
+      const pxPeak = row.extrema_peak_date
+        ? `${fmtShortDate(row.extrema_peak_date)} @ ${Number.isFinite(row.extrema_peak_price) ? Number(row.extrema_peak_price).toFixed(2) : "—"}`
+        : "—";
+      const pxTrough = row.extrema_trough_date
+        ? `${fmtShortDate(row.extrema_trough_date)} @ ${Number.isFinite(row.extrema_trough_price) ? Number(row.extrema_trough_price).toFixed(2) : "—"}`
+        : "—";
+      const pxGap = fmtGainPct(row.extrema_gap_pct);
+      const pxSpan = fmtGainPct(row.extrema_span_pct);
+      const pxTone = row.extrema_closer === "trough" ? "up" : row.extrema_closer === "peak" ? "down" : "";
+      const boardBeg = row.board_beg ? fmtShortDate(row.board_beg) : "";
+      const boardEnd = row.board_end ? fmtShortDate(row.board_end) : "";
+      const boardSpan = boardBeg && boardEnd ? `${boardBeg} → ${boardEnd}` : "—";
+      const limitUp = Number.isFinite(row.limit_up_count) ? String(row.limit_up_count) : "—";
+      const broken = Number.isFinite(row.broken_count) ? String(row.broken_count) : "—";
+      const closeRank = Number.isFinite(row.close_rank) ? String(row.close_rank) : "—";
+      const closeRankN = Number.isFinite(row.close_rank_n) && row.close_rank_n > 0
+        ? String(row.close_rank_n)
+        : (Number.isFinite(row.close_rank_bars) ? String(row.close_rank_bars) : "480");
+      const endLabel = row.end_date ? fmtShortDate(row.end_date) : "—";
+      const asofLabel = row.asof_end_date ? fmtShortDate(row.asof_end_date) : "—";
+      const asofMaxGain = fmtGainPct(row.asof_max_close_gain);
+      const asofMaxDrop = fmtGainPct(row.asof_max_close_drop);
+      const asofEndGain = fmtGainPct(row.asof_end_close_gain);
+      const gainCell = invalid
+        ? `<span data-tone="down">无效</span><br><span class="muted">翻转未成立</span>`
+        : `<span data-tone="${tone(row.max_close_gain)}">涨 ${maxGain}（${esc(row.max_close_date ? fmtShortDate(row.max_close_date) : "—")}）</span><br>
+          <span data-tone="${tone(row.max_close_drop)}">跌 ${maxDrop}（${esc(row.max_close_drop_date ? fmtShortDate(row.max_close_drop_date) : "—")}）</span><br>
+          <span class="muted">截止 ${endGain}（${esc(endLabel)}）</span>`;
+      const finalCell = invalid
+        ? `<span class="muted">—</span>`
+        : `<span data-tone="${tone(row.asof_max_close_gain)}">涨 ${asofMaxGain}（${esc(row.asof_max_close_date ? fmtShortDate(row.asof_max_close_date) : "—")}）</span><br>
+          <span data-tone="${tone(row.asof_max_close_drop)}">跌 ${asofMaxDrop}（${esc(row.asof_max_close_drop_date ? fmtShortDate(row.asof_max_close_drop_date) : "—")}）</span><br>
+          <span class="muted">截止 ${asofEndGain}（${esc(asofLabel)}）</span>`;
+      return `<tr class="is-row is-clickable${invalid ? " is-invalid" : ""}" data-code="${esc(row.code)}" data-name="${esc(row.name || row.code)}" title="${esc(row.name || row.code)} 点击查看公司详情">
+        <td>
+          <div class="share-name"><strong>${esc(row.name || row.code)}</strong></div>
+          <div class="share-code">${esc(row.code)}</div>
+        </td>
+        <td class="num" data-tone="${scoreTone(row.rank_score)}"><strong>${fmtRank(row.rank_score)}</strong></td>
+        <td class="share-kv">
+          <span data-tone="${pxTone}"><strong>${esc(pxLabel)}</strong></span><br>
+          <span class="muted">峰 ${esc(pxPeak)}</span><br>
+          <span class="muted">谷 ${esc(pxTrough)}</span><br>
+          <span class="muted">差 ${esc(pxGap)} · 距 ${esc(pxSpan)}</span>
+        </td>
+        <td class="num">
+          <span>涨停 ${esc(limitUp)}</span><br>
+          <span class="muted">炸板 ${esc(broken)}</span><br>
+          <span class="muted">${esc(boardSpan)}</span>
+        </td>
+        <td class="num">
+          <strong>${esc(closeRank)}</strong><br>
+          <span class="muted">/ ${esc(closeRankN)}</span>
+        </td>
+        <td>
+          <div class="share-kv">${esc(row.beg || "—")} → ${esc(row.end || "—")}</div>
+          <div class="share-kv muted">${Number(row.count || 0)} 日</div>
+        </td>
+        <td class="share-kv">${troughDate}<br>${troughClose}</td>
+        <td class="num">
+          <span data-tone="${tone(row.down_chg)}">${esc(downChg)}</span><br>
+          <span class="muted" data-tone="${tone(row.down_accel)}">加速 ${esc(downAccel)}</span>
+        </td>
+        <td class="num">
+          <span data-tone="${tone(row.up_chg)}">${esc(upChg)}</span><br>
+          <span class="muted" data-tone="${tone(row.up_accel)}">加速 ${esc(upAccel)}</span>
+        </td>
+        <td class="num">
+          <span data-tone="${tone(row.up_edge)}">edge ${esc(upEdge)}</span><br>
+          <span class="muted">|dif| ${esc(upMad)}</span>
+        </td>
+        <td class="share-kv">${gainCell}</td>
+        <td class="share-kv">${finalCell}</td>
+      </tr>`;
+    }).join("");
+  }
+
+  function renderSarBoards() {
+    renderSarBoard("near");
+    renderSarBoard("flip");
+  }
+
+  function renderSarStatus() {
+    const box = $("sarErrorBox");
+    const loading = $("sarLoading");
+    if (box) {
+      if (sar.error) {
+        box.textContent = sar.error;
+        box.classList.remove("hidden");
+      } else {
+        box.classList.add("hidden");
+        box.textContent = "";
+      }
+    }
+    if (loading) {
+      if (sar.status === "running") {
+        loading.textContent = sar.message || "正在分析…";
+        loading.classList.remove("hidden");
+      } else {
+        loading.classList.add("hidden");
+      }
+    }
+    if (isSarMode()) {
+      if (sar.status === "running") {
+        setLive("busy");
+      } else if (sar.status === "done") {
+        setLive("live");
+      } else if (sar.status === "error") {
+        setLive("idle");
+      } else {
+        setLive(sar.started ? "live" : "idle");
+      }
+      const meta = $("marketMeta");
+      if (meta) meta.textContent = sar.message || "";
+    }
+    if (sar.note) {
+      const hint = $("sarHint");
+      if (hint) hint.textContent = sar.note;
+    }
+  }
+
+  function stopSarPoll() {
+    if (sar.pollTimer) {
+      clearTimeout(sar.pollTimer);
+      sar.pollTimer = 0;
+    }
+  }
+
+  function scheduleSarPoll() {
+    stopSarPoll();
+    sar.pollTimer = setTimeout(() => loadSar(false), POLL_MS);
+  }
+
+  async function loadSar(force) {
+    if (!force && sar.fetching) return;
+    const gen = force ? ++sar.reqGen : sar.reqGen;
+    sar.fetching = true;
+    sar.started = true;
+    sar.error = "";
+    if (!boxHidden($("sarErrorBox"))) $("sarErrorBox").classList.add("hidden");
+
+    const qs = new URLSearchParams();
+    qs.set("start", sar.start);
+    if (sar.end) qs.set("end", sar.end);
+    qs.set("acceleration", String(sar.acceleration));
+    qs.set("maximum", String(sar.maximum));
+    qs.set("signal_type", "long");
+    qs.set("refresh", force ? "1" : "0");
+
+    try {
+      const res = await fetch(`/api/screen/sar/range?${qs}`, { cache: "no-store" });
+      const json = await res.json();
+      if (gen !== sar.reqGen) return;
+      if (!json.ok) {
+        throw new Error(json.error || "请求失败");
+      }
+      applySarPayload(json.data || {});
+      if (sar.status === "running" && isSarMode()) scheduleSarPoll();
+      else stopSarPoll();
+    } catch (err) {
+      if (gen !== sar.reqGen) return;
+      sar.error = err.message || String(err);
+      sar.status = "error";
+      if (isSarMode()) renderSarStatus();
+      stopSarPoll();
+    } finally {
+      if (gen === sar.reqGen) sar.fetching = false;
+    }
+  }
+
+  function applySarPayload(payload) {
+    sar.status = payload.status || "idle";
+    if (payload.status === "done" && payload.data) {
+      sar.error = "";
+      sar.message = "";
+      applySarData(payload.data);
+      if (isSarMode()) {
+        renderSarStatus();
+        renderSarDays();
+        renderSarBoards();
+      }
+      return;
+    }
+    if (payload.status === "error") {
+      sar.error = payload.error || "分析失败";
+      sar.message = "";
+      if (isSarMode()) renderSarStatus();
+      return;
+    }
+    if (payload.status === "running") {
+      if (payload.data) applySarData(payload.data);
+      const progress = payload.progress || {};
+      const done = Number(progress.done || 0);
+      const total = Number(progress.total || 0);
+      const hit = (payload.data && payload.data.result_count) || 0;
+      sar.message = (progress.phase === "gains"
+        ? "正在计算事后最大涨幅…"
+        : total
+          ? `已分析 ${done}/${total}，命中 ${hit}`
+          : "正在准备区间回测…");
+      sar.error = "";
+      if (!isSarMode()) return;
+      const partial = (sar.dayRows || []).length > 0;
+      renderSarStatus();
+      if (partial) setLive("live");
+      else setLive("busy");
+      renderSarDays();
+      renderSarBoards();
+      if (isSarMode()) scheduleSarPoll();
+    }
+  }
+
+  function applySarData(data) {
+    const dayRows = data.days || [];
+    sar.dayRows = dayRows;
+    const allItems = [];
+    for (const day of dayRows) {
+      for (const item of day.items || []) {
+        item._signal_day = day.date;
+        allItems.push(item);
+      }
+    }
+    const parts = partitionSarItems(allItems);
+    sar.nearItems = parts.near;
+    sar.flipItems = parts.flip;
+    sar.nearCount = parts.near.length;
+    sar.flipCount = parts.flip.length;
+    sar.note = data.note || "";
+    sar.updatedAt = data.updated_at || "";
+
+    const valid = sar.dayRows.some((d) => d.date === sar.selectedDate);
+    if (!valid) {
+      const lastDate = sar.dayRows[sar.dayRows.length - 1]?.date || "";
+      let chosen = "";
+      for (let i = sar.dayRows.length - 1; i >= 0; i--) {
+        const d = sar.dayRows[i];
+        if (Number(d.found_count || 0) > 0 && d.date !== lastDate) {
+          chosen = d.date;
+          break;
+        }
+      }
+      if (!chosen) {
+        for (let i = sar.dayRows.length - 1; i >= 0; i--) {
+          const d = sar.dayRows[i];
+          if (Number(d.found_count || 0) > 0) {
+            chosen = d.date;
+            break;
+          }
+        }
+      }
+      if (!chosen) {
+        chosen = lastDate;
+      }
+      sar.selectedDate = chosen;
+    }
+
+    applySelectedSarDay();
+  }
+
+  function startSarAnalysis(force) {
+    syncSarDateInputs();
+    const startEl = $("sarStartDate");
+    const endEl = $("sarEndDate");
+    const afEl = $("sarAfSelect");
+    sar.start = (startEl && startEl.value) || sar.start;
+    sar.end = (endEl && endEl.value) || "";
+    applySarAfPreset((afEl && afEl.value) || sar.afKey);
+    if (!sar.start) {
+      sar.error = "请选择起始日";
+      renderSarStatus();
+      return;
+    }
+    stopSarPoll();
+    sar.error = "";
+    if (force) {
+      sar.dayRows = [];
+      sar.nearItems = [];
+      sar.flipItems = [];
+      sar.nearCount = 0;
+      sar.flipCount = 0;
+      sar.selectedDate = "";
+      sar.status = "running";
+      sar.message = "正在强制重跑…";
+      sar.note = "";
+      renderSarDays();
+      renderSarBoards();
+    } else {
+      sar.status = sar.dayRows.length ? sar.status : "running";
+      sar.message = sar.dayRows.length
+        ? "正在确认缓存…"
+        : "正在准备区间回测…";
+    }
+    renderSarStatus();
+    loadSar(!!force);
+  }
+
+  function restoreSarState() {
+    let restore = "";
+    try {
+      restore = new URLSearchParams(window.location.search).get("restore") || "";
+    } catch (_) {
+      return false;
+    }
+    if (restore !== "sar") return false;
+    let st = null;
+    try {
+      st = JSON.parse(sessionStorage.getItem("orbit:analysis-sar") || "null");
+    } catch (_) {
+      st = null;
+    }
+    if (!st || typeof st !== "object") return false;
+    analysisMode = "sar";
+    if (st.start) sar.start = st.start;
+    if (st.end) sar.end = st.end;
+    if (st.selectedDate) sar.selectedDate = st.selectedDate;
+    if (st.afKey) applySarAfPreset(st.afKey);
+    if (st.sort) sar.sort = st.sort;
+    return true;
+  }
+
+  /* ---------- SAR end ---------- */
+
+  /* ---------- ADX：区间回测（多头交叉 / 即将多头交叉） ---------- */
+
+  function syncAdxDateInputs() {
+    const now = new Date();
+    const today = localIso(now);
+    const twoMonthsAgoDate = new Date(now);
+    twoMonthsAgoDate.setMonth(twoMonthsAgoDate.getMonth() - 2);
+    const twoMonthsAgo = localIso(twoMonthsAgoDate);
+    const startEl = $("adxStartDate");
+    const endEl = $("adxEndDate");
+    if (startEl && adx.start) startEl.value = adx.start;
+    else if (startEl && !startEl.value) startEl.value = twoMonthsAgo;
+    if (endEl && adx.end) endEl.value = adx.end;
+    else if (endEl && !endEl.value) endEl.value = today;
+  }
+
+  function isAdxNearSignal(row) {
+    const signals = Array.isArray(row.adx_signals) ? row.adx_signals : [];
+    const primary = String(row.adx_signal || "");
+    return signals.includes("即将多头交叉") || primary === "即将多头交叉";
+  }
+
+  function isAdxCrossSignal(row) {
+    const signals = Array.isArray(row.adx_signals) ? row.adx_signals : [];
+    const primary = String(row.adx_signal || "");
+    return signals.includes("多头交叉") || primary === "多头交叉";
+  }
+
+  function sortAdxItems(items) {
+    const mode = adx.sort || "default";
+    if (mode === "default") return items || [];
+    const list = [...(items || [])];
+    if (mode === "rank_desc") {
+      list.sort((a, b) => {
+        const diff = compareShareSortValues(a.rank_score, b.rank_score);
+        if (diff) return diff;
+        return String(a.code || "").localeCompare(String(b.code || ""));
+      });
+      return list;
+    }
+    if (mode !== "max_close_gain_desc" && mode !== "max_close_drop_desc") return items || [];
+    list.sort((a, b) => {
+      let diff = 0;
+      if (mode === "max_close_gain_desc") {
+        diff = compareShareSortValues(a.max_close_gain, b.max_close_gain);
+      } else if (mode === "max_close_drop_desc") {
+        const aDrop = shareSortNumber(a.max_close_drop);
+        const bDrop = shareSortNumber(b.max_close_drop);
+        diff = compareShareSortValues(
+          aDrop == null ? null : Math.abs(aDrop),
+          bDrop == null ? null : Math.abs(bDrop)
+        );
+      }
+      if (diff) return diff;
+      return String(a.code || "").localeCompare(String(b.code || ""));
+    });
+    return list;
+  }
+
+  function partitionAdxItems(items) {
+    const near = [];
+    const cross = [];
+    for (const row of sortAdxItems(items)) {
+      if (!row || !row.code) continue;
+      if (isAdxNearSignal(row)) near.push(row);
+      else if (isAdxCrossSignal(row)) cross.push(row);
+    }
+    return { near, cross };
+  }
+
+  function applySelectedAdxDay() {
+    const day = adx.dayRows.find((d) => d.date === adx.selectedDate) || {};
+    const parts = partitionAdxItems(day.items || []);
+    adx.nearItems = parts.near;
+    adx.crossItems = parts.cross;
+    adx.nearCount = parts.near.length;
+    adx.crossCount = parts.cross.length;
+  }
+
+  function renderAdxDays() {
+    const list = $("adxDateList");
+    if (!list) return;
+    if (!adx.dayRows.length) {
+      list.innerHTML = `<div class="share-date-empty">暂无交易日</div>`;
+      return;
+    }
+    list.innerHTML = adx.dayRows
+      .map((day) => {
+        const active = day.date === adx.selectedDate ? " is-active" : "";
+        const n = Number(day.found_count || 0);
+        return `<button type="button" class="share-day${active}" data-date="${esc(day.date)}">
+          <span class="share-day-when">
+            <b>${esc(fmtMd(day.date))}</b>
+            <em>${esc(weekday(day.date))}</em>
+          </span>
+          <span class="share-day-n">${n}</span>
+        </button>`;
+      })
+      .join("");
+  }
+
+  function renderAdxBoard(kind) {
+    const bodyId = kind === "near" ? "adxNearBody" : "adxCrossBody";
+    const items = kind === "near" ? adx.nearItems : adx.crossItems;
+    const title = kind === "near" ? "即将多头交叉" : "多头交叉";
+    const body = $(bodyId);
+    if (!body) return;
+
+    const countEl = body.closest(".judgment-shares-row")?.querySelector(".judgment-shares-row-count");
+    if (countEl) countEl.textContent = items.length;
+
+    if (!items.length) {
+      body.innerHTML = `<tr class="is-empty"><td colspan="12">今天没有${title}股票</td></tr>`;
+      return;
+    }
+
+    body.innerHTML = items.map((row) => {
+      const invalid = row.valid === false || row.judgment_failed === true;
+      const endGain = fmtGainPct(row.end_close_gain);
+      const maxGain = fmtGainPct(row.max_close_gain);
+      const maxDrop = fmtGainPct(row.max_close_drop);
+      const troughDate = row.trough_date ? fmtShortDate(row.trough_date) : "—";
+      const troughClose = Number.isFinite(row.trough_close) ? Number(row.trough_close).toFixed(2) : "—";
+      const downChg = fmtGainPct(row.down_chg);
+      const upChg = fmtGainPct(row.up_chg);
+      const downAccel = Number.isFinite(row.down_accel) ? Number(row.down_accel).toFixed(4) : "—";
+      const upAccel = Number.isFinite(row.up_accel) ? Number(row.up_accel).toFixed(4) : "—";
+      const upEdge = fmtGainPct(row.up_edge);
+      const upMad = fmtGainPct(row.up_mean_abs_dif);
+      const pxLabel = row.extrema_closer === "peak" ? "近峰" : row.extrema_closer === "trough" ? "近谷" : "—";
+      const pxPeak = row.extrema_peak_date
+        ? `${fmtShortDate(row.extrema_peak_date)} @ ${Number.isFinite(row.extrema_peak_price) ? Number(row.extrema_peak_price).toFixed(2) : "—"}`
+        : "—";
+      const pxTrough = row.extrema_trough_date
+        ? `${fmtShortDate(row.extrema_trough_date)} @ ${Number.isFinite(row.extrema_trough_price) ? Number(row.extrema_trough_price).toFixed(2) : "—"}`
+        : "—";
+      const pxGap = fmtGainPct(row.extrema_gap_pct);
+      const pxSpan = fmtGainPct(row.extrema_span_pct);
+      const pxTone = row.extrema_closer === "trough" ? "up" : row.extrema_closer === "peak" ? "down" : "";
+      const boardBeg = row.board_beg ? fmtShortDate(row.board_beg) : "";
+      const boardEnd = row.board_end ? fmtShortDate(row.board_end) : "";
+      const boardSpan = boardBeg && boardEnd ? `${boardBeg} → ${boardEnd}` : "—";
+      const limitUp = Number.isFinite(row.limit_up_count) ? String(row.limit_up_count) : "—";
+      const broken = Number.isFinite(row.broken_count) ? String(row.broken_count) : "—";
+      const closeRank = Number.isFinite(row.close_rank) ? String(row.close_rank) : "—";
+      const closeRankN = Number.isFinite(row.close_rank_n) && row.close_rank_n > 0
+        ? String(row.close_rank_n)
+        : (Number.isFinite(row.close_rank_bars) ? String(row.close_rank_bars) : "480");
+      const endLabel = row.end_date ? fmtShortDate(row.end_date) : "—";
+      const asofLabel = row.asof_end_date ? fmtShortDate(row.asof_end_date) : "—";
+      const asofMaxGain = fmtGainPct(row.asof_max_close_gain);
+      const asofMaxDrop = fmtGainPct(row.asof_max_close_drop);
+      const asofEndGain = fmtGainPct(row.asof_end_close_gain);
+      const gainCell = invalid
+        ? `<span data-tone="down">无效</span><br><span class="muted">交叉未成立</span>`
+        : `<span data-tone="${tone(row.max_close_gain)}">涨 ${maxGain}（${esc(row.max_close_date ? fmtShortDate(row.max_close_date) : "—")}）</span><br>
+          <span data-tone="${tone(row.max_close_drop)}">跌 ${maxDrop}（${esc(row.max_close_drop_date ? fmtShortDate(row.max_close_drop_date) : "—")}）</span><br>
+          <span class="muted">截止 ${endGain}（${esc(endLabel)}）</span>`;
+      const finalCell = invalid
+        ? `<span class="muted">—</span>`
+        : `<span data-tone="${tone(row.asof_max_close_gain)}">涨 ${asofMaxGain}（${esc(row.asof_max_close_date ? fmtShortDate(row.asof_max_close_date) : "—")}）</span><br>
+          <span data-tone="${tone(row.asof_max_close_drop)}">跌 ${asofMaxDrop}（${esc(row.asof_max_close_drop_date ? fmtShortDate(row.asof_max_close_drop_date) : "—")}）</span><br>
+          <span class="muted">截止 ${asofEndGain}（${esc(asofLabel)}）</span>`;
+      return `<tr class="is-row is-clickable${invalid ? " is-invalid" : ""}" data-code="${esc(row.code)}" data-name="${esc(row.name || row.code)}" title="${esc(row.name || row.code)} 点击查看公司详情">
+        <td>
+          <div class="share-name"><strong>${esc(row.name || row.code)}</strong></div>
+          <div class="share-code">${esc(row.code)}</div>
+        </td>
+        <td class="num" data-tone="${scoreTone(row.rank_score)}"><strong>${fmtRank(row.rank_score)}</strong></td>
+        <td class="share-kv">
+          <span data-tone="${pxTone}"><strong>${esc(pxLabel)}</strong></span><br>
+          <span class="muted">峰 ${esc(pxPeak)}</span><br>
+          <span class="muted">谷 ${esc(pxTrough)}</span><br>
+          <span class="muted">差 ${esc(pxGap)} · 距 ${esc(pxSpan)}</span>
+        </td>
+        <td class="num">
+          <span>涨停 ${esc(limitUp)}</span><br>
+          <span class="muted">炸板 ${esc(broken)}</span><br>
+          <span class="muted">${esc(boardSpan)}</span>
+        </td>
+        <td class="num">
+          <strong>${esc(closeRank)}</strong><br>
+          <span class="muted">/ ${esc(closeRankN)}</span>
+        </td>
+        <td>
+          <div class="share-kv">${esc(row.beg || "—")} → ${esc(row.end || "—")}</div>
+          <div class="share-kv muted">${Number(row.count || 0)} 日</div>
+        </td>
+        <td class="share-kv">${troughDate}<br>${troughClose}</td>
+        <td class="num">
+          <span data-tone="${tone(row.down_chg)}">${esc(downChg)}</span><br>
+          <span class="muted" data-tone="${tone(row.down_accel)}">加速 ${esc(downAccel)}</span>
+        </td>
+        <td class="num">
+          <span data-tone="${tone(row.up_chg)}">${esc(upChg)}</span><br>
+          <span class="muted" data-tone="${tone(row.up_accel)}">加速 ${esc(upAccel)}</span>
+        </td>
+        <td class="num">
+          <span data-tone="${tone(row.up_edge)}">edge ${esc(upEdge)}</span><br>
+          <span class="muted">|dif| ${esc(upMad)}</span>
+        </td>
+        <td class="share-kv">${gainCell}</td>
+        <td class="share-kv">${finalCell}</td>
+      </tr>`;
+    }).join("");
+  }
+
+  function renderAdxBoards() {
+    renderAdxBoard("near");
+    renderAdxBoard("cross");
+  }
+
+  function renderAdxStatus() {
+    const box = $("adxErrorBox");
+    const loading = $("adxLoading");
+    if (box) {
+      if (adx.error) {
+        box.textContent = adx.error;
+        box.classList.remove("hidden");
+      } else {
+        box.classList.add("hidden");
+        box.textContent = "";
+      }
+    }
+    if (loading) {
+      if (adx.status === "running") {
+        loading.textContent = adx.message || "正在分析…";
+        loading.classList.remove("hidden");
+      } else {
+        loading.classList.add("hidden");
+      }
+    }
+    if (isAdxMode()) {
+      if (adx.status === "running") {
+        setLive("busy");
+      } else if (adx.status === "done") {
+        setLive("live");
+      } else if (adx.status === "error") {
+        setLive("idle");
+      } else {
+        setLive(adx.started ? "live" : "idle");
+      }
+      const meta = $("marketMeta");
+      if (meta) meta.textContent = adx.message || "";
+    }
+    if (adx.note) {
+      const hint = $("adxHint");
+      if (hint) hint.textContent = adx.note;
+    }
+  }
+
+  function stopAdxPoll() {
+    if (adx.pollTimer) {
+      clearTimeout(adx.pollTimer);
+      adx.pollTimer = 0;
+    }
+  }
+
+  function scheduleAdxPoll() {
+    stopAdxPoll();
+    adx.pollTimer = setTimeout(() => loadAdx(false), POLL_MS);
+  }
+
+  async function loadAdx(force) {
+    if (!force && adx.fetching) return;
+    const gen = force ? ++adx.reqGen : adx.reqGen;
+    adx.fetching = true;
+    adx.started = true;
+    adx.error = "";
+    if (!boxHidden($("adxErrorBox"))) $("adxErrorBox").classList.add("hidden");
+
+    const qs = new URLSearchParams();
+    qs.set("start", adx.start);
+    if (adx.end) qs.set("end", adx.end);
+    qs.set("period", String(adx.period));
+    qs.set("signal_type", "long");
+    qs.set("refresh", force ? "1" : "0");
+
+    try {
+      const res = await fetch(`/api/screen/adx/range?${qs}`, { cache: "no-store" });
+      const json = await res.json();
+      if (gen !== adx.reqGen) return;
+      if (!json.ok) {
+        throw new Error(json.error || "请求失败");
+      }
+      applyAdxPayload(json.data || {});
+      if (adx.status === "running" && isAdxMode()) scheduleAdxPoll();
+      else stopAdxPoll();
+    } catch (err) {
+      if (gen !== adx.reqGen) return;
+      adx.error = err.message || String(err);
+      adx.status = "error";
+      if (isAdxMode()) renderAdxStatus();
+      stopAdxPoll();
+    } finally {
+      if (gen === adx.reqGen) adx.fetching = false;
+    }
+  }
+
+  function applyAdxPayload(payload) {
+    adx.status = payload.status || "idle";
+    if (payload.status === "done" && payload.data) {
+      adx.error = "";
+      adx.message = "";
+      applyAdxData(payload.data);
+      if (isAdxMode()) {
+        renderAdxStatus();
+        renderAdxDays();
+        renderAdxBoards();
+      }
+      return;
+    }
+    if (payload.status === "error") {
+      adx.error = payload.error || "分析失败";
+      adx.message = "";
+      if (isAdxMode()) renderAdxStatus();
+      return;
+    }
+    if (payload.status === "running") {
+      if (payload.data) applyAdxData(payload.data);
+      const progress = payload.progress || {};
+      const done = Number(progress.done || 0);
+      const total = Number(progress.total || 0);
+      const hit = (payload.data && payload.data.result_count) || 0;
+      adx.message = (progress.phase === "gains"
+        ? "正在计算事后最大涨幅…"
+        : total
+          ? `已分析 ${done}/${total}，命中 ${hit}`
+          : "正在准备区间回测…");
+      adx.error = "";
+      if (!isAdxMode()) return;
+      const partial = (adx.dayRows || []).length > 0;
+      renderAdxStatus();
+      if (partial) setLive("live");
+      else setLive("busy");
+      renderAdxDays();
+      renderAdxBoards();
+      if (isAdxMode()) scheduleAdxPoll();
+    }
+  }
+
+  function applyAdxData(data) {
+    const dayRows = data.days || [];
+    adx.dayRows = dayRows;
+    const allItems = [];
+    for (const day of dayRows) {
+      for (const item of day.items || []) {
+        item._signal_day = day.date;
+        allItems.push(item);
+      }
+    }
+    const parts = partitionAdxItems(allItems);
+    adx.nearItems = parts.near;
+    adx.crossItems = parts.cross;
+    adx.nearCount = parts.near.length;
+    adx.crossCount = parts.cross.length;
+    adx.note = data.note || "";
+    adx.updatedAt = data.updated_at || "";
+
+    const valid = adx.dayRows.some((d) => d.date === adx.selectedDate);
+    if (!valid) {
+      const lastDate = adx.dayRows[adx.dayRows.length - 1]?.date || "";
+      let chosen = "";
+      for (let i = adx.dayRows.length - 1; i >= 0; i--) {
+        const d = adx.dayRows[i];
+        if (Number(d.found_count || 0) > 0 && d.date !== lastDate) {
+          chosen = d.date;
+          break;
+        }
+      }
+      if (!chosen) {
+        for (let i = adx.dayRows.length - 1; i >= 0; i--) {
+          const d = adx.dayRows[i];
+          if (Number(d.found_count || 0) > 0) {
+            chosen = d.date;
+            break;
+          }
+        }
+      }
+      if (!chosen) {
+        chosen = lastDate;
+      }
+      adx.selectedDate = chosen;
+    }
+
+    applySelectedAdxDay();
+  }
+
+  function startAdxAnalysis(force) {
+    syncAdxDateInputs();
+    const startEl = $("adxStartDate");
+    const endEl = $("adxEndDate");
+    const periodEl = $("adxPeriodSelect");
+    adx.start = (startEl && startEl.value) || adx.start;
+    adx.end = (endEl && endEl.value) || "";
+    applyAdxPeriod((periodEl && periodEl.value) || adx.period);
+    if (!adx.start) {
+      adx.error = "请选择起始日";
+      renderAdxStatus();
+      return;
+    }
+    stopAdxPoll();
+    adx.error = "";
+    if (force) {
+      adx.dayRows = [];
+      adx.nearItems = [];
+      adx.crossItems = [];
+      adx.nearCount = 0;
+      adx.crossCount = 0;
+      adx.selectedDate = "";
+      adx.status = "running";
+      adx.message = "正在强制重跑…";
+      adx.note = "";
+      renderAdxDays();
+      renderAdxBoards();
+    } else {
+      adx.status = adx.dayRows.length ? adx.status : "running";
+      adx.message = adx.dayRows.length
+        ? "正在确认缓存…"
+        : "正在准备区间回测…";
+    }
+    renderAdxStatus();
+    loadAdx(!!force);
+  }
+
+  function restoreAdxState() {
+    let restore = "";
+    try {
+      restore = new URLSearchParams(window.location.search).get("restore") || "";
+    } catch (_) {
+      return false;
+    }
+    if (restore !== "adx") return false;
+    let st = null;
+    try {
+      st = JSON.parse(sessionStorage.getItem("orbit:analysis-adx") || "null");
+    } catch (_) {
+      st = null;
+    }
+    if (!st || typeof st !== "object") return false;
+    analysisMode = "adx";
+    if (st.start) adx.start = st.start;
+    if (st.end) adx.end = st.end;
+    if (st.selectedDate) adx.selectedDate = st.selectedDate;
+    if (st.period != null) applyAdxPeriod(st.period);
+    if (st.sort) adx.sort = st.sort;
+    return true;
+  }
+
+  /* ---------- ADX end ---------- */
+
   /* ---------- 成交量异常：区间 z 扫描 ---------- */
 
   function syncVolumeDateInputs() {
@@ -2252,7 +3368,459 @@
     return true;
   }
 
-  /* ---------- 成交量异常 end ---------- */
+  /* ---------- 前低/前高贴近 ---------- */
+
+  function syncLowestDateInputs() {
+    const now = new Date();
+    const today = localIso(now);
+    const monthAgoDate = new Date(now);
+    monthAgoDate.setDate(monthAgoDate.getDate() - 30);
+    const monthAgo = localIso(monthAgoDate);
+    const startEl = $("lowestStartDate");
+    const endEl = $("lowestEndDate");
+    if (startEl && lowest.start) startEl.value = lowest.start;
+    else if (startEl && !startEl.value) startEl.value = monthAgo;
+    if (endEl && lowest.end) endEl.value = lowest.end;
+    else if (endEl && !endEl.value) endEl.value = today;
+  }
+
+  function fmtDistRel(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    return `${(n * 100).toFixed(2)}%`;
+  }
+
+  function fmtPx(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    return n.toFixed(2);
+  }
+
+  function lowestDetail(row, kind) {
+    if (!row) return null;
+    const nested = kind === "peak" ? row.peak : row.trough;
+    return nested || row;
+  }
+
+  /** 取贴谷/贴峰对应侧门控（仅前低/前高间隔） */
+  function lowestGateSide(row, kind) {
+    const gate = row?.gate || {};
+    const side = kind === "peak" ? gate.peak : gate.trough;
+    const a = side?.a_prior || {};
+    return {
+      aPassed: Boolean(a.passed ?? side?.passed),
+      sessions: a.sessions,
+      noPrior: Boolean(a.no_prior),
+      priorDate: a.prior_date || "",
+    };
+  }
+
+  function fmtGateSessions(info, kind) {
+    if (!info?.aPassed) return "—";
+    const n = Number(info.sessions);
+    if (!Number.isFinite(n)) return "✓";
+    const tag = info.noPrior
+      ? kind === "peak"
+        ? "未见更高"
+        : "未见更低"
+      : "";
+    return tag ? `✓ ${n}日 · ${tag}` : `✓ ${n}日`;
+  }
+
+  function gateSessionsTitle(info, kind) {
+    if (!info) return "";
+    const label = kind === "peak" ? "前高" : "前低";
+    if (!info.aPassed) return `未过门控（${label}间隔 ≥ 60）`;
+    const n = Number(info.sessions);
+    const prior = info.priorDate ? ` · ${label}日 ${info.priorDate}` : "";
+    if (info.noPrior) {
+      return `门控：样本内未见更${kind === "peak" ? "高" : "低"} · sessions=${n}`;
+    }
+    return `门控：距最近更${kind === "peak" ? "高" : "低"} ${n} 个交易日${prior}`;
+  }
+
+  function sortLowestItems(items, kind) {
+    const mode = lowest.sort || "dist_asc";
+    const list = [...(items || [])];
+    const detailOf = (row) => lowestDetail(row, kind) || row;
+    list.sort((a, b) => {
+      const da = detailOf(a);
+      const db = detailOf(b);
+      if (mode === "span_desc") {
+        const diff = compareShareSortValues(da.span_days, db.span_days);
+        if (diff) return diff;
+      } else if (mode === "gap_desc") {
+        const diff = compareShareSortValues(da.gap_max, db.gap_max);
+        if (diff) return diff;
+      } else if (mode === "score_desc") {
+        const diff = compareShareSortValues(da.score, db.score);
+        if (diff) return diff;
+      } else {
+        // dist_asc
+        const av = shareSortNumber(da.dist_rel);
+        const bv = shareSortNumber(db.dist_rel);
+        if (av == null && bv == null) {
+          /* keep */
+        } else if (av == null) return 1;
+        else if (bv == null) return -1;
+        else if (av !== bv) return av - bv;
+      }
+      return String(a.code || "").localeCompare(String(b.code || ""));
+    });
+    return list;
+  }
+
+  function applySelectedLowestDay() {
+    const day = lowest.dayRows.find((d) => d.date === lowest.selectedDate) || {};
+    lowest.troughItems = sortLowestItems(day.trough || [], "trough");
+    lowest.peakItems = sortLowestItems(day.peak || [], "peak");
+    lowest.troughCount = lowest.troughItems.length;
+    lowest.peakCount = lowest.peakItems.length;
+    lowest.hitCount = Number(day.hit_count || 0);
+    lowest.bothCount = Number(day.both_count || 0);
+  }
+
+  function renderLowestDays() {
+    const list = $("lowestDateList");
+    if (!list) return;
+    if (!lowest.dayRows.length) {
+      list.innerHTML = `<div class="muted share-day-empty">暂无交易日</div>`;
+      return;
+    }
+    list.innerHTML = lowest.dayRows
+      .map((day) => {
+        const active = day.date === lowest.selectedDate ? " is-active" : "";
+        const n = Number(day.hit_count || 0);
+        return `<button type="button" class="share-day${active}" data-date="${esc(
+          day.date
+        )}" role="option" aria-selected="${day.date === lowest.selectedDate ? "true" : "false"}">
+          <span class="share-day-label">
+            <b>${esc(fmtMd(day.date))}</b>
+            <em>${esc(weekday(day.date))}</em>
+          </span>
+          <span class="share-day-n">${n}</span>
+        </button>`;
+      })
+      .join("");
+  }
+
+  function renderLowestBoard(kind) {
+    const bodyId = kind === "peak" ? "lowestPeakBody" : "lowestTroughBody";
+    const items = kind === "peak" ? lowest.peakItems : lowest.troughItems;
+    const title = kind === "peak" ? "贴峰" : "贴谷";
+    const body = $(bodyId);
+    if (!body) return;
+
+    const countEl = body.closest(".judgment-shares-row")?.querySelector(".judgment-shares-row-count");
+    if (countEl) countEl.textContent = items.length;
+
+    if (!items.length) {
+      body.innerHTML = `<tr class="is-empty"><td colspan="8">今天没有${title}股票</td></tr>`;
+      return;
+    }
+
+    body.innerHTML = items
+      .map((row) => {
+        const detail = lowestDetail(row, kind) || {};
+        const gateInfo = lowestGateSide(row, kind);
+        const gateA = fmtGateSessions(gateInfo, kind);
+        const ref = detail.ref || row.ref || "—";
+        const refPrice = fmtPx(detail.ref_price ?? row.ref_price);
+        const exDate = detail.date || row.extrema_date || "";
+        const exPrice = fmtPx(detail.price ?? row.extrema_price);
+        const dist = fmtDistRel(detail.dist_rel ?? row.dist_rel);
+        const leftSpan =
+          detail.left_span != null
+            ? String(detail.left_span)
+            : row.left_span != null
+              ? String(row.left_span)
+              : "—";
+        const rightSpan =
+          detail.right_span != null
+            ? String(detail.right_span)
+            : row.right_span != null
+              ? String(row.right_span)
+              : "—";
+        const leftGap = fmtDistRel(detail.left_gap ?? row.left_gap);
+        const rightGap = fmtDistRel(detail.right_gap ?? row.right_gap);
+        const leftDate = detail.left_date || row.left_date || "—";
+        const rightDate = detail.right_date || row.right_date || "—";
+        const score =
+          detail.score != null
+            ? Number(detail.score).toFixed(1)
+            : row.score != null
+              ? Number(row.score).toFixed(1)
+              : "—";
+        const gapTitle = `左对侧 ${leftDate} · 右对侧 ${rightDate}`;
+        return `<tr class="is-row is-clickable" data-code="${esc(row.code)}" data-name="${esc(
+          row.name || row.code
+        )}" title="${esc(row.name || row.code)} 点击查看公司详情">
+        <td>
+          <div class="share-name"><strong>${esc(row.name || row.code)}</strong></div>
+          <div class="share-code">${esc(row.code)}</div>
+        </td>
+        <td class="num${gateInfo.aPassed ? " is-gate-pass" : " muted"}" title="${esc(
+          gateSessionsTitle(gateInfo, kind)
+        )}">${esc(gateA)}</td>
+        <td class="num"><strong>${esc(dist)}</strong></td>
+        <td class="share-kv">
+          <strong>${esc(ref)}</strong><br>
+          <span class="muted">${esc(refPrice)}</span>
+        </td>
+        <td class="share-kv">
+          <strong>${esc(exDate ? fmtShortDate(exDate) : "—")}</strong><br>
+          <span class="muted">${esc(exPrice)}</span>
+        </td>
+        <td class="num share-kv">
+          <span>左 ${esc(leftSpan)}</span><br>
+          <span class="muted">右 ${esc(rightSpan)}</span>
+        </td>
+        <td class="num share-kv" title="${esc(gapTitle)}">
+          <span>左 ${esc(leftGap)}</span><br>
+          <span class="muted">右 ${esc(rightGap)}</span>
+        </td>
+        <td class="num">${esc(score)}</td>
+      </tr>`;
+      })
+      .join("");
+  }
+
+  function renderLowestBoards() {
+    renderLowestBoard("trough");
+    renderLowestBoard("peak");
+  }
+
+  function renderLowestStatus() {
+    const box = $("lowestErrorBox");
+    const loading = $("lowestLoading");
+    if (box) {
+      if (lowest.error) {
+        box.textContent = lowest.error;
+        box.classList.remove("hidden");
+      } else {
+        box.classList.add("hidden");
+        box.textContent = "";
+      }
+    }
+    if (loading) {
+      if (lowest.status === "running") {
+        loading.textContent = lowest.message || "正在分析…";
+        loading.classList.remove("hidden");
+      } else {
+        loading.classList.add("hidden");
+      }
+    }
+    if (isLowestMode()) {
+      if (lowest.status === "running") {
+        setLive("busy");
+      } else if (lowest.status === "done") {
+        setLive("live");
+      } else if (lowest.status === "error") {
+        setLive("idle");
+      } else {
+        setLive(lowest.started ? "live" : "idle");
+      }
+      const meta = $("marketMeta");
+      if (meta) meta.textContent = lowest.message || "";
+      const summaryBar = $("summaryBar");
+      if (summaryBar && lowest.status === "done") {
+        summaryBar.innerHTML = `
+          <span>命中 <b>${lowest.hitCount || 0}</b></span>
+          <span>贴谷 <b>${lowest.troughCount || 0}</b></span>
+          <span>贴峰 <b>${lowest.peakCount || 0}</b></span>
+          <span>双贴 <b>${lowest.bothCount || 0}</b></span>`;
+      }
+    }
+    if (lowest.note) {
+      const hint = $("lowestHint");
+      if (hint) hint.textContent = lowest.note;
+    }
+  }
+
+  function stopLowestPoll() {
+    if (lowest.pollTimer) {
+      clearTimeout(lowest.pollTimer);
+      lowest.pollTimer = 0;
+    }
+  }
+
+  function scheduleLowestPoll() {
+    stopLowestPoll();
+    lowest.pollTimer = setTimeout(() => loadLowest(false), POLL_MS);
+  }
+
+  async function loadLowest(force) {
+    if (!force && lowest.fetching) return;
+    const gen = force ? ++lowest.reqGen : lowest.reqGen;
+    lowest.fetching = true;
+    lowest.started = true;
+    lowest.error = "";
+    if (!boxHidden($("lowestErrorBox"))) $("lowestErrorBox").classList.add("hidden");
+
+    const qs = new URLSearchParams();
+    qs.set("start", lowest.start);
+    if (lowest.end) qs.set("end", lowest.end);
+    qs.set("threshold", String(lowest.threshold));
+    qs.set("side", String(lowest.side || LOWEST_SIDE_DEFAULT));
+    qs.set("refresh", force ? "1" : "0");
+
+    try {
+      const res = await fetch(`/api/screen/lowest?${qs}`, { cache: "no-store" });
+      const json = await res.json();
+      if (gen !== lowest.reqGen) return;
+      if (!json.ok) {
+        throw new Error(json.error || "请求失败");
+      }
+      applyLowestPayload(json.data || {});
+      if (lowest.status === "running" && isLowestMode()) scheduleLowestPoll();
+      else stopLowestPoll();
+    } catch (err) {
+      if (gen !== lowest.reqGen) return;
+      lowest.error = err.message || String(err);
+      lowest.status = "error";
+      if (isLowestMode()) renderLowestStatus();
+      stopLowestPoll();
+    } finally {
+      if (gen === lowest.reqGen) lowest.fetching = false;
+    }
+  }
+
+  function applyLowestPayload(payload) {
+    lowest.status = payload.status || "idle";
+    if (payload.status === "done" && payload.data) {
+      lowest.error = "";
+      lowest.message = "";
+      applyLowestData(payload.data);
+      if (isLowestMode()) {
+        renderLowestStatus();
+        renderLowestDays();
+        renderLowestBoards();
+      }
+      return;
+    }
+    if (payload.status === "error") {
+      lowest.error = payload.error || "分析失败";
+      lowest.message = "";
+      if (isLowestMode()) renderLowestStatus();
+      return;
+    }
+    if (payload.status === "running") {
+      if (payload.data) applyLowestData(payload.data);
+      const progress = payload.progress || {};
+      const done = Number(progress.done || 0);
+      const total = Number(progress.total || 0);
+      const hitN = (payload.data && payload.data.hit_count) || 0;
+      lowest.message = total
+        ? `已分析 ${done}/${total}，命中 ${hitN}`
+        : payload.message || "正在准备前低扫描…";
+      lowest.error = "";
+      if (!isLowestMode()) return;
+      const partial = (lowest.dayRows || []).length > 0;
+      renderLowestStatus();
+      if (partial) setLive("live");
+      else setLive("busy");
+      renderLowestDays();
+      renderLowestBoards();
+      if (isLowestMode()) scheduleLowestPoll();
+    }
+  }
+
+  function applyLowestData(data) {
+    const dayRows = data.days || [];
+    lowest.dayRows = dayRows;
+    lowest.note = data.note || "";
+    lowest.updatedAt = data.updated_at || "";
+
+    const valid = lowest.dayRows.some((d) => d.date === lowest.selectedDate);
+    if (!valid) {
+      let chosen = "";
+      for (let i = lowest.dayRows.length - 1; i >= 0; i--) {
+        const d = lowest.dayRows[i];
+        if (Number(d.hit_count || 0) > 0) {
+          chosen = d.date;
+          break;
+        }
+      }
+      if (!chosen) {
+        chosen = lowest.dayRows[lowest.dayRows.length - 1]?.date || "";
+      }
+      lowest.selectedDate = chosen;
+    }
+    applySelectedLowestDay();
+  }
+
+  function startLowestAnalysis(force) {
+    syncLowestDateInputs();
+    const startEl = $("lowestStartDate");
+    const endEl = $("lowestEndDate");
+    const thrEl = $("lowestThresholdSelect");
+    const sideEl = $("lowestSideSelect");
+    const sortEl = $("lowestSortSelect");
+    lowest.start = (startEl && startEl.value) || lowest.start;
+    lowest.end = (endEl && endEl.value) || "";
+    lowest.threshold =
+      Number((thrEl && thrEl.value) || lowest.threshold) || LOWEST_THRESHOLD_DEFAULT;
+    lowest.side = (sideEl && sideEl.value) || lowest.side || LOWEST_SIDE_DEFAULT;
+    lowest.sort = (sortEl && sortEl.value) || lowest.sort || "dist_asc";
+    if (!lowest.start) {
+      lowest.error = "请选择起始日";
+      renderLowestStatus();
+      return;
+    }
+    stopLowestPoll();
+    lowest.error = "";
+    if (force) {
+      lowest.dayRows = [];
+      lowest.troughItems = [];
+      lowest.peakItems = [];
+      lowest.troughCount = 0;
+      lowest.peakCount = 0;
+      lowest.hitCount = 0;
+      lowest.bothCount = 0;
+      lowest.selectedDate = "";
+      lowest.status = "running";
+      lowest.message = "正在强制重跑…";
+      lowest.note = "";
+      renderLowestDays();
+      renderLowestBoards();
+    } else {
+      lowest.status = lowest.dayRows.length ? lowest.status : "running";
+      lowest.message = lowest.dayRows.length
+        ? "正在确认缓存…"
+        : "正在准备区间扫描…";
+    }
+    renderLowestStatus();
+    loadLowest(!!force);
+  }
+
+  function restoreLowestState() {
+    let restore = "";
+    try {
+      restore = new URLSearchParams(window.location.search).get("restore") || "";
+    } catch (_) {
+      return false;
+    }
+    if (restore !== "lowest") return false;
+    let st = null;
+    try {
+      st = JSON.parse(sessionStorage.getItem("orbit:analysis-lowest") || "null");
+    } catch (_) {
+      st = null;
+    }
+    if (!st || typeof st !== "object") return false;
+    analysisMode = "lowest";
+    if (st.start) lowest.start = st.start;
+    if (st.end) lowest.end = st.end;
+    if (st.selectedDate) lowest.selectedDate = st.selectedDate;
+    if (st.threshold != null) {
+      lowest.threshold = Number(st.threshold) || LOWEST_THRESHOLD_DEFAULT;
+    }
+    if (st.side) lowest.side = st.side;
+    if (st.sort) lowest.sort = st.sort;
+    return true;
+  }
+
+  /* ---------- 前低/前高贴近 end ---------- */
 
   function applyIndustryData(data) {
     industry.dayRows = data.days || [];
@@ -2403,7 +3971,10 @@
   function bindEvents() {
     $("refreshBtn").addEventListener("click", () => {
       if (isSharesMode()) startSharesAnalysis(true);
+      else if (isSarMode()) startSarAnalysis(true);
+      else if (isAdxMode()) startAdxAnalysis(true);
       else if (isVolumeMode()) startVolumeAnalysis(true);
+      else if (isLowestMode()) startLowestAnalysis(true);
       else if (isLimitMode()) loadLimit(true);
       else loadIndustry(true);
     });
@@ -2580,6 +4151,176 @@
       });
     });
 
+    const sarRefreshBtn = $("sarRefreshBtn");
+    if (sarRefreshBtn) {
+      sarRefreshBtn.addEventListener("click", () => {
+        startSarAnalysis(false);
+      });
+    }
+
+    const sarStartDate = $("sarStartDate");
+    if (sarStartDate) {
+      sarStartDate.addEventListener("change", (ev) => {
+        sar.start = ev.target.value || "";
+      });
+    }
+    const sarEndDate = $("sarEndDate");
+    if (sarEndDate) {
+      sarEndDate.addEventListener("change", (ev) => {
+        sar.end = ev.target.value || "";
+      });
+    }
+
+    const sarAfSelect = $("sarAfSelect");
+    if (sarAfSelect) {
+      sarAfSelect.value = sar.afKey;
+      sarAfSelect.addEventListener("change", (ev) => {
+        applySarAfPreset(ev.target.value);
+      });
+    }
+
+    const sarSortSelect = $("sarSortSelect");
+    if (sarSortSelect) {
+      sarSortSelect.value = sar.sort;
+      sarSortSelect.addEventListener("change", (ev) => {
+        sar.sort = ev.target.value || "default";
+        applySelectedSarDay();
+        renderSarBoards();
+      });
+    }
+
+    const sarDateList = $("sarDateList");
+    if (sarDateList) {
+      sarDateList.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("button[data-date]");
+        if (!btn) return;
+        const date = btn.dataset.date;
+        if (!date || date === sar.selectedDate) return;
+        sar.selectedDate = date;
+        applySelectedSarDay();
+        renderSarDays();
+        renderSarBoards();
+      });
+    }
+
+    ["sarNearBody", "sarFlipBody"].forEach((id) => {
+      const body = $(id);
+      if (!body) return;
+      body.addEventListener("click", (ev) => {
+        const tr = ev.target.closest("tr.is-row");
+        if (!tr) return;
+        const code = (tr.dataset.code || "").trim();
+        if (!code) return;
+        const name = tr.dataset.name || code;
+        try {
+          const sEl = $("sarStartDate");
+          const eEl = $("sarEndDate");
+          sessionStorage.setItem(
+            "orbit:analysis-sar",
+            JSON.stringify({
+              start: (sEl && sEl.value) || sar.start || "",
+              end: (eEl && eEl.value) || sar.end || "",
+              selectedDate: sar.selectedDate || "",
+              afKey: sar.afKey || SAR_AF_DEFAULT.key,
+              sort: sar.sort || "default",
+            })
+          );
+        } catch (_) {}
+        const url = `/company?${new URLSearchParams({
+          code,
+          name,
+          from: "analysis-sar",
+        }).toString()}`;
+        if (ev.metaKey || ev.ctrlKey) window.open(url, "_blank");
+        else window.location.href = url;
+      });
+    });
+
+    const adxRefreshBtn = $("adxRefreshBtn");
+    if (adxRefreshBtn) {
+      adxRefreshBtn.addEventListener("click", () => {
+        startAdxAnalysis(false);
+      });
+    }
+
+    const adxStartDate = $("adxStartDate");
+    if (adxStartDate) {
+      adxStartDate.addEventListener("change", (ev) => {
+        adx.start = ev.target.value || "";
+      });
+    }
+    const adxEndDate = $("adxEndDate");
+    if (adxEndDate) {
+      adxEndDate.addEventListener("change", (ev) => {
+        adx.end = ev.target.value || "";
+      });
+    }
+
+    const adxPeriodSelect = $("adxPeriodSelect");
+    if (adxPeriodSelect) {
+      adxPeriodSelect.value = String(adx.period);
+      adxPeriodSelect.addEventListener("change", (ev) => {
+        applyAdxPeriod(ev.target.value);
+      });
+    }
+
+    const adxSortSelect = $("adxSortSelect");
+    if (adxSortSelect) {
+      adxSortSelect.value = adx.sort;
+      adxSortSelect.addEventListener("change", (ev) => {
+        adx.sort = ev.target.value || "default";
+        applySelectedAdxDay();
+        renderAdxBoards();
+      });
+    }
+
+    const adxDateList = $("adxDateList");
+    if (adxDateList) {
+      adxDateList.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("button[data-date]");
+        if (!btn) return;
+        const date = btn.dataset.date;
+        if (!date || date === adx.selectedDate) return;
+        adx.selectedDate = date;
+        applySelectedAdxDay();
+        renderAdxDays();
+        renderAdxBoards();
+      });
+    }
+
+    ["adxNearBody", "adxCrossBody"].forEach((id) => {
+      const body = $(id);
+      if (!body) return;
+      body.addEventListener("click", (ev) => {
+        const tr = ev.target.closest("tr.is-row");
+        if (!tr) return;
+        const code = (tr.dataset.code || "").trim();
+        if (!code) return;
+        const name = tr.dataset.name || code;
+        try {
+          const sEl = $("adxStartDate");
+          const eEl = $("adxEndDate");
+          sessionStorage.setItem(
+            "orbit:analysis-adx",
+            JSON.stringify({
+              start: (sEl && sEl.value) || adx.start || "",
+              end: (eEl && eEl.value) || adx.end || "",
+              selectedDate: adx.selectedDate || "",
+              period: adx.period || ADX_PERIOD_DEFAULT,
+              sort: adx.sort || "default",
+            })
+          );
+        } catch (_) {}
+        const url = `/company?${new URLSearchParams({
+          code,
+          name,
+          from: "analysis-adx",
+        }).toString()}`;
+        if (ev.metaKey || ev.ctrlKey) window.open(url, "_blank");
+        else window.location.href = url;
+      });
+    });
+
     const volumeRefreshBtn = $("volumeRefreshBtn");
     if (volumeRefreshBtn) {
       volumeRefreshBtn.addEventListener("click", () => {
@@ -2668,6 +4409,102 @@
           code,
           name,
           from: "analysis-volume",
+        }).toString()}`;
+        if (ev.metaKey || ev.ctrlKey) window.open(url, "_blank");
+        else window.location.href = url;
+      });
+    });
+
+    const lowestRefreshBtn = $("lowestRefreshBtn");
+    if (lowestRefreshBtn) {
+      lowestRefreshBtn.addEventListener("click", () => {
+        startLowestAnalysis(false);
+      });
+    }
+
+    const lowestStartDate = $("lowestStartDate");
+    if (lowestStartDate) {
+      lowestStartDate.addEventListener("change", (ev) => {
+        lowest.start = ev.target.value || "";
+      });
+    }
+    const lowestEndDate = $("lowestEndDate");
+    if (lowestEndDate) {
+      lowestEndDate.addEventListener("change", (ev) => {
+        lowest.end = ev.target.value || "";
+      });
+    }
+
+    const lowestThresholdSelect = $("lowestThresholdSelect");
+    if (lowestThresholdSelect) {
+      lowestThresholdSelect.value = String(lowest.threshold || LOWEST_THRESHOLD_DEFAULT);
+      lowestThresholdSelect.addEventListener("change", (ev) => {
+        lowest.threshold =
+          Number(ev.target.value) || LOWEST_THRESHOLD_DEFAULT;
+      });
+    }
+
+    const lowestSideSelect = $("lowestSideSelect");
+    if (lowestSideSelect) {
+      lowestSideSelect.value = lowest.side || LOWEST_SIDE_DEFAULT;
+      lowestSideSelect.addEventListener("change", (ev) => {
+        lowest.side = ev.target.value || LOWEST_SIDE_DEFAULT;
+      });
+    }
+
+    const lowestSortSelect = $("lowestSortSelect");
+    if (lowestSortSelect) {
+      lowestSortSelect.value = lowest.sort || "dist_asc";
+      lowestSortSelect.addEventListener("change", (ev) => {
+        lowest.sort = ev.target.value || "dist_asc";
+        applySelectedLowestDay();
+        renderLowestBoards();
+      });
+    }
+
+    const lowestDateList = $("lowestDateList");
+    if (lowestDateList) {
+      lowestDateList.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("button[data-date]");
+        if (!btn) return;
+        const date = btn.dataset.date;
+        if (!date || date === lowest.selectedDate) return;
+        lowest.selectedDate = date;
+        applySelectedLowestDay();
+        renderLowestDays();
+        renderLowestBoards();
+        renderLowestStatus();
+      });
+    }
+
+    ["lowestTroughBody", "lowestPeakBody"].forEach((id) => {
+      const body = $(id);
+      if (!body) return;
+      body.addEventListener("click", (ev) => {
+        const tr = ev.target.closest("tr.is-row");
+        if (!tr) return;
+        const code = (tr.dataset.code || "").trim();
+        if (!code) return;
+        const name = tr.dataset.name || code;
+        try {
+          const sEl = $("lowestStartDate");
+          const eEl = $("lowestEndDate");
+          sessionStorage.setItem(
+            "orbit:analysis-lowest",
+            JSON.stringify({
+              start: (sEl && sEl.value) || lowest.start || "",
+              end: (eEl && eEl.value) || lowest.end || "",
+              selectedDate: lowest.selectedDate || "",
+              threshold: lowest.threshold || LOWEST_THRESHOLD_DEFAULT,
+              side: lowest.side || LOWEST_SIDE_DEFAULT,
+              sort: lowest.sort || "dist_asc",
+            })
+          );
+        } catch (_) {}
+        const url = `/company?${new URLSearchParams({
+          code,
+          name,
+          from: "analysis-lowest",
         }).toString()}`;
         if (ev.metaKey || ev.ctrlKey) window.open(url, "_blank");
         else window.location.href = url;
@@ -2767,14 +4604,35 @@
   }
 
   const restoredShares = restoreSharesState();
-  const restoredVolume = !restoredShares && restoreVolumeState();
-  const restoredLimit = !restoredShares && !restoredVolume && restoreLimitState();
+  const restoredSar = !restoredShares && restoreSarState();
+  const restoredAdx = !restoredShares && !restoredSar && restoreAdxState();
+  const restoredVolume =
+    !restoredShares && !restoredSar && !restoredAdx && restoreVolumeState();
+  const restoredLowest =
+    !restoredShares &&
+    !restoredSar &&
+    !restoredAdx &&
+    !restoredVolume &&
+    restoreLowestState();
+  const restoredLimit =
+    !restoredShares &&
+    !restoredSar &&
+    !restoredAdx &&
+    !restoredVolume &&
+    !restoredLowest &&
+    restoreLimitState();
   applyChrome();
   bindEvents();
   window.OrbitPrefetch?.boot("analysis");
-  // MACD / 成交量不自动分析；涨跌停与行业轮动进入即拉
+  // MACD / SAR / ADX / 成交量 / 前低不自动分析；涨跌停与行业轮动进入即拉
   if (restoredLimit) {
     loadLimit(false);
+  } else if (restoredLowest) {
+    startLowestAnalysis(false);
+  } else if (restoredAdx) {
+    startAdxAnalysis(false);
+  } else if (restoredSar) {
+    startSarAnalysis(false);
   } else if (!restoredShares && !restoredVolume) {
     syncStatusUi();
     loadIndustry(false);

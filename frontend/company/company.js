@@ -13530,7 +13530,10 @@ function setupBackLink() {
     },
     screen: { href: "/analysis", label: "返回研判" },
     analysis: { href: "/analysis?restore=shares", label: "返回研判" },
+    "analysis-sar": { href: "/analysis?restore=sar", label: "返回研判" },
+    "analysis-adx": { href: "/analysis?restore=adx", label: "返回研判" },
     "analysis-volume": { href: "/analysis?restore=volume", label: "返回研判" },
+    "analysis-lowest": { href: "/analysis?restore=lowest", label: "返回研判" },
     "analysis-limit": { href: "/analysis?restore=limit", label: "返回研判" },
   };
   const fallback = industry

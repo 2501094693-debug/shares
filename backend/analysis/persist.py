@@ -17,6 +17,11 @@ KIND_SHARES = "shares"
 KIND_MACD = "macd"
 KIND_MACD_RANGE = "macd_range"
 KIND_RATIO = "ratio"
+KIND_LOWEST = "lowest"
+KIND_SAR = "sar"
+KIND_SAR_RANGE = "sar_range"
+KIND_ADX = "adx"
+KIND_ADX_RANGE = "adx_range"
 
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 

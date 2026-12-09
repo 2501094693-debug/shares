@@ -35,7 +35,8 @@ def _iso(value: str) -> str:
 
 
 def _bar_date(bar: dict[str, Any]) -> str:
-    return str(bar.get("time") or "")[:10]
+    """交易日：兼容 fetcher 的 ``time`` 与筛股 parse_bars 的 ``date``。"""
+    return str(bar.get("time") or bar.get("date") or "")[:10]
 
 
 def _find_prior_lower(
