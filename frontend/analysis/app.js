@@ -7,6 +7,8 @@
     "按区间回测 MACD 水下金叉 / 即将水下金叉：涨跌截至 DIF≥DEA 后首个 DIF<DEA；即将金叉未成立则标无效；评分=旧 prior 30%+结构 70%（峰谷距/炒作/收盘排名/近谷）；峰谷区间计涨停/炸板，金叉日收盘看近 480 日排名；点击股票进入公司详情";
   const PAGE_SUB_SAR =
     "按区间回测 SAR 翻多 / 即将翻多：涨跌截至翻多后首个翻空；即将翻多后续未真正翻多则标无效；评分=旧 prior 30%+结构 70%（峰谷距/炒作/收盘排名/近谷）；峰谷区间计涨停/炸板，信号日收盘看近 480 日排名；点击股票进入公司详情";
+  const PAGE_SUB_MA =
+    "按区间回测均线减速贴线 / 即将减速贴线：仅在信号新出现或即将→减速贴线升级日入选；涨跌截至首次 slope≥0（无则最新日）；即将减速贴线后续未真正到位则标无效；峰谷区间计涨停/炸板，信号日收盘看近 480 日排名；点击股票进入公司详情";
   const PAGE_SUB_ADX =
     "按区间回测 ADX +DI/−DI 多头交叉 / 即将多头交叉：涨跌截至 +DI 占优后首个 −DI 占优；即将交叉后续未真正交叉则标无效；评分=旧 prior 30%+结构 70%（峰谷距/炒作/收盘排名/近谷）；峰谷区间计涨停/炸板，信号日收盘看近 480 日排名；点击股票进入公司详情";
   const PAGE_SUB_VOLUME =
@@ -22,6 +24,8 @@
   const SHARE_MACD_DEFAULT = SHARE_MACD_PRESETS[0];
   const SAR_AF_PRESETS = [{ key: "0.02,0.2", acceleration: 0.02, maximum: 0.2 }];
   const SAR_AF_DEFAULT = SAR_AF_PRESETS[0];
+  const MA_SLOPE_PRESETS = [5, 10, 20];
+  const MA_SLOPE_DEFAULT = MA_SLOPE_PRESETS[0];
   const ADX_PERIOD_PRESETS = [14, 10, 20];
   const ADX_PERIOD_DEFAULT = ADX_PERIOD_PRESETS[0];
   const VOLUME_WINDOW_DEFAULT = 60;
@@ -30,7 +34,7 @@
   const LOWEST_SIDE_DEFAULT = "all";
   const LIMIT_DAYS_DEFAULT = 60;
 
-  /** @type {"industry"|"shares"|"sar"|"adx"|"volume"|"limit"|"lowest"} */
+  /** @type {"industry"|"shares"|"sar"|"ma"|"adx"|"volume"|"limit"|"lowest"} */
   let analysisMode = "industry";
 
   const industry = {
@@ -93,6 +97,28 @@
     flipItems: [],
     nearCount: 0,
     flipCount: 0,
+    loading: false,
+    error: "",
+    message: "",
+    note: "",
+    pollTimer: 0,
+    fetching: false,
+    started: false,
+    reqGen: 0,
+  };
+
+  const ma = {
+    status: "idle",
+    start: "",
+    end: "",
+    dayRows: [],
+    selectedDate: "",
+    sort: "default",
+    slopePeriod: MA_SLOPE_DEFAULT,
+    nearItems: [],
+    touchItems: [],
+    nearCount: 0,
+    touchCount: 0,
     loading: false,
     error: "",
     message: "",
@@ -210,6 +236,10 @@
     return analysisMode === "sar";
   }
 
+  function isMaMode() {
+    return analysisMode === "ma";
+  }
+
   function isAdxMode() {
     return analysisMode === "adx";
   }
@@ -251,6 +281,16 @@
     sar.acceleration = preset.acceleration;
     sar.maximum = preset.maximum;
     return preset;
+  }
+
+  function resolveMaSlopePreset(raw) {
+    const n = Number(raw);
+    return MA_SLOPE_PRESETS.includes(n) ? n : MA_SLOPE_DEFAULT;
+  }
+
+  function applyMaSlopePreset(raw) {
+    ma.slopePeriod = resolveMaSlopePreset(raw);
+    return ma.slopePeriod;
   }
 
   function resolveAdxPeriod(raw) {
@@ -412,6 +452,7 @@
   function normalizeAnalysisMode(nextMode) {
     if (nextMode === true || nextMode === "shares") return "shares";
     if (nextMode === "sar") return "sar";
+    if (nextMode === "ma") return "ma";
     if (nextMode === "adx") return "adx";
     if (nextMode === "volume") return "volume";
     if (nextMode === "limit") return "limit";
@@ -435,6 +476,8 @@
       if (shares.started && shares.status === "running") scheduleSharesPoll();
     } else if (isSarMode()) {
       if (sar.started && sar.status === "running") scheduleSarPoll();
+    } else if (isMaMode()) {
+      if (ma.started && ma.status === "running") scheduleMaPoll();
     } else if (isAdxMode()) {
       if (adx.started && adx.status === "running") scheduleAdxPoll();
     } else if (isVolumeMode()) {
@@ -456,6 +499,7 @@
     const limitBoard = $("limitBoard");
     const sharesView = $("sharesView");
     const sarView = $("sarView");
+    const maView = $("maView");
     const adxView = $("adxView");
     const volumeView = $("volumeView");
     const lowestView = $("lowestView");
@@ -466,6 +510,7 @@
     if (limitBoard) limitBoard.classList.toggle("hidden", mode !== "limit");
     if (sharesView) sharesView.classList.toggle("hidden", mode !== "shares");
     if (sarView) sarView.classList.toggle("hidden", mode !== "sar");
+    if (maView) maView.classList.toggle("hidden", mode !== "ma");
     if (adxView) adxView.classList.toggle("hidden", mode !== "adx");
     if (volumeView) volumeView.classList.toggle("hidden", mode !== "volume");
     if (lowestView) lowestView.classList.toggle("hidden", mode !== "lowest");
@@ -491,7 +536,9 @@
           ? PAGE_SUB_SHARES
           : mode === "sar"
             ? PAGE_SUB_SAR
-            : mode === "adx"
+            : mode === "ma"
+              ? PAGE_SUB_MA
+              : mode === "adx"
               ? PAGE_SUB_ADX
               : mode === "volume"
                 ? PAGE_SUB_VOLUME
@@ -504,6 +551,7 @@
     if (mode === "shares") {
       stopPoll();
       stopSarPoll();
+      stopMaPoll();
       stopAdxPoll();
       stopVolumePoll();
       stopLowestPoll();
@@ -511,6 +559,8 @@
       showError("");
       hideInlineBox("sarLoading");
       hideInlineBox("sarErrorBox");
+      hideInlineBox("maLoading");
+      hideInlineBox("maErrorBox");
       hideInlineBox("adxLoading");
       hideInlineBox("adxErrorBox");
       hideInlineBox("volumeLoading");
@@ -525,6 +575,7 @@
     } else if (mode === "sar") {
       stopPoll();
       stopSharesPoll();
+      stopMaPoll();
       stopAdxPoll();
       stopVolumePoll();
       stopLowestPoll();
@@ -532,6 +583,8 @@
       showError("");
       hideInlineBox("shareLoading");
       hideInlineBox("shareErrorBox");
+      hideInlineBox("maLoading");
+      hideInlineBox("maErrorBox");
       hideInlineBox("adxLoading");
       hideInlineBox("adxErrorBox");
       hideInlineBox("volumeLoading");
@@ -543,10 +596,11 @@
       renderSarBoards();
       renderSarStatus();
       if (summaryBar) summaryBar.innerHTML = "";
-    } else if (mode === "adx") {
+    } else if (mode === "ma") {
       stopPoll();
       stopSharesPoll();
       stopSarPoll();
+      stopAdxPoll();
       stopVolumePoll();
       stopLowestPoll();
       showLoading(false);
@@ -555,6 +609,32 @@
       hideInlineBox("shareErrorBox");
       hideInlineBox("sarLoading");
       hideInlineBox("sarErrorBox");
+      hideInlineBox("adxLoading");
+      hideInlineBox("adxErrorBox");
+      hideInlineBox("volumeLoading");
+      hideInlineBox("volumeErrorBox");
+      hideInlineBox("lowestLoading");
+      hideInlineBox("lowestErrorBox");
+      syncMaDateInputs();
+      renderMaDays();
+      renderMaBoards();
+      renderMaStatus();
+      if (summaryBar) summaryBar.innerHTML = "";
+    } else if (mode === "adx") {
+      stopPoll();
+      stopSharesPoll();
+      stopSarPoll();
+      stopMaPoll();
+      stopVolumePoll();
+      stopLowestPoll();
+      showLoading(false);
+      showError("");
+      hideInlineBox("shareLoading");
+      hideInlineBox("shareErrorBox");
+      hideInlineBox("sarLoading");
+      hideInlineBox("sarErrorBox");
+      hideInlineBox("maLoading");
+      hideInlineBox("maErrorBox");
       hideInlineBox("volumeLoading");
       hideInlineBox("volumeErrorBox");
       hideInlineBox("lowestLoading");
@@ -568,6 +648,7 @@
       stopPoll();
       stopSharesPoll();
       stopSarPoll();
+      stopMaPoll();
       stopAdxPoll();
       stopLowestPoll();
       showLoading(false);
@@ -576,6 +657,8 @@
       hideInlineBox("shareErrorBox");
       hideInlineBox("sarLoading");
       hideInlineBox("sarErrorBox");
+      hideInlineBox("maLoading");
+      hideInlineBox("maErrorBox");
       hideInlineBox("adxLoading");
       hideInlineBox("adxErrorBox");
       hideInlineBox("lowestLoading");
@@ -589,6 +672,7 @@
       stopPoll();
       stopSharesPoll();
       stopSarPoll();
+      stopMaPoll();
       stopAdxPoll();
       stopVolumePoll();
       showLoading(false);
@@ -597,6 +681,8 @@
       hideInlineBox("shareErrorBox");
       hideInlineBox("sarLoading");
       hideInlineBox("sarErrorBox");
+      hideInlineBox("maLoading");
+      hideInlineBox("maErrorBox");
       hideInlineBox("adxLoading");
       hideInlineBox("adxErrorBox");
       hideInlineBox("volumeLoading");
@@ -610,6 +696,7 @@
       stopPoll();
       stopSharesPoll();
       stopSarPoll();
+      stopMaPoll();
       stopAdxPoll();
       stopVolumePoll();
       stopLowestPoll();
@@ -617,6 +704,8 @@
       hideInlineBox("shareErrorBox");
       hideInlineBox("sarLoading");
       hideInlineBox("sarErrorBox");
+      hideInlineBox("maLoading");
+      hideInlineBox("maErrorBox");
       hideInlineBox("adxLoading");
       hideInlineBox("adxErrorBox");
       hideInlineBox("volumeLoading");
@@ -627,6 +716,7 @@
     } else {
       stopSharesPoll();
       stopSarPoll();
+      stopMaPoll();
       stopAdxPoll();
       stopVolumePoll();
       stopLowestPoll();
@@ -634,6 +724,8 @@
       hideInlineBox("shareErrorBox");
       hideInlineBox("sarLoading");
       hideInlineBox("sarErrorBox");
+      hideInlineBox("maLoading");
+      hideInlineBox("maErrorBox");
       hideInlineBox("adxLoading");
       hideInlineBox("adxErrorBox");
       hideInlineBox("volumeLoading");
@@ -2483,6 +2575,443 @@
 
   /* ---------- SAR end ---------- */
 
+  /* ---------- 均线：区间回测（减速贴线 / 即将减速贴线） ---------- */
+
+  function syncMaDateInputs() {
+    const now = new Date();
+    const today = localIso(now);
+    const twoMonthsAgoDate = new Date(now);
+    twoMonthsAgoDate.setMonth(twoMonthsAgoDate.getMonth() - 2);
+    const twoMonthsAgo = localIso(twoMonthsAgoDate);
+    const startEl = $("maStartDate");
+    const endEl = $("maEndDate");
+    if (startEl && ma.start) startEl.value = ma.start;
+    else if (startEl && !startEl.value) startEl.value = twoMonthsAgo;
+    if (endEl && ma.end) endEl.value = ma.end;
+    else if (endEl && !endEl.value) endEl.value = today;
+  }
+
+  function isMaNearSignal(row) {
+    const signals = Array.isArray(row.ma_signals)
+      ? row.ma_signals
+      : Array.isArray(row.macd_signals)
+        ? row.macd_signals
+        : [];
+    const primary = String(row.ma_signal || row.macd_signal || "");
+    return signals.includes("即将减速贴线") || primary === "即将减速贴线";
+  }
+
+  function isMaTouchSignal(row) {
+    const signals = Array.isArray(row.ma_signals)
+      ? row.ma_signals
+      : Array.isArray(row.macd_signals)
+        ? row.macd_signals
+        : [];
+    const primary = String(row.ma_signal || row.macd_signal || "");
+    return signals.includes("减速贴线") || primary === "减速贴线";
+  }
+
+  function sortMaItems(items) {
+    const mode = ma.sort || "default";
+    if (mode === "default") return items || [];
+    const list = [...(items || [])];
+    if (mode !== "max_close_gain_desc" && mode !== "max_close_drop_desc") return items || [];
+    list.sort((a, b) => {
+      let diff = 0;
+      if (mode === "max_close_gain_desc") {
+        diff = compareShareSortValues(a.max_close_gain, b.max_close_gain);
+      } else if (mode === "max_close_drop_desc") {
+        const aDrop = shareSortNumber(a.max_close_drop);
+        const bDrop = shareSortNumber(b.max_close_drop);
+        diff = compareShareSortValues(
+          aDrop == null ? null : Math.abs(aDrop),
+          bDrop == null ? null : Math.abs(bDrop)
+        );
+      }
+      if (diff) return diff;
+      return String(a.code || "").localeCompare(String(b.code || ""));
+    });
+    return list;
+  }
+
+  function partitionMaItems(items) {
+    const near = [];
+    const touch = [];
+    for (const row of sortMaItems(items)) {
+      if (!row || !row.code) continue;
+      if (isMaNearSignal(row)) near.push(row);
+      else if (isMaTouchSignal(row)) touch.push(row);
+    }
+    return { near, touch };
+  }
+
+  function applySelectedMaDay() {
+    const day = ma.dayRows.find((d) => d.date === ma.selectedDate) || {};
+    const parts = partitionMaItems(day.items || []);
+    ma.nearItems = parts.near;
+    ma.touchItems = parts.touch;
+    ma.nearCount = parts.near.length;
+    ma.touchCount = parts.touch.length;
+  }
+
+  function renderMaDays() {
+    const list = $("maDateList");
+    if (!list) return;
+    if (!ma.dayRows.length) {
+      list.innerHTML = `<div class="share-date-empty">暂无交易日</div>`;
+      return;
+    }
+    list.innerHTML = ma.dayRows
+      .map((day) => {
+        const active = day.date === ma.selectedDate ? " is-active" : "";
+        const n = Number(day.found_count || 0);
+        return `<button type="button" class="share-day${active}" data-date="${esc(day.date)}">
+          <span class="share-day-when">
+            <b>${esc(fmtMd(day.date))}</b>
+            <em>${esc(weekday(day.date))}</em>
+          </span>
+          <span class="share-day-n">${n}</span>
+        </button>`;
+      })
+      .join("");
+  }
+
+  function renderMaBoard(kind) {
+    const bodyId = kind === "near" ? "maNearBody" : "maTouchBody";
+    const items = kind === "near" ? ma.nearItems : ma.touchItems;
+    const title = kind === "near" ? "即将减速贴线" : "减速贴线";
+    const body = $(bodyId);
+    if (!body) return;
+
+    const countEl = body.closest(".judgment-shares-row")?.querySelector(".judgment-shares-row-count");
+    if (countEl) countEl.textContent = items.length;
+
+    if (!items.length) {
+      body.innerHTML = `<tr class="is-empty"><td colspan="7">今天没有${title}股票</td></tr>`;
+      return;
+    }
+
+    body.innerHTML = items.map((row) => {
+      const invalid = row.valid === false || row.judgment_failed === true;
+      const endGain = fmtGainPct(row.end_close_gain);
+      const maxGain = fmtGainPct(row.max_close_gain);
+      const maxDrop = fmtGainPct(row.max_close_drop);
+      const slopeTxt = Number.isFinite(row.slope) ? Number(row.slope).toFixed(4) : "—";
+      const accelTxt = Number.isFinite(row.accel) ? Number(row.accel).toFixed(4) : "—";
+      const relDiffTxt = Number.isFinite(row.rel_diff)
+        ? `${(Number(row.rel_diff) * 100).toFixed(2)}%`
+        : "—";
+      const pxLabel = row.extrema_closer === "peak" ? "近峰" : row.extrema_closer === "trough" ? "近谷" : "—";
+      const pxPeak = row.extrema_peak_date
+        ? `${fmtShortDate(row.extrema_peak_date)} @ ${Number.isFinite(row.extrema_peak_price) ? Number(row.extrema_peak_price).toFixed(2) : "—"}`
+        : "—";
+      const pxTrough = row.extrema_trough_date
+        ? `${fmtShortDate(row.extrema_trough_date)} @ ${Number.isFinite(row.extrema_trough_price) ? Number(row.extrema_trough_price).toFixed(2) : "—"}`
+        : "—";
+      const pxGap = fmtGainPct(row.extrema_gap_pct);
+      const pxSpan = fmtGainPct(row.extrema_span_pct);
+      const pxTone = row.extrema_closer === "trough" ? "up" : row.extrema_closer === "peak" ? "down" : "";
+      const boardBeg = row.board_beg ? fmtShortDate(row.board_beg) : "";
+      const boardEnd = row.board_end ? fmtShortDate(row.board_end) : "";
+      const boardSpan = boardBeg && boardEnd ? `${boardBeg} → ${boardEnd}` : "—";
+      const limitUp = Number.isFinite(row.limit_up_count) ? String(row.limit_up_count) : "—";
+      const broken = Number.isFinite(row.broken_count) ? String(row.broken_count) : "—";
+      const closeRank = Number.isFinite(row.close_rank) ? String(row.close_rank) : "—";
+      const closeRankN = Number.isFinite(row.close_rank_n) && row.close_rank_n > 0
+        ? String(row.close_rank_n)
+        : (Number.isFinite(row.close_rank_bars) ? String(row.close_rank_bars) : "480");
+      const endLabel = row.end_date ? fmtShortDate(row.end_date) : "—";
+      const asofLabel = row.asof_end_date ? fmtShortDate(row.asof_end_date) : "—";
+      const asofMaxGain = fmtGainPct(row.asof_max_close_gain);
+      const asofMaxDrop = fmtGainPct(row.asof_max_close_drop);
+      const asofEndGain = fmtGainPct(row.asof_end_close_gain);
+      const gainCell = invalid
+        ? `<span data-tone="down">无效</span><br><span class="muted">贴线未成立</span>`
+        : `<span data-tone="${tone(row.max_close_gain)}">涨 ${maxGain}（${esc(row.max_close_date ? fmtShortDate(row.max_close_date) : "—")}）</span><br>
+          <span data-tone="${tone(row.max_close_drop)}">跌 ${maxDrop}（${esc(row.max_close_drop_date ? fmtShortDate(row.max_close_drop_date) : "—")}）</span><br>
+          <span class="muted">截止 ${endGain}（${esc(endLabel)}）</span>`;
+      const finalCell = invalid
+        ? `<span class="muted">—</span>`
+        : `<span data-tone="${tone(row.asof_max_close_gain)}">涨 ${asofMaxGain}（${esc(row.asof_max_close_date ? fmtShortDate(row.asof_max_close_date) : "—")}）</span><br>
+          <span data-tone="${tone(row.asof_max_close_drop)}">跌 ${asofMaxDrop}（${esc(row.asof_max_close_drop_date ? fmtShortDate(row.asof_max_close_drop_date) : "—")}）</span><br>
+          <span class="muted">截止 ${asofEndGain}（${esc(asofLabel)}）</span>`;
+      return `<tr class="is-row is-clickable${invalid ? " is-invalid" : ""}" data-code="${esc(row.code)}" data-name="${esc(row.name || row.code)}" title="${esc(row.name || row.code)} 点击查看公司详情">
+        <td>
+          <div class="share-name"><strong>${esc(row.name || row.code)}</strong></div>
+          <div class="share-code">${esc(row.code)}</div>
+        </td>
+        <td class="share-kv">
+          <span data-tone="${pxTone}"><strong>${esc(pxLabel)}</strong></span><br>
+          <span class="muted">峰 ${esc(pxPeak)}</span><br>
+          <span class="muted">谷 ${esc(pxTrough)}</span><br>
+          <span class="muted">差 ${esc(pxGap)} · 距 ${esc(pxSpan)}</span>
+        </td>
+        <td class="num">
+          <span>涨停 ${esc(limitUp)}</span><br>
+          <span class="muted">炸板 ${esc(broken)}</span><br>
+          <span class="muted">${esc(boardSpan)}</span>
+        </td>
+        <td class="num">
+          <strong>${esc(closeRank)}</strong><br>
+          <span class="muted">/ ${esc(closeRankN)}</span>
+        </td>
+        <td class="num">
+          <span class="share-kv">slope ${esc(slopeTxt)}</span><br>
+          <span class="share-kv muted">accel ${esc(accelTxt)}</span><br>
+          <span class="share-kv muted">rel ${esc(relDiffTxt)}</span>
+        </td>
+        <td class="share-kv">${gainCell}</td>
+        <td class="share-kv">${finalCell}</td>
+      </tr>`;
+    }).join("");
+  }
+
+  function renderMaBoards() {
+    renderMaBoard("near");
+    renderMaBoard("touch");
+  }
+
+  function renderMaStatus() {
+    const box = $("maErrorBox");
+    const loading = $("maLoading");
+    if (box) {
+      if (ma.error) {
+        box.textContent = ma.error;
+        box.classList.remove("hidden");
+      } else {
+        box.classList.add("hidden");
+        box.textContent = "";
+      }
+    }
+    if (loading) {
+      if (ma.status === "running") {
+        loading.textContent = ma.message || "正在分析…";
+        loading.classList.remove("hidden");
+      } else {
+        loading.classList.add("hidden");
+      }
+    }
+    if (isMaMode()) {
+      if (ma.status === "running") {
+        setLive("busy");
+      } else if (ma.status === "done") {
+        setLive("live");
+      } else if (ma.status === "error") {
+        setLive("idle");
+      } else {
+        setLive(ma.started ? "live" : "idle");
+      }
+      const meta = $("marketMeta");
+      if (meta) meta.textContent = ma.message || "";
+    }
+    if (ma.note) {
+      const hint = $("maHint");
+      if (hint) hint.textContent = ma.note;
+    }
+  }
+
+  function stopMaPoll() {
+    if (ma.pollTimer) {
+      clearTimeout(ma.pollTimer);
+      ma.pollTimer = 0;
+    }
+  }
+
+  function scheduleMaPoll() {
+    stopMaPoll();
+    ma.pollTimer = setTimeout(() => loadMa(false), POLL_MS);
+  }
+
+  async function loadMa(force) {
+    if (!force && ma.fetching) return;
+    const gen = force ? ++ma.reqGen : ma.reqGen;
+    ma.fetching = true;
+    ma.started = true;
+    ma.error = "";
+    if (!boxHidden($("maErrorBox"))) $("maErrorBox").classList.add("hidden");
+
+    const qs = new URLSearchParams();
+    qs.set("start", ma.start);
+    if (ma.end) qs.set("end", ma.end);
+    qs.set("slope_period", String(ma.slopePeriod));
+    qs.set("signal_type", "all");
+    qs.set("refresh", force ? "1" : "0");
+
+    try {
+      const res = await fetch(`/api/screen/average-line/range?${qs}`, { cache: "no-store" });
+      const json = await res.json();
+      if (gen !== ma.reqGen) return;
+      if (!json.ok) {
+        throw new Error(json.error || "请求失败");
+      }
+      applyMaPayload(json.data || {});
+      if (ma.status === "running" && isMaMode()) scheduleMaPoll();
+      else stopMaPoll();
+    } catch (err) {
+      if (gen !== ma.reqGen) return;
+      ma.error = err.message || String(err);
+      ma.status = "error";
+      if (isMaMode()) renderMaStatus();
+      stopMaPoll();
+    } finally {
+      if (gen === ma.reqGen) ma.fetching = false;
+    }
+  }
+
+  function applyMaPayload(payload) {
+    ma.status = payload.status || "idle";
+    if (payload.status === "done" && payload.data) {
+      ma.error = "";
+      ma.message = "";
+      applyMaData(payload.data);
+      if (isMaMode()) {
+        renderMaStatus();
+        renderMaDays();
+        renderMaBoards();
+      }
+      return;
+    }
+    if (payload.status === "error") {
+      ma.error = payload.error || "分析失败";
+      ma.message = "";
+      if (isMaMode()) renderMaStatus();
+      return;
+    }
+    if (payload.status === "running") {
+      if (payload.data) applyMaData(payload.data);
+      const progress = payload.progress || {};
+      const done = Number(progress.done || 0);
+      const total = Number(progress.total || 0);
+      const hit = (payload.data && payload.data.result_count) || 0;
+      ma.message = (progress.phase === "gains"
+        ? "正在计算事后最大涨幅…"
+        : total
+          ? `已分析 ${done}/${total}，命中 ${hit}`
+          : "正在准备区间回测…");
+      ma.error = "";
+      if (!isMaMode()) return;
+      const partial = (ma.dayRows || []).length > 0;
+      renderMaStatus();
+      if (partial) setLive("live");
+      else setLive("busy");
+      renderMaDays();
+      renderMaBoards();
+      if (isMaMode()) scheduleMaPoll();
+    }
+  }
+
+  function applyMaData(data) {
+    const dayRows = data.days || [];
+    ma.dayRows = dayRows;
+    const allItems = [];
+    for (const day of dayRows) {
+      for (const item of day.items || []) {
+        item._signal_day = day.date;
+        allItems.push(item);
+      }
+    }
+    const parts = partitionMaItems(allItems);
+    ma.nearItems = parts.near;
+    ma.touchItems = parts.touch;
+    ma.nearCount = parts.near.length;
+    ma.touchCount = parts.touch.length;
+    ma.note = data.note || "";
+    ma.updatedAt = data.updated_at || "";
+
+    const valid = ma.dayRows.some((d) => d.date === ma.selectedDate);
+    if (!valid) {
+      const lastDate = ma.dayRows[ma.dayRows.length - 1]?.date || "";
+      let chosen = "";
+      for (let i = ma.dayRows.length - 1; i >= 0; i--) {
+        const d = ma.dayRows[i];
+        if (Number(d.found_count || 0) > 0 && d.date !== lastDate) {
+          chosen = d.date;
+          break;
+        }
+      }
+      if (!chosen) {
+        for (let i = ma.dayRows.length - 1; i >= 0; i--) {
+          const d = ma.dayRows[i];
+          if (Number(d.found_count || 0) > 0) {
+            chosen = d.date;
+            break;
+          }
+        }
+      }
+      if (!chosen) {
+        chosen = lastDate;
+      }
+      ma.selectedDate = chosen;
+    }
+
+    applySelectedMaDay();
+  }
+
+  function startMaAnalysis(force) {
+    syncMaDateInputs();
+    const startEl = $("maStartDate");
+    const endEl = $("maEndDate");
+    const slopeEl = $("maSlopeSelect");
+    ma.start = (startEl && startEl.value) || ma.start;
+    ma.end = (endEl && endEl.value) || "";
+    applyMaSlopePreset((slopeEl && slopeEl.value) || ma.slopePeriod);
+    if (!ma.start) {
+      ma.error = "请选择起始日";
+      renderMaStatus();
+      return;
+    }
+    stopMaPoll();
+    ma.error = "";
+    if (force) {
+      ma.dayRows = [];
+      ma.nearItems = [];
+      ma.touchItems = [];
+      ma.nearCount = 0;
+      ma.touchCount = 0;
+      ma.selectedDate = "";
+      ma.status = "running";
+      ma.message = "正在强制重跑…";
+      ma.note = "";
+      renderMaDays();
+      renderMaBoards();
+    } else {
+      ma.status = ma.dayRows.length ? ma.status : "running";
+      ma.message = ma.dayRows.length
+        ? "正在确认缓存…"
+        : "正在准备区间回测…";
+    }
+    renderMaStatus();
+    loadMa(!!force);
+  }
+
+  function restoreMaState() {
+    let restore = "";
+    try {
+      restore = new URLSearchParams(window.location.search).get("restore") || "";
+    } catch (_) {
+      return false;
+    }
+    if (restore !== "ma") return false;
+    let st = null;
+    try {
+      st = JSON.parse(sessionStorage.getItem("orbit:analysis-ma") || "null");
+    } catch (_) {
+      st = null;
+    }
+    if (!st || typeof st !== "object") return false;
+    analysisMode = "ma";
+    if (st.start) ma.start = st.start;
+    if (st.end) ma.end = st.end;
+    if (st.selectedDate) ma.selectedDate = st.selectedDate;
+    if (st.slopePeriod != null) applyMaSlopePreset(st.slopePeriod);
+    if (st.sort === "max_close_gain_desc" || st.sort === "max_close_drop_desc") {
+      ma.sort = st.sort;
+    }
+    return true;
+  }
+
+  /* ---------- 均线 end ---------- */
+
   /* ---------- ADX：区间回测（多头交叉 / 即将多头交叉） ---------- */
 
   function syncAdxDateInputs() {
@@ -3972,6 +4501,7 @@
     $("refreshBtn").addEventListener("click", () => {
       if (isSharesMode()) startSharesAnalysis(true);
       else if (isSarMode()) startSarAnalysis(true);
+      else if (isMaMode()) startMaAnalysis(true);
       else if (isAdxMode()) startAdxAnalysis(true);
       else if (isVolumeMode()) startVolumeAnalysis(true);
       else if (isLowestMode()) startLowestAnalysis(true);
@@ -4230,6 +4760,91 @@
           code,
           name,
           from: "analysis-sar",
+        }).toString()}`;
+        if (ev.metaKey || ev.ctrlKey) window.open(url, "_blank");
+        else window.location.href = url;
+      });
+    });
+
+    const maRefreshBtn = $("maRefreshBtn");
+    if (maRefreshBtn) {
+      maRefreshBtn.addEventListener("click", () => {
+        startMaAnalysis(false);
+      });
+    }
+
+    const maStartDate = $("maStartDate");
+    if (maStartDate) {
+      maStartDate.addEventListener("change", (ev) => {
+        ma.start = ev.target.value || "";
+      });
+    }
+    const maEndDate = $("maEndDate");
+    if (maEndDate) {
+      maEndDate.addEventListener("change", (ev) => {
+        ma.end = ev.target.value || "";
+      });
+    }
+
+    const maSlopeSelect = $("maSlopeSelect");
+    if (maSlopeSelect) {
+      maSlopeSelect.value = String(ma.slopePeriod || MA_SLOPE_DEFAULT);
+      maSlopeSelect.addEventListener("change", (ev) => {
+        applyMaSlopePreset(ev.target.value);
+      });
+    }
+
+    const maSortSelect = $("maSortSelect");
+    if (maSortSelect) {
+      maSortSelect.value = ma.sort;
+      maSortSelect.addEventListener("change", (ev) => {
+        ma.sort = ev.target.value || "default";
+        applySelectedMaDay();
+        renderMaBoards();
+      });
+    }
+
+    const maDateList = $("maDateList");
+    if (maDateList) {
+      maDateList.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("button[data-date]");
+        if (!btn) return;
+        const date = btn.dataset.date;
+        if (!date || date === ma.selectedDate) return;
+        ma.selectedDate = date;
+        applySelectedMaDay();
+        renderMaDays();
+        renderMaBoards();
+      });
+    }
+
+    ["maNearBody", "maTouchBody"].forEach((id) => {
+      const body = $(id);
+      if (!body) return;
+      body.addEventListener("click", (ev) => {
+        const tr = ev.target.closest("tr.is-row");
+        if (!tr) return;
+        const code = (tr.dataset.code || "").trim();
+        if (!code) return;
+        const name = tr.dataset.name || code;
+        try {
+          const sEl = $("maStartDate");
+          const eEl = $("maEndDate");
+          sessionStorage.setItem(
+            "orbit:analysis-ma",
+            JSON.stringify({
+              start: (sEl && sEl.value) || ma.start || "",
+              end: (eEl && eEl.value) || ma.end || "",
+              selectedDate: ma.selectedDate || "",
+              slopePeriod: ma.slopePeriod || MA_SLOPE_DEFAULT,
+              sort: ma.sort || "default",
+            })
+          );
+        } catch (_) {}
+        const url = `/company?${new URLSearchParams({
+          code,
+          name,
+          from: "analysis-ma",
         }).toString()}`;
         if (ev.metaKey || ev.ctrlKey) window.open(url, "_blank");
         else window.location.href = url;
@@ -4605,18 +5220,21 @@
 
   const restoredShares = restoreSharesState();
   const restoredSar = !restoredShares && restoreSarState();
-  const restoredAdx = !restoredShares && !restoredSar && restoreAdxState();
+  const restoredMa = !restoredShares && !restoredSar && restoreMaState();
+  const restoredAdx = !restoredShares && !restoredSar && !restoredMa && restoreAdxState();
   const restoredVolume =
-    !restoredShares && !restoredSar && !restoredAdx && restoreVolumeState();
+    !restoredShares && !restoredSar && !restoredMa && !restoredAdx && restoreVolumeState();
   const restoredLowest =
     !restoredShares &&
     !restoredSar &&
+    !restoredMa &&
     !restoredAdx &&
     !restoredVolume &&
     restoreLowestState();
   const restoredLimit =
     !restoredShares &&
     !restoredSar &&
+    !restoredMa &&
     !restoredAdx &&
     !restoredVolume &&
     !restoredLowest &&
@@ -4624,13 +5242,15 @@
   applyChrome();
   bindEvents();
   window.OrbitPrefetch?.boot("analysis");
-  // MACD / SAR / ADX / 成交量 / 前低不自动分析；涨跌停与行业轮动进入即拉
+  // MACD / SAR / 均线 / ADX / 成交量 / 前低不自动分析；涨跌停与行业轮动进入即拉
   if (restoredLimit) {
     loadLimit(false);
   } else if (restoredLowest) {
     startLowestAnalysis(false);
   } else if (restoredAdx) {
     startAdxAnalysis(false);
+  } else if (restoredMa) {
+    startMaAnalysis(false);
   } else if (restoredSar) {
     startSarAnalysis(false);
   } else if (!restoredShares && !restoredVolume) {

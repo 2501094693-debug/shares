@@ -10155,6 +10155,7 @@ body.app-shell.screen-page-root .screen-page.market-page {
 
 .screen-page-root[data-screen-mode="shares"] .judgment-industry,
 .screen-page-root[data-screen-mode="sar"] .judgment-industry,
+.screen-page-root[data-screen-mode="ma"] .judgment-industry,
 .screen-page-root[data-screen-mode="adx"] .judgment-industry,
 .screen-page-root[data-screen-mode="volume"] .judgment-industry,
 .screen-page-root[data-screen-mode="limit"] .judgment-industry,
@@ -10166,6 +10167,7 @@ body.app-shell.screen-page-root .screen-page.market-page {
 .screen-page-root:not([data-screen-mode="limit"]) #limitBoard,
 .screen-page-root:not([data-screen-mode="shares"]) #sharesView,
 .screen-page-root:not([data-screen-mode="sar"]) #sarView,
+.screen-page-root:not([data-screen-mode="ma"]) #maView,
 .screen-page-root:not([data-screen-mode="adx"]) #adxView,
 .screen-page-root:not([data-screen-mode="volume"]) #volumeView,
 .screen-page-root:not([data-screen-mode="lowest"]) #lowestView,
@@ -10173,6 +10175,7 @@ body.app-shell.screen-page-root .screen-page.market-page {
 #limitBoard.hidden,
 #sharesView.hidden,
 #sarView.hidden,
+#maView.hidden,
 #adxView.hidden,
 #volumeView.hidden,
 #lowestView.hidden,
@@ -10183,6 +10186,7 @@ body.app-shell.screen-page-root .screen-page.market-page {
 /* 个股/成交量模式下隐藏行业轮动全局进度条，避免与面板内 loading 叠在一起 */
 .screen-page-root[data-screen-mode="shares"] .loading.screen-progress,
 .screen-page-root[data-screen-mode="sar"] .loading.screen-progress,
+.screen-page-root[data-screen-mode="ma"] .loading.screen-progress,
 .screen-page-root[data-screen-mode="adx"] .loading.screen-progress,
 .screen-page-root[data-screen-mode="volume"] .loading.screen-progress,
 .screen-page-root[data-screen-mode="lowest"] .loading.screen-progress {

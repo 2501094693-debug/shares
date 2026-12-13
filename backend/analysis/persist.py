@@ -22,6 +22,8 @@ KIND_SAR = "sar"
 KIND_SAR_RANGE = "sar_range"
 KIND_ADX = "adx"
 KIND_ADX_RANGE = "adx_range"
+KIND_AVERAGE_LINE = "average_line"
+KIND_AVERAGE_LINE_RANGE = "average_line_range"
 
 _SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
