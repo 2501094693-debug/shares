@@ -55,7 +55,13 @@ from company.analysis.line.indicator.volatility.BOLL.api import router as line_b
 from company.analysis.line.indicator.momentum.RSI.api import router as line_rsi_router
 from company.analysis.line.indicator.trend.ADX.api import router as line_adx_router
 from company.analysis.line.indicator.trend.SAR.api import router as line_sar_router
+from company.analysis.line.indicator.trend.average_line.api import (
+    router as line_average_line_router,
+)
 from company.analysis.line.indicator.momentum.KDJ.api import router as line_kdj_router
+from company.analysis.line.indicator.momentum.CCI.api import router as line_cci_router
+from company.analysis.line.indicator.volume.ADL.api import router as line_adl_router
+from company.analysis.line.indicator.volume.CMF.api import router as line_cmf_router
 from company.analysis.line.backtesting.MACD.api import router as line_gene_router
 from company.analysis.line.chip.api import router as line_chip_router
 from company.analysis.line.chip.v2_api import router as line_chip_v2_router
@@ -245,7 +251,10 @@ app.include_router(line_boll_router)
 app.include_router(line_rsi_router)
 app.include_router(line_adx_router)
 app.include_router(line_sar_router)
+app.include_router(line_average_line_router)
 app.include_router(line_kdj_router)
+app.include_router(line_cci_router)
+app.include_router(line_adl_router)
 app.include_router(line_gene_router)
 app.include_router(line_chip_router)
 app.include_router(line_chip_v2_router)

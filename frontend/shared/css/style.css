@@ -3320,22 +3320,57 @@ html.company-charts-on .company-page.app {
   flex: 1 1 auto;
   flex-direction: row;
   justify-content: flex-start;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px 10px;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.chart-card--kline .chart-card__controls::-webkit-scrollbar {
-  display: none;
+  overflow: visible;
 }
 
 .chart-card--kline .fundflow-legend {
   flex: 0 0 auto;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   margin-top: 0;
+  row-gap: 4px;
+}
+
+/* K线分析主图：标题行放参数下拉，控件行放叠加 / 底部系列 */
+#lineCompareKline.chart-card--kline .chart-card__head,
+.line-compare-chart .chart-card--kline.is-combo .chart-card__head {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "title source"
+    "controls controls"
+    "hover hover";
+  column-gap: 10px;
+  row-gap: 6px;
+}
+
+#lineCompareKline.chart-card--kline .chart-card__title,
+.line-compare-chart .chart-card--kline.is-combo .chart-card__title {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  min-width: 0;
+}
+
+#lineCompareKline.chart-card--kline .chart-card__meta,
+.line-compare-chart .chart-card--kline.is-combo .chart-card__meta {
+  max-width: none;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  display: block;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: unset;
+}
+
+#lineCompareKline.chart-card--kline .chart-card__controls,
+.line-compare-chart .chart-card--kline.is-combo .chart-card__controls {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  gap: 6px;
 }
 
 .chart-card--kline .chart-hover-card-stack {
@@ -3409,9 +3444,18 @@ html.company-charts-on .company-page.app {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-left: 4px;
+  margin-left: 0;
   cursor: pointer;
   user-select: none;
+  flex: 0 0 auto;
+}
+
+.chart-card__title .lc-section-legend-toggle {
+  margin-left: 4px;
+}
+
+.lc-chart-title-params {
+  margin-left: 4px;
 }
 
 .lc-section-legend-toggle input {
@@ -3857,11 +3901,59 @@ button.chart-legend-item.is-active {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .chart-select-wrap.hidden {
   display: none;
+}
+
+.lc-chart-controls__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.lc-chart-controls__row--overlays {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.lc-chart-controls__row--overlays .lc-section-legend-toggle {
+  padding-right: 2px;
+  border-right: 1px solid rgba(42, 212, 184, 0.12);
+  margin-right: 2px;
+}
+
+.lc-chart-controls__row--series:not(:has(.fundflow-legend:not(.hidden))) {
+  display: none;
+}
+
+.lc-chart-controls__row--series:has(.fundflow-legend:not(.hidden)) {
+  padding-top: 2px;
+  border-top: 1px solid rgba(42, 212, 184, 0.08);
+}
+
+.lc-chart-controls__label {
+  flex: 0 0 auto;
+  font-family: var(--display);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(154, 175, 196, 0.72);
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.lc-chart-controls .fundflow-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px 10px;
+  flex-wrap: wrap;
 }
 
 .fundflow-legend {
@@ -3871,7 +3963,8 @@ button.chart-legend-item.is-active {
   flex-wrap: wrap;
 }
 
-.fundflow-legend.hidden {
+.fundflow-legend.hidden,
+.lc-chart-controls .fundflow-legend.hidden {
   display: none;
 }
 
@@ -3880,16 +3973,19 @@ button.chart-legend-item.is-active {
   align-items: center;
   gap: 4px;
   font-family: var(--display);
-  font-size: 0.65rem;
+  font-size: 0.7rem;
   font-weight: 500;
   color: var(--muted);
   cursor: pointer;
   user-select: none;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .fundflow-legend-item input {
   margin: 0;
+  flex-shrink: 0;
   accent-color: var(--accent);
 }
 
@@ -3904,7 +4000,8 @@ button.chart-legend-item.is-active {
 .chart-select {
   appearance: none;
   -webkit-appearance: none;
-  min-width: 4.6rem;
+  min-width: 5.4rem;
+  max-width: none;
   padding: 4px 22px 4px 8px;
   border: 1px solid rgba(42, 212, 184, 0.14);
   border-radius: calc(var(--radius) + 1px);
@@ -3914,11 +4011,26 @@ button.chart-legend-item.is-active {
     rgba(4, 8, 14, 0.58);
   color: var(--ink);
   font-family: var(--display);
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   font-weight: 500;
   letter-spacing: 0.04em;
   line-height: 1.35;
   cursor: pointer;
+  white-space: nowrap;
+  text-overflow: clip;
+  overflow: visible;
+}
+
+.chart-select.chart-select--sm {
+  min-width: 3.6rem;
+}
+
+.chart-select.chart-select--wide {
+  min-width: 6.6rem;
+}
+
+.chart-select.chart-select--xl {
+  min-width: 7.8rem;
 }
 
 .chart-select:focus {
@@ -10052,8 +10164,19 @@ body.app-shell.screen-page-root .screen-page.market-page {
 .screen-page-root[data-screen-mode="industry"] .screen-layout,
 .screen-page-root:not([data-screen-mode="industry"]) #rotBoard,
 .screen-page-root:not([data-screen-mode="limit"]) #limitBoard,
+.screen-page-root:not([data-screen-mode="shares"]) #sharesView,
+.screen-page-root:not([data-screen-mode="sar"]) #sarView,
+.screen-page-root:not([data-screen-mode="adx"]) #adxView,
+.screen-page-root:not([data-screen-mode="volume"]) #volumeView,
+.screen-page-root:not([data-screen-mode="lowest"]) #lowestView,
 #rotBoard.hidden,
-#limitBoard.hidden {
+#limitBoard.hidden,
+#sharesView.hidden,
+#sarView.hidden,
+#adxView.hidden,
+#volumeView.hidden,
+#lowestView.hidden,
+.judgment-shares.hidden {
   display: none !important;
 }
 
@@ -17818,10 +17941,6 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   flex-direction: column;
   gap: 10px;
   overflow: hidden;
-}
-
-.judgment-shares.hidden {
-  display: none;
 }
 
 .screen-page-root .market-toolbar .market-seg.hidden,

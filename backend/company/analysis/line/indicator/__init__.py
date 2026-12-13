@@ -2,6 +2,7 @@
 
 - ``compare``     个股日线 vs 宽基指数四项对比
 - ``trend``       趋势类：MACD / ADX / SAR / local_extrema
-- ``momentum``    动量类：RSI / KDJ
+- ``momentum``    动量类：RSI / KDJ / CCI
 - ``volatility``  波动类：BOLL / NATR / undulate / section
+- ``volume``      成交量类：ADL / CMF
 """
