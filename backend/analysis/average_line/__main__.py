@@ -1,10 +1,10 @@
-"""命令行运行均线减速贴线筛选 / 区间回测。
+"""命令行运行均线斜率穿零 / 站稳均线筛选 / 区间回测。
 
     python -m analysis.average_line
     python -m analysis.average_line --band 0.09 --json
     python -m analysis.average_line --codes 600519,000001
     python -m analysis.average_line --end 2026-11-20
-    python -m analysis.average_line --slope-period 10 --signal-type touch
+    python -m analysis.average_line --signal-type cross
     python -m analysis.average_line --start 2026-11-10 --end 2026-11-20
 """
 
@@ -24,22 +24,17 @@ if str(_BACKEND) not in sys.path:
 from analysis.average_line.analyze import analyze_ma_stable
 from analysis.average_line.config import (
     ALLOWED_SIGNAL_TYPES,
-    ALLOWED_SLOPE_PERIODS,
-    DEFAULT_ACCEL_EPS,
     DEFAULT_BAND,
     DEFAULT_FACTOR,
     DEFAULT_INDEX,
     DEFAULT_LOOKBACK_DAYS,
-    DEFAULT_NEAR_RATIO,
-    DEFAULT_REQUIRE_ACCEL_RISING,
     DEFAULT_SIGNAL_TYPE,
-    DEFAULT_SLOPE_PERIOD,
     DEFAULT_W_DIV,
     DEFAULT_W_PRIOR,
     DEFAULT_WORKERS,
 )
 from analysis.average_line.range_scan import screen_ma_range
-from analysis.average_line.screen import screen_ma_stable, signal_type_matches, slim_row
+from analysis.average_line.screen import screen_ma_stable, slim_row
 from company.analysis.line.indicator.volatility.undulate.service import _iso, _today_iso
 
 
@@ -79,9 +74,33 @@ def _fmt_pct(value: Any) -> str:
     return "—"
 
 
+def _print_bucket_rows(result: dict[str, Any], *, range_mode: bool) -> None:
+    buckets = result.get("buckets") if isinstance(result.get("buckets"), dict) else {}
+    for key, title in (("cross", "斜率穿零"), ("hold", "站稳均线")):
+        block = buckets.get(key) if isinstance(buckets.get(key), dict) else {}
+        items = list(block.get("items") or [])
+        _log(f"=== {title} ({len(items)}) ===")
+        for row in items:
+            if range_mode:
+                print(
+                    f"{row.get('code')} {row.get('name') or ''}  "
+                    f"{row.get('signal_day')}  {row.get('ma_signal')}  "
+                    f"end={_fmt_pct(row.get('end_close_gain'))}  "
+                    f"valid={row.get('valid')}"
+                )
+            else:
+                hits = row.get("hit_periods") or []
+                print(
+                    f"{row.get('code')} {row.get('name') or ''}  "
+                    f"{row.get('ma_signal')}  "
+                    f"hit={hits}  "
+                    f"score={_fmt_score(row.get('score_total'))}"
+                )
+
+
 def main(argv: list[str] | None = None) -> int:
     _configure_stdio()
-    p = argparse.ArgumentParser(description="均线减速贴线 + 稳定区间综合分筛选 / 区间回测")
+    p = argparse.ArgumentParser(description="均线斜率穿零 / 站稳均线 + 稳定区间综合分筛选 / 区间回测")
     p.add_argument("--codes", default="", help="逗号分隔股票代码；空=全市场")
     p.add_argument("--band", type=float, default=DEFAULT_BAND)
     p.add_argument("--index", default=DEFAULT_INDEX)
@@ -95,19 +114,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--end", type=_end_arg, default="")
     p.add_argument("--adjust", default="qfq")
-    p.add_argument("--near-ratio", type=float, default=DEFAULT_NEAR_RATIO)
-    p.add_argument(
-        "--slope-period",
-        type=int,
-        default=DEFAULT_SLOPE_PERIOD,
-        choices=list(ALLOWED_SLOPE_PERIODS),
-    )
-    p.add_argument("--accel-eps", type=float, default=DEFAULT_ACCEL_EPS)
-    p.add_argument(
-        "--require-accel-rising",
-        default="1" if DEFAULT_REQUIRE_ACCEL_RISING else "0",
-        help="1=要求加速度抬升；0=关闭",
-    )
     p.add_argument("--w-prior", type=float, default=DEFAULT_W_PRIOR)
     p.add_argument("--w-div", type=float, default=DEFAULT_W_DIV)
     p.add_argument(
@@ -119,11 +125,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--json", action="store_true")
     args = p.parse_args(argv)
 
-    require_rising = str(args.require_accel_rising or "").strip() not in (
-        "0",
-        "false",
-        "False",
-    )
     end_iso = args.end or _today_iso()
     codes = [c.strip() for c in str(args.codes or "").replace("，", ",").split(",") if c.strip()]
 
@@ -131,7 +132,8 @@ def main(argv: list[str] | None = None) -> int:
         p.error("--start 区间模式与 --codes 不能同时使用")
 
     if codes:
-        items: list[dict[str, Any]] = []
+        cross_items: list[dict[str, Any]] = []
+        hold_items: list[dict[str, Any]] = []
         for code in codes:
             try:
                 pack = analyze_ma_stable(
@@ -142,32 +144,35 @@ def main(argv: list[str] | None = None) -> int:
                     index=args.index,
                     lookback_days=args.lookback,
                     adjust=args.adjust,
-                    near_ratio=args.near_ratio,
-                    slope_period=args.slope_period,
-                    accel_eps=args.accel_eps,
-                    require_accel_rising=require_rising,
+                    signal_type=args.signal_type,
                     w_prior=args.w_prior,
                     w_div=args.w_div,
                 )
             except Exception as exc:  # noqa: BLE001
                 _log(f"ERROR {code}: {exc}")
                 continue
-            ma = pack.get("ma") if isinstance(pack.get("ma"), dict) else {}
-            cross = ma.get("cross") if isinstance(ma.get("cross"), dict) else {}
-            if not pack.get("found") or not signal_type_matches(cross, args.signal_type):
+            if not pack.get("found"):
                 _log(f"{code}: 未命中 ({pack.get('reason')})")
                 continue
-            row = slim_row(pack)
-            if row:
-                items.append(row)
+            row_c = slim_row(pack, bucket="cross")
+            row_h = slim_row(pack, bucket="hold")
+            if args.signal_type in ("all", "cross") and row_c:
+                cross_items.append(row_c)
+            if args.signal_type in ("all", "hold") and row_h:
+                hold_items.append(row_h)
+            if not row_c and not row_h:
+                _log(f"{code}: 未命中所选类别")
         result = {
             "params": {
                 "end": end_iso,
-                "slope_period": args.slope_period,
                 "signal_type": args.signal_type,
             },
-            "found_count": len(items),
-            "items": items,
+            "signal_type": args.signal_type,
+            "found_count": len(cross_items) + len(hold_items),
+            "buckets": {
+                "cross": {"found_count": len(cross_items), "items": cross_items},
+                "hold": {"found_count": len(hold_items), "items": hold_items},
+            },
         }
     elif args.start:
         t0 = time.time()
@@ -180,17 +185,13 @@ def main(argv: list[str] | None = None) -> int:
 
         _log(
             f"区间回测开始 start={args.start} end={end_iso} "
-            f"slope_period={args.slope_period}…"
+            f"signal_type={args.signal_type}…"
         )
         result = screen_ma_range(
             start=args.start,
             end=end_iso,
             lookback_days=args.lookback,
             adjust=args.adjust,
-            near_ratio=args.near_ratio,
-            slope_period=args.slope_period,
-            accel_eps=args.accel_eps,
-            require_accel_rising=require_rising,
             signal_type=args.signal_type,
             workers=args.workers,
             on_update=on_update,
@@ -214,10 +215,6 @@ def main(argv: list[str] | None = None) -> int:
             lookback_days=args.lookback,
             end=end_iso,
             adjust=args.adjust,
-            near_ratio=args.near_ratio,
-            slope_period=args.slope_period,
-            accel_eps=args.accel_eps,
-            require_accel_rising=require_rising,
             w_prior=args.w_prior,
             w_div=args.w_div,
             signal_type=args.signal_type,
@@ -230,22 +227,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
-    for row in result.get("items") or []:
-        if args.start:
-            print(
-                f"{row.get('code')} {row.get('name') or ''}  "
-                f"{row.get('signal_day')}  {row.get('ma_signal')}  "
-                f"gain={_fmt_pct(row.get('max_close_gain'))}  "
-                f"valid={row.get('valid')}"
-            )
-        else:
-            print(
-                f"{row.get('code')} {row.get('name') or ''}  "
-                f"{row.get('ma_signal')}  "
-                f"slope={row.get('slope')}  accel={row.get('accel')}  "
-                f"diff={row.get('diff')}  "
-                f"score={_fmt_score(row.get('score_total'))}"
-            )
+    _print_bucket_rows(result, range_mode=bool(args.start))
     return 0
 
 

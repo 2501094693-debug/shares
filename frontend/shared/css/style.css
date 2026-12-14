@@ -18335,3 +18335,159 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
     min-width: 640px;
   }
 }
+
+/* ============================ 研判 · 技术分析页 ============================ */
+.company-panel[data-panel="judgment"] .judgment-view > .technical-analysis-page,
+html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .technical-analysis-page {
+  flex: 1 1 0%;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.company-panel[data-panel="judgment"] .judgment-view > .technical-analysis-page[hidden] {
+  display: none !important;
+}
+
+/* 当前 family 为 technical：激活显示 */
+.company-panel[data-panel="judgment"][data-judgment-family="technical"] .technical-analysis-page {
+  display: flex !important;
+  position: relative;
+  z-index: 1;
+  visibility: visible;
+  pointer-events: auto;
+  content-visibility: visible;
+}
+
+/* 其它工具页 family 下：停泊技术分析页（保留布局，不显示） */
+.company-panel[data-panel="judgment"][data-judgment-family="kline"] .technical-analysis-page,
+.company-panel[data-panel="judgment"][data-judgment-family="deal"] .technical-analysis-page,
+.company-panel[data-panel="judgment"][data-judgment-family="sentiment"] .technical-analysis-page {
+  display: flex !important;
+  position: absolute !important;
+  inset: 0;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  z-index: 0;
+  content-visibility: hidden;
+  flex: none !important;
+  height: 100% !important;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* family=technical 时停泊其它工具页 & 隐藏 AI 分析页 */
+.company-panel[data-panel="judgment"][data-judgment-family="technical"] .line-compare-page,
+.company-panel[data-panel="judgment"][data-judgment-family="technical"] .deal-analysis-page,
+.company-panel[data-panel="judgment"][data-judgment-family="technical"] .speculation-page {
+  display: flex !important;
+  position: absolute !important;
+  inset: 0;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  z-index: 0;
+  content-visibility: hidden;
+  flex: none !important;
+  height: 100% !important;
+  min-height: 0;
+}
+
+.company-panel[data-panel="judgment"][data-judgment-family="technical"] .company-analysis-page {
+  display: none !important;
+}
+
+.technical-analysis-page { min-width: 0; }
+
+.technical-analysis-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(42, 212, 184, 0.12);
+}
+
+.technical-analysis-head h2 { margin: 0; font-size: 1.02rem; letter-spacing: 0.04em; }
+.technical-title-block { display: flex; flex-direction: column; gap: 2px; }
+.technical-title-block .muted { margin: 0; font-size: 0.76rem; }
+.technical-analysis-error { margin: 8px 14px; }
+
+.technical-analysis-body {
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.technical-empty { margin: 0; }
+.technical-block { display: flex; flex-direction: column; gap: 8px; }
+.technical-block > h4 { margin: 0; font-size: 0.9rem; color: #dfe7f0; letter-spacing: 0.03em; }
+
+.technical-table-wrap {
+  overflow: auto;
+  max-height: 320px;
+  border: 1px solid rgba(42, 212, 184, 0.12);
+  border-radius: 8px;
+}
+
+.technical-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.technical-table th,
+.technical-table td { padding: 4px 10px; text-align: right; white-space: nowrap; }
+.technical-table th:first-child,
+.technical-table td:first-child { text-align: left; }
+.technical-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: rgba(8, 14, 22, 0.96);
+  color: #8494a8;
+  font-weight: 500;
+}
+.technical-table tbody tr:nth-child(odd) { background: rgba(255, 255, 255, 0.02); }
+
+.technical-cat { display: flex; flex-direction: column; gap: 8px; }
+.technical-cat > h4 { margin: 4px 0 0; font-size: 0.84rem; color: #2ad4b8; }
+.technical-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.technical-ind-card {
+  border: 1px solid rgba(42, 212, 184, 0.14);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: rgba(4, 10, 18, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.technical-ind-card > h5 { margin: 0; font-size: 0.82rem; color: #dfe7f0; }
+.technical-kv-wrap { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.technical-kv { display: inline-flex; align-items: baseline; gap: 4px; font-size: 0.76rem; }
+.technical-kv > i { color: #8494a8; font-style: normal; }
+.technical-kv > b { color: #eaf1f8; font-weight: 600; font-variant-numeric: tabular-nums; }
+.technical-ind-eval { margin: 0; font-size: 0.76rem; color: #9fb2c6; line-height: 1.4; }
+
+.technical-eval-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+}
+.technical-eval-list b { color: #2ad4b8; margin-right: 6px; }

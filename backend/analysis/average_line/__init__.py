@@ -1,4 +1,4 @@
-"""全市场均线减速贴线筛选 / 区间回测。
+"""全市场均线斜率穿零 / 站稳均线筛选 / 区间回测。
 
 区间回测只做信号判定 + 事后涨跌（不再算稳定区间综合分）。
 点位筛选 ``screen`` / ``analyze`` 仍可带稳定区间打分。
@@ -8,7 +8,7 @@
 __all__ = [
     "analyze_ma_stable",
     "analyze_ma_stable_on_bars",
-    "classify_ma_decel_touch",
+    "classify_ma_signals",
     "is_eligible_stock",
     "range_service",
     "screen_ma_range",
@@ -29,10 +29,10 @@ def __getattr__(name: str):
             "analyze_ma_stable": analyze_ma_stable,
             "analyze_ma_stable_on_bars": analyze_ma_stable_on_bars,
         }[name]
-    if name == "classify_ma_decel_touch":
-        from analysis.average_line.signals import classify_ma_decel_touch
+    if name == "classify_ma_signals":
+        from analysis.average_line.signals import classify_ma_signals
 
-        return classify_ma_decel_touch
+        return classify_ma_signals
     if name in ("is_eligible_stock", "screen_ma_stable", "slim_row"):
         from analysis.average_line.screen import (
             is_eligible_stock,
@@ -57,4 +57,4 @@ def __getattr__(name: str):
         from analysis.average_line.service import service
 
         return service
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    raise AttributeError(f"module {__name__!r} has no attribute {name}")

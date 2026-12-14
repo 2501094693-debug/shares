@@ -11,7 +11,7 @@ from typing import Any, Sequence
 
 from core.codes import normalize_code
 
-from company.analysis.line.indicator.trend.average_line.core import (
+from company.analysis.line.indicator.normal.average_line.core import (
     DEFAULT_PERIODS,
     compute_ma_alignment,
 )

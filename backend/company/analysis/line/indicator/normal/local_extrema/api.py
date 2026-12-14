@@ -24,8 +24,8 @@ from fastapi import APIRouter, Query
 
 from core.api import err, ok
 
-from company.analysis.line.indicator.trend.local_extrema.recent_low import analyze_recent_low
-from company.analysis.line.indicator.trend.local_extrema.service import (
+from company.analysis.line.indicator.normal.local_extrema.recent_low import analyze_recent_low
+from company.analysis.line.indicator.normal.local_extrema.service import (
     analyze_alternating_extrema,
     analyze_local_extrema,
 )

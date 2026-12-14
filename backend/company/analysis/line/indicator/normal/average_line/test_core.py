@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from company.analysis.line.indicator.trend.average_line.core import (
+from company.analysis.line.indicator.normal.average_line.core import (
     compute_ma_alignment,
     structure_components,
 )

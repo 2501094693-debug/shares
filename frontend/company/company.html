@@ -50,6 +50,7 @@
         <div class="judgment-layout">
           <nav id="judgmentSourceBar" class="emotion-source-bar judgment-source-bar" aria-label="研判分类">
             <button type="button" class="emotion-source-btn is-active" data-source="kline" aria-selected="true">K线分析</button>
+            <button type="button" class="emotion-source-btn" data-source="technical" aria-selected="false">技术分析</button>
             <button type="button" class="emotion-source-btn" data-source="deal" aria-selected="false">成交分析</button>
             <button type="button" class="emotion-source-btn" data-source="sentiment" aria-selected="false">炒作分析</button>
             <button type="button" class="emotion-source-btn" data-source="business" aria-selected="false">业务简述</button>
@@ -59,6 +60,21 @@
             <button type="button" class="emotion-source-btn" data-source="valuation" aria-selected="false">估值分析</button>
           </nav>
           <div class="judgment-view">
+        <div id="technicalAnalysisPage" class="technical-analysis-page" hidden aria-hidden="true">
+          <header class="technical-analysis-head">
+            <div class="technical-title-block">
+              <h2>技术分析</h2>
+              <p id="technicalAnalysisMeta" class="muted">日线数据 · 五类指标 · 简要评估</p>
+            </div>
+            <div class="technical-tools">
+              <button id="technicalAnalysisRefreshBtn" class="btn ghost sm" type="button">刷新</button>
+            </div>
+          </header>
+          <p id="technicalAnalysisError" class="error technical-analysis-error hidden" role="alert"></p>
+          <div id="technicalAnalysisBody" class="technical-analysis-body">
+            <p class="muted technical-empty">打开本页后加载日线与五类指标…</p>
+          </div>
+        </div>
         <div id="bizViewBar" class="judgment-view-bar" role="tablist" aria-label="业务简述视角" hidden>
           <span class="judgment-view-label">视角</span>
           <button type="button" class="judgment-view-btn is-active" role="tab" data-biz-view="bizprofile" aria-selected="true">规则视角</button>

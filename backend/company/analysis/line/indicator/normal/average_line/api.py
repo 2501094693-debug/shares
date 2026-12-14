@@ -6,8 +6,8 @@ from fastapi import APIRouter, Query
 
 from core.api import err, ok
 
-from company.analysis.line.indicator.trend.average_line.core import DEFAULT_PERIODS
-from company.analysis.line.indicator.trend.average_line.service import (
+from company.analysis.line.indicator.normal.average_line.core import DEFAULT_PERIODS
+from company.analysis.line.indicator.normal.average_line.service import (
     analyze_ma_alignment,
 )
 

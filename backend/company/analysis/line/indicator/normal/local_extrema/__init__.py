@@ -5,12 +5,12 @@
 
 from __future__ import annotations
 
-from company.analysis.line.indicator.trend.local_extrema.recent_low import (
+from company.analysis.line.indicator.normal.local_extrema.recent_low import (
     analyze_recent_low,
     compute_recent_low,
 )
-from company.analysis.line.indicator.trend.local_extrema.score import score_extrema
-from company.analysis.line.indicator.trend.local_extrema.service import (
+from company.analysis.line.indicator.normal.local_extrema.score import score_extrema
+from company.analysis.line.indicator.normal.local_extrema.service import (
     SERIES_LABELS,
     SERIES_OPTIONS,
     analyze_alternating_extrema,
@@ -26,7 +26,7 @@ from company.analysis.line.indicator.trend.local_extrema.service import (
 )
 
 # 别名
-from company.analysis.line.indicator.trend.local_extrema.service import (
+from company.analysis.line.indicator.normal.local_extrema.service import (
     analyze_extrema_layers,
     analyze_hierarchical_extrema,
     analyze_layered_extrema,

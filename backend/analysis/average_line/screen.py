@@ -1,4 +1,4 @@
-"""全市场均线减速贴线 + 稳定区间综合分筛选。"""
+"""全市场均线斜率穿零 / 站稳均线 + 稳定区间综合分筛选。"""
 
 from __future__ import annotations
 
@@ -13,26 +13,22 @@ from market.industry.service import service as industry_service
 from analysis.average_line.analyze import analyze_ma_stable
 from analysis.average_line.config import (
     ALLOWED_SIGNAL_TYPES,
-    DEFAULT_ACCEL_EPS,
     DEFAULT_ADJUST,
     DEFAULT_BAND,
     DEFAULT_FACTOR,
     DEFAULT_INDEX,
     DEFAULT_LOOKBACK_DAYS,
-    DEFAULT_NEAR_RATIO,
-    DEFAULT_REQUIRE_ACCEL_RISING,
     DEFAULT_SIGNAL_TYPE,
-    DEFAULT_SLOPE_PERIOD,
     DEFAULT_W_DIV,
     DEFAULT_W_PRIOR,
     DEFAULT_WORKERS,
     MAX_WORKERS,
     PROGRESS_EVERY,
     SIGNAL_TYPE_ALL,
-    SIGNAL_TYPE_NEAR,
-    SIGNAL_TYPE_TOUCH,
+    SIGNAL_TYPE_CROSS,
+    SIGNAL_TYPE_HOLD,
 )
-from analysis.average_line.signals import SIGNAL_NEAR, SIGNAL_TOUCH
+from analysis.average_line.signals import SIGNAL_CROSS, SIGNAL_HOLD
 from analysis.universe import is_eligible_stock
 from company.analysis.line.evaluate.service import (
     EXTREMA_LOOKBACK_DAYS,
@@ -61,33 +57,29 @@ def _num(value: Any) -> float | None:
     return n if n == n else None
 
 
-def signal_type_matches(cross: dict[str, Any], signal_type: str) -> bool:
-    """判断信号是否属于指定类别。
-
-    ``touch`` 命中减速贴线，``near`` 命中即将减速贴线，``all`` 不做过滤。
-    """
-    key = str(signal_type or "").strip().lower()
-    if key not in ALLOWED_SIGNAL_TYPES:
-        key = SIGNAL_TYPE_ALL
-    if key == SIGNAL_TYPE_ALL:
-        return True
-    primary = str(cross.get("primary") or "") if isinstance(cross, dict) else ""
-    if key == SIGNAL_TYPE_TOUCH:
-        return primary == SIGNAL_TOUCH
-    if key == SIGNAL_TYPE_NEAR:
-        return primary == SIGNAL_NEAR
-    return False
+def _empty_buckets() -> dict[str, dict[str, Any]]:
+    return {
+        "cross": {"found_count": 0, "items": []},
+        "hold": {"found_count": 0, "items": []},
+    }
 
 
 def slim_row(
-    pack: dict[str, Any], *, meta: dict[str, Any] | None = None
+    pack: dict[str, Any],
+    *,
+    bucket: str,
+    meta: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """把 analyze_ma_stable 结果压成列表行；未命中返回 None。"""
+    """把 analyze_ma_stable 结果压成指定桶的列表行；未命中返回 None。"""
     if not pack or not pack.get("found"):
         return None
 
     code = str(pack.get("code") or (meta or {}).get("code") or "").strip()
     if not code:
+        return None
+
+    key = str(bucket or "").strip().lower()
+    if key not in (SIGNAL_TYPE_CROSS, SIGNAL_TYPE_HOLD):
         return None
 
     rng = pack.get("range") or {}
@@ -99,6 +91,18 @@ def slim_row(
     low_close = pack.get("low_point_close") if isinstance(pack.get("low_point_close"), dict) else {}
     low_low = pack.get("low_point_low") if isinstance(pack.get("low_point_low"), dict) else {}
     latest = ma.get("latest") if isinstance(ma.get("latest"), dict) else {}
+    periods = list(cross.get("periods") or [])
+
+    if key == SIGNAL_TYPE_CROSS:
+        if not cross.get("cross_matched"):
+            return None
+        ma_signal = SIGNAL_CROSS
+        hit_periods = list(cross.get("cross_periods") or [])
+    else:
+        if not cross.get("hold_matched"):
+            return None
+        ma_signal = SIGNAL_HOLD
+        hit_periods = list(cross.get("hold_periods") or [])
 
     reverse_count = divergence.get("reverse_count")
     try:
@@ -109,25 +113,14 @@ def slim_row(
     return {
         "code": code,
         "name": str(pack.get("name") or (meta or {}).get("name") or ""),
-        "ma_signal": cross.get("primary"),
-        "ma_signals": list(cross.get("signals") or []),
+        "ma_signal": ma_signal,
+        "ma_signals": [ma_signal],
         "ma_date": str(cross.get("date") or "")[:10] or None,
-        "slope_period": cross.get("slope_period") or pack.get("slope_period"),
-        "slope": _num(cross.get("slope")),
-        "accel": _num(cross.get("accel")),
-        "diff": _num(cross.get("diff")),
-        "rel_diff": _num(cross.get("rel_diff")),
+        "hit_periods": hit_periods,
+        "periods": periods,
         "close": _num(
             cross.get("close") if cross.get("close") is not None else latest.get("close")
         ),
-        "ma": _num(cross.get("ma")),
-        "dyn_ready": cross.get("dyn_ready"),
-        "dyn_approaching": cross.get("dyn_approaching"),
-        "touch_ready": cross.get("touch_ready"),
-        "touch_approaching": cross.get("touch_approaching"),
-        "accel_rising": cross.get("accel_rising"),
-        "dyn_gap_velocity": _num(cross.get("dyn_gap_velocity")),
-        "touch_gap_velocity": _num(cross.get("touch_gap_velocity")),
         "beg": str(rng.get("beg") or "")[:10],
         "end": str(rng.get("end") or "")[:10],
         "count": int(rng.get("count") or 0),
@@ -175,19 +168,17 @@ def _analyze_one(
     factor: str,
     lookback_days: int,
     adjust: str,
-    near_ratio: float,
-    slope_period: int,
-    accel_eps: float,
-    require_accel_rising: bool,
     w_prior: float,
     w_div: float,
     signal_type: str = DEFAULT_SIGNAL_TYPE,
     end: str = "",
     index_hist: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any] | None, str | None]:
+) -> tuple[dict[str, list[dict[str, Any]]], str | None]:
+    """返回 ``({cross:[...], hold:[...]}, error)``。"""
     code = str(meta.get("code") or "").strip()
+    empty: dict[str, list[dict[str, Any]]] = {"cross": [], "hold": []}
     if not code:
-        return None, "缺少代码"
+        return empty, "缺少代码"
     try:
         pack = analyze_ma_stable(
             code,
@@ -196,10 +187,7 @@ def _analyze_one(
             index=index,
             lookback_days=lookback_days,
             adjust=adjust,
-            near_ratio=near_ratio,
-            slope_period=slope_period,
-            accel_eps=accel_eps,
-            require_accel_rising=require_accel_rising,
+            signal_type=signal_type,
             w_prior=w_prior,
             w_div=w_div,
             end=end,
@@ -207,16 +195,33 @@ def _analyze_one(
         )
     except Exception as exc:  # noqa: BLE001
         logger.info("ma_stable failed %s: %s", code, exc)
-        return None, str(exc)
+        return empty, str(exc)
 
     if not pack.get("found"):
-        return None, None
+        return empty, None
+
     ma = pack.get("ma") if isinstance(pack.get("ma"), dict) else {}
     cross = ma.get("cross") if isinstance(ma.get("cross"), dict) else {}
-    if not signal_type_matches(cross, signal_type):
-        return None, None
-    row = slim_row(pack, meta=meta)
-    return row, None
+    key = str(signal_type or "").strip().lower()
+    if key not in ALLOWED_SIGNAL_TYPES:
+        key = SIGNAL_TYPE_ALL
+
+    out: dict[str, list[dict[str, Any]]] = {"cross": [], "hold": []}
+    want_cross = key in (SIGNAL_TYPE_ALL, SIGNAL_TYPE_CROSS) and bool(
+        cross.get("cross_matched")
+    )
+    want_hold = key in (SIGNAL_TYPE_ALL, SIGNAL_TYPE_HOLD) and bool(
+        cross.get("hold_matched")
+    )
+    if want_cross:
+        row = slim_row(pack, bucket=SIGNAL_TYPE_CROSS, meta=meta)
+        if row:
+            out["cross"].append(row)
+    if want_hold:
+        row = slim_row(pack, bucket=SIGNAL_TYPE_HOLD, meta=meta)
+        if row:
+            out["hold"].append(row)
+    return out, None
 
 
 def _sort_key(row: dict[str, Any]) -> tuple:
@@ -235,24 +240,31 @@ def _assemble(
     *,
     params: dict[str, Any],
     total: int,
-    items: list[dict[str, Any]],
+    buckets: dict[str, dict[str, Any]],
     analyzed: int,
     error_count: int,
 ) -> dict[str, Any]:
-    ordered = sorted(items, key=_sort_key)
+    cross_items = sorted(list(buckets.get("cross", {}).get("items") or []), key=_sort_key)
+    hold_items = sorted(list(buckets.get("hold", {}).get("items") or []), key=_sort_key)
+    out_buckets = {
+        "cross": {"found_count": len(cross_items), "items": cross_items},
+        "hold": {"found_count": len(hold_items), "items": hold_items},
+    }
+    found = len(cross_items) + len(hold_items)
     return {
         "params": params,
+        "signal_type": params.get("signal_type") or DEFAULT_SIGNAL_TYPE,
         "candidate_count": total,
         "analyzed_count": analyzed,
-        "found_count": len(ordered),
+        "found_count": found,
         "error_count": error_count,
-        "result_count": len(ordered),
-        "items": ordered,
+        "result_count": found,
+        "buckets": out_buckets,
         "updated_at": _now_iso(),
         "note": (
             "主板/中小板等（非创业板、非科创板、非 ST、非退市）；"
-            f"均线减速贴线类别={params.get('signal_type') or 'all'}（all/touch/near）"
-            f" + slope_period={params.get('slope_period')} + 最大稳定区间；"
+            f"均线信号类别={params.get('signal_type') or 'all'}（all/cross/hold，结果分桶）"
+            " + 最大稳定区间；"
             "收盘/最低前低分与股指反向日占比合成总分"
         ),
     }
@@ -266,17 +278,13 @@ def screen_ma_stable(
     lookback_days: int = DEFAULT_LOOKBACK_DAYS,
     end: str = "",
     adjust: str = DEFAULT_ADJUST,
-    near_ratio: float = DEFAULT_NEAR_RATIO,
-    slope_period: int = DEFAULT_SLOPE_PERIOD,
-    accel_eps: float = DEFAULT_ACCEL_EPS,
-    require_accel_rising: bool = DEFAULT_REQUIRE_ACCEL_RISING,
     w_prior: float = DEFAULT_W_PRIOR,
     w_div: float = DEFAULT_W_DIV,
     signal_type: str = DEFAULT_SIGNAL_TYPE,
     workers: int = DEFAULT_WORKERS,
     on_update: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    """全市场并发筛选；增量推送精简结果。"""
+    """全市场并发筛选；增量推送精简结果（buckets 分桶）。"""
     industry_service.stocks.ensure_populated()
     stocks = [
         meta
@@ -294,24 +302,20 @@ def screen_ma_stable(
         "lookback": int(lookback_days),
         "end": end_iso,
         "adjust": str(adjust or DEFAULT_ADJUST).strip().lower() or DEFAULT_ADJUST,
-        "near_ratio": abs(float(near_ratio)),
-        "slope_period": int(slope_period),
-        "accel_eps": abs(float(accel_eps)),
-        "require_accel_rising": bool(require_accel_rising),
         "w_prior": float(w_prior),
         "w_div": float(w_div),
         "signal_type": signal_type_key,
         "exclude": "chinext+star+st+delisted",
     }
     total = len(stocks)
-    items: list[dict[str, Any]] = []
+    bucket_items: dict[str, list[dict[str, Any]]] = {"cross": [], "hold": []}
     analyzed = 0
     error_count = 0
 
     empty = _assemble(
         params=params,
         total=total,
-        items=items,
+        buckets=_empty_buckets(),
         analyzed=0,
         error_count=0,
     )
@@ -335,10 +339,6 @@ def screen_ma_stable(
                 factor=params["factor"],
                 lookback_days=params["lookback"],
                 adjust=params["adjust"],
-                near_ratio=params["near_ratio"],
-                slope_period=params["slope_period"],
-                accel_eps=params["accel_eps"],
-                require_accel_rising=params["require_accel_rising"],
                 w_prior=params["w_prior"],
                 w_div=params["w_div"],
                 signal_type=params["signal_type"],
@@ -348,12 +348,12 @@ def screen_ma_stable(
             for meta in stocks
         }
         for fut in as_completed(futs):
-            row, err = fut.result()
+            parts, err = fut.result()
             analyzed += 1
             if err:
                 error_count += 1
-            if row:
-                items.append(row)
+            for key in ("cross", "hold"):
+                bucket_items[key].extend(parts.get(key) or [])
             if on_update and (
                 analyzed == total
                 or analyzed % PROGRESS_EVERY == 0
@@ -363,7 +363,16 @@ def screen_ma_stable(
                     _assemble(
                         params=params,
                         total=total,
-                        items=items,
+                        buckets={
+                            "cross": {
+                                "found_count": len(bucket_items["cross"]),
+                                "items": bucket_items["cross"],
+                            },
+                            "hold": {
+                                "found_count": len(bucket_items["hold"]),
+                                "items": bucket_items["hold"],
+                            },
+                        },
                         analyzed=analyzed,
                         error_count=error_count,
                     )
@@ -372,7 +381,16 @@ def screen_ma_stable(
     return _assemble(
         params=params,
         total=total,
-        items=items,
+        buckets={
+            "cross": {
+                "found_count": len(bucket_items["cross"]),
+                "items": bucket_items["cross"],
+            },
+            "hold": {
+                "found_count": len(bucket_items["hold"]),
+                "items": bucket_items["hold"],
+            },
+        },
         analyzed=analyzed,
         error_count=error_count,
     )
@@ -381,6 +399,5 @@ def screen_ma_stable(
 __all__ = [
     "is_eligible_stock",
     "screen_ma_stable",
-    "signal_type_matches",
     "slim_row",
 ]

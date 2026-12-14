@@ -1,14 +1,14 @@
-"""均线减速贴线 / 即将减速贴线纯函数单测。"""
+"""均线斜率穿零 / 站稳均线纯函数单测。"""
 
 from __future__ import annotations
 
 import unittest
 
 from analysis.average_line.signals import (
-    SIGNAL_NEAR,
-    SIGNAL_TOUCH,
-    classify_ma_decel_touch,
-    gap_velocity,
+    SIGNAL_CROSS,
+    SIGNAL_HOLD,
+    classify_for_type,
+    classify_ma_signals,
 )
 
 
@@ -16,149 +16,137 @@ def _row(
     date: str,
     *,
     close: float,
-    slope: float,
-    accel: float,
-    diff: float,
-    period: int = 5,
-    ma: float | None = None,
+    slopes: dict[int, float],
+    diffs: dict[int, float] | None = None,
+    mas: dict[int, float] | None = None,
 ) -> dict:
-    return {
-        "date": date,
-        "close": close,
-        f"ma{period}": ma if ma is not None else close - diff,
-        f"slope_{period}": slope,
-        f"accel_{period}": accel,
-        f"diff_{period}": diff,
-    }
+    out: dict = {"date": date, "close": close}
+    for p, slope in slopes.items():
+        out[f"slope_{p}"] = slope
+        diff = (diffs or {}).get(p)
+        if diff is None:
+            diff = 0.0
+        out[f"diff_{p}"] = diff
+        ma = (mas or {}).get(p)
+        if ma is None:
+            ma = close - diff
+        out[f"ma{p}"] = ma
+    return out
 
 
-class GapVelocityTests(unittest.TestCase):
-    def test_velocity(self) -> None:
-        gap_t, gap_prev, velocity = gap_velocity(0.5, 2.0)
-        self.assertAlmostEqual(gap_t, 0.5, places=6)
-        self.assertAlmostEqual(gap_prev, 2.0, places=6)
-        self.assertAlmostEqual(velocity, 1.5, places=6)
-
-
-class ClassifyMaDecelTouchTests(unittest.TestCase):
-    def test_touch_both_ready(self) -> None:
-        # |accel| 已 ≤ eps，|diff|/close 已 ≤ 1%，slope<0，accel 抬升
+class ClassifyMaSignalsTests(unittest.TestCase):
+    def test_slope_cross_with_neg_streak(self) -> None:
+        # 连续 3 日 slope<0 后穿零
         items = [
-            _row(
-                "2026-01-08",
-                close=10.0,
-                slope=-0.002,
-                accel=-2e-4,
-                diff=-0.20,
-            ),
-            _row(
-                "2026-01-09",
-                close=10.0,
-                slope=-0.001,
-                accel=-5e-5,
-                diff=-0.05,
-            ),
+            _row("2026-01-06", close=10.0, slopes={5: -0.003, 10: 0.001, 20: 0.0, 60: 0.0}),
+            _row("2026-01-07", close=10.0, slopes={5: -0.002, 10: 0.001, 20: 0.0, 60: 0.0}),
+            _row("2026-01-08", close=10.0, slopes={5: -0.001, 10: 0.001, 20: 0.0, 60: 0.0}),
+            _row("2026-01-09", close=10.0, slopes={5: 0.0001, 10: 0.001, 20: 0.0, 60: 0.0}),
         ]
-        out = classify_ma_decel_touch(items, slope_period=5, accel_eps=1e-4, near_ratio=0.01)
-        self.assertTrue(out["matched"])
-        self.assertEqual(out["primary"], SIGNAL_TOUCH)
-        self.assertTrue(out["dyn_ready"])
-        self.assertTrue(out["touch_ready"])
+        out = classify_ma_signals(items, periods=(5, 10, 20, 60))
+        self.assertTrue(out["cross_matched"])
+        self.assertIn(5, out["cross_periods"])
+        self.assertEqual(out["primary"], SIGNAL_CROSS)
+        detail5 = next(d for d in out["periods"] if d["period"] == 5)
+        self.assertTrue(detail5["slope_cross"])
+        self.assertEqual(detail5["neg_streak_before"], 3)
+        self.assertEqual(detail5["slope_side"], "above")
+        self.assertEqual(detail5["side_streak"], 1)
 
-    def test_near_both_approaching(self) -> None:
-        # 动能与贴线均未到位，但缺口收窄且外推进阈值
+    def test_not_cross_shows_side_streak(self) -> None:
         items = [
-            _row(
-                "2026-01-08",
-                close=10.0,
-                slope=-0.003,
-                accel=-5e-4,
-                diff=-0.40,
-            ),
-            _row(
-                "2026-01-09",
-                close=10.0,
-                slope=-0.002,
-                accel=-2.5e-4,
-                diff=-0.20,
-            ),
+            _row("2026-01-07", close=10.0, slopes={5: -0.002, 10: -0.001, 20: -0.001, 60: -0.001}),
+            _row("2026-01-08", close=10.0, slopes={5: -0.0015, 10: -0.001, 20: -0.001, 60: -0.001}),
+            _row("2026-01-09", close=10.0, slopes={5: -0.001, 10: -0.001, 20: -0.001, 60: -0.001}),
         ]
-        out = classify_ma_decel_touch(items, slope_period=5, accel_eps=1e-4, near_ratio=0.01)
-        self.assertTrue(out["matched"])
-        self.assertEqual(out["primary"], SIGNAL_NEAR)
-        self.assertFalse(out["dyn_ready"])
-        self.assertFalse(out["touch_ready"])
-        self.assertTrue(out["dyn_approaching"])
-        self.assertTrue(out["touch_approaching"])
+        out = classify_ma_signals(items, periods=(5, 10, 20, 60))
+        self.assertFalse(out["cross_matched"])
+        detail5 = next(d for d in out["periods"] if d["period"] == 5)
+        self.assertFalse(detail5["slope_cross"])
+        self.assertEqual(detail5["slope_side"], "below")
+        self.assertEqual(detail5["side_streak"], 3)
+        self.assertIsNone(detail5["neg_streak_before"])
 
-    def test_and_requires_both_sides(self) -> None:
-        # 动能到位，贴线仍远且未收窄 → 不入选
+    def test_hold_ok_diff_sum(self) -> None:
+        # 周期 5：最近 5 根 diff 之和 ≥ 0
+        items = []
+        for i, d in enumerate(["01", "02", "03", "04", "05", "06"]):
+            # 前几日任意斜率；最后一日不穿零
+            items.append(
+                _row(
+                    f"2026-01-{d}",
+                    close=10.0,
+                    slopes={5: -0.001, 10: -0.001, 20: -0.001, 60: -0.001},
+                    diffs={5: 0.1 if i >= 1 else -0.05, 10: -1.0, 20: -1.0, 60: -1.0},
+                )
+            )
+        out = classify_ma_signals(items, periods=(5, 10, 20, 60))
+        self.assertTrue(out["hold_matched"])
+        self.assertIn(5, out["hold_periods"])
+        self.assertIn(SIGNAL_HOLD, out["signals"])
+        detail5 = next(d for d in out["periods"] if d["period"] == 5)
+        self.assertTrue(detail5["hold_ok"])
+        self.assertIsNotNone(detail5["diff_sum"])
+        self.assertGreaterEqual(float(detail5["diff_sum"]), 0.0)
+
+    def test_classify_for_type_isolates(self) -> None:
         items = [
-            _row(
-                "2026-01-08",
-                close=10.0,
-                slope=-0.002,
-                accel=-2e-4,
-                diff=-0.50,
-            ),
-            _row(
-                "2026-01-09",
-                close=10.0,
-                slope=-0.001,
-                accel=-5e-5,
-                diff=-0.55,
-            ),
+            _row("2026-01-08", close=10.0, slopes={5: -0.001, 10: 0.0, 20: 0.0, 60: 0.0}, diffs={5: 0.2}),
+            _row("2026-01-09", close=10.0, slopes={5: 0.001, 10: 0.0, 20: 0.0, 60: 0.0}, diffs={5: 0.2}),
         ]
-        out = classify_ma_decel_touch(items, slope_period=5, accel_eps=1e-4, near_ratio=0.01)
-        self.assertFalse(out["matched"])
-        self.assertTrue(out["dyn_ready"])
-        self.assertFalse(out["touch_approaching"])
+        # 只有 2 根，hold(N=5) 不成立；cross 成立
+        full = classify_ma_signals(items, periods=(5,))
+        self.assertTrue(full["cross_matched"])
+        self.assertFalse(full["hold_matched"])
 
-    def test_slope_non_negative_rejected(self) -> None:
-        items = [
-            _row("2026-01-08", close=10.0, slope=-0.001, accel=-2e-4, diff=-0.05),
-            _row("2026-01-09", close=10.0, slope=0.0001, accel=-5e-5, diff=-0.04),
-        ]
-        out = classify_ma_decel_touch(items)
-        self.assertFalse(out["matched"])
+        only_cross = classify_for_type(full, "cross")
+        self.assertTrue(only_cross["matched"])
+        self.assertEqual(only_cross["primary"], SIGNAL_CROSS)
 
-    def test_require_accel_rising(self) -> None:
-        # 两侧均已到位，但 accel 恶化（-3e-5 → -8e-5，仍 |accel|≤eps）
-        items = [
-            _row("2026-01-08", close=10.0, slope=-0.001, accel=-3e-5, diff=-0.05),
-            _row("2026-01-09", close=10.0, slope=-0.002, accel=-8e-5, diff=-0.04),
-        ]
-        out = classify_ma_decel_touch(items, require_accel_rising=True)
-        self.assertFalse(out["matched"])
-        self.assertFalse(out["accel_rising"])
+        only_hold = classify_for_type(full, "hold")
+        self.assertFalse(only_hold["matched"])
+        self.assertIsNone(only_hold["primary"])
 
-        out2 = classify_ma_decel_touch(items, require_accel_rising=False)
-        self.assertTrue(out2["matched"])
-        self.assertEqual(out2["primary"], SIGNAL_TOUCH)
+        all_view = classify_for_type(full, "all")
+        self.assertTrue(all_view["matched"])
+        self.assertEqual(all_view["primary"], SIGNAL_CROSS)
 
-    def test_slope_period_10(self) -> None:
-        items = [
-            _row(
-                "2026-01-08",
-                close=10.0,
-                slope=-0.002,
-                accel=-2e-4,
-                diff=-0.20,
-                period=10,
-            ),
-            _row(
-                "2026-01-09",
-                close=10.0,
-                slope=-0.001,
-                accel=-5e-5,
-                diff=-0.05,
-                period=10,
-            ),
-        ]
-        out = classify_ma_decel_touch(items, slope_period=10)
-        self.assertTrue(out["matched"])
-        self.assertEqual(out["slope_period"], 10)
-        self.assertEqual(out["primary"], SIGNAL_TOUCH)
+    def test_both_can_match(self) -> None:
+        items = []
+        for i, d in enumerate(["01", "02", "03", "04", "05", "06"]):
+            slope5 = -0.001 if i < 5 else 0.001
+            prev_needed = -0.002 if i == 4 else slope5
+            # i=4: slope still neg; i=5: cross
+            items.append(
+                _row(
+                    f"2026-01-{d}",
+                    close=10.0,
+                    slopes={
+                        5: slope5 if i != 4 else prev_needed,
+                        10: 0.0,
+                        20: 0.0,
+                        60: 0.0,
+                    },
+                    diffs={5: 0.05, 10: -1.0, 20: -1.0, 60: -1.0},
+                )
+            )
+        # Fix day 5 (index 4) and day 6 for clean cross: day5 slope<0, day6 >=0
+        items[4] = _row(
+            "2026-01-05",
+            close=10.0,
+            slopes={5: -0.001, 10: 0.0, 20: 0.0, 60: 0.0},
+            diffs={5: 0.05, 10: -1.0, 20: -1.0, 60: -1.0},
+        )
+        items[5] = _row(
+            "2026-01-06",
+            close=10.0,
+            slopes={5: 0.001, 10: 0.0, 20: 0.0, 60: 0.0},
+            diffs={5: 0.05, 10: -1.0, 20: -1.0, 60: -1.0},
+        )
+        out = classify_ma_signals(items, periods=(5, 10, 20, 60))
+        self.assertTrue(out["cross_matched"])
+        self.assertTrue(out["hold_matched"])
+        self.assertEqual(out["signals"], [SIGNAL_CROSS, SIGNAL_HOLD])
 
 
 if __name__ == "__main__":

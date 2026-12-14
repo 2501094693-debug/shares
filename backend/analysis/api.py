@@ -97,17 +97,12 @@ from analysis.average_line.config import (
     ALLOWED_FACTORS as MA_ALLOWED_FACTORS,
     ALLOWED_INDEXES as MA_ALLOWED_INDEXES,
     ALLOWED_SIGNAL_TYPES as MA_ALLOWED_SIGNAL_TYPES,
-    ALLOWED_SLOPE_PERIODS as MA_ALLOWED_SLOPE_PERIODS,
-    DEFAULT_ACCEL_EPS as MA_ACCEL_EPS,
     DEFAULT_ADJUST as MA_ADJUST,
     DEFAULT_BAND as MA_BAND,
     DEFAULT_FACTOR as MA_FACTOR,
     DEFAULT_INDEX as MA_INDEX,
     DEFAULT_LOOKBACK_DAYS as MA_LOOKBACK_DAYS,
-    DEFAULT_NEAR_RATIO as MA_NEAR_RATIO,
-    DEFAULT_REQUIRE_ACCEL_RISING as MA_REQUIRE_ACCEL_RISING,
     DEFAULT_SIGNAL_TYPE as MA_SIGNAL_TYPE,
-    DEFAULT_SLOPE_PERIOD as MA_SLOPE_PERIOD,
     DEFAULT_W_DIV as MA_W_DIV,
     DEFAULT_W_PRIOR as MA_W_PRIOR,
     DEFAULT_WORKERS as MA_WORKERS,
@@ -983,28 +978,11 @@ def get_average_line_screen(
     lookback: int = Query(MA_LOOKBACK_DAYS, description="回溯自然日"),
     end: str = Query("", description="截止交易日 YYYY-MM-DD；空=最新交易日"),
     adjust: str = Query(MA_ADJUST, description="复权方式：qfq / hfq / none"),
-    near_ratio: float = Query(
-        MA_NEAR_RATIO,
-        description="贴线到位阈值：|diff_p|/close ≤ near_ratio",
-    ),
-    slope_period: int = Query(
-        MA_SLOPE_PERIOD,
-        description="动能/贴线共用周期：5 / 10 / 20",
-    ),
-    accel_eps: float = Query(
-        MA_ACCEL_EPS,
-        gt=0,
-        description="加速度到位阈值：|accel_p| ≤ accel_eps",
-    ),
-    require_accel_rising: str = Query(
-        "1" if MA_REQUIRE_ACCEL_RISING else "0",
-        description="1=要求加速度抬升（跌速不再恶化）；0=关闭",
-    ),
     w_prior: float = Query(MA_W_PRIOR, description="前低分权重"),
     w_div: float = Query(MA_W_DIV, description="股指反向日占比分权重"),
     signal_type: str = Query(
         MA_SIGNAL_TYPE,
-        description="信号类别：all=全部 / touch=减速贴线 / near=即将减速贴线",
+        description="信号类别：all=全部（分桶）/ cross=斜率穿零 / hold=站稳均线",
     ),
     refresh: str = Query("0", description="1=强制重算"),
     workers: int = Query(
@@ -1014,7 +992,10 @@ def get_average_line_screen(
         description="并发线程数",
     ),
 ):
-    """均线减速贴线 / 即将减速贴线 + 最大稳定区间综合分。排除创业板、科创板、ST、退市。"""
+    """均线斜率穿零 / 站稳均线 + 最大稳定区间综合分。排除创业板、科创板、ST、退市。
+
+    结果始终分 ``buckets.cross`` / ``buckets.hold``；``all`` 时两类分别入选。
+    """
     band_abs = abs(float(band))
     if band_abs not in MA_ALLOWED_BANDS:
         return err(f"band 须为 {MA_ALLOWED_BANDS} 之一", 400)
@@ -1035,22 +1016,11 @@ def get_average_line_screen(
             return err(f"end 格式错误：{exc}", 400)
     if lookback < 60 or lookback > EVALUATE_MAX_LOOKBACK:
         return err(f"lookback 须在 60–{EVALUATE_MAX_LOOKBACK} 之间", 400)
-    if near_ratio <= 0 or near_ratio > 1:
-        return err("near_ratio 须在 (0, 1] 之间", 400)
-    if int(slope_period) not in MA_ALLOWED_SLOPE_PERIODS:
-        return err(f"slope_period 须为 {MA_ALLOWED_SLOPE_PERIODS} 之一", 400)
-    if float(accel_eps) <= 0:
-        return err("accel_eps 须为正数", 400)
     if w_prior < 0 or w_div < 0 or (w_prior + w_div) <= 0:
         return err("w_prior / w_div 须非负且之和 > 0", 400)
     signal_type_key = str(signal_type or "").strip().lower()
     if signal_type_key not in MA_ALLOWED_SIGNAL_TYPES:
         return err(f"signal_type 须为 {MA_ALLOWED_SIGNAL_TYPES} 之一", 400)
-    require_rising_flag = str(require_accel_rising or "").strip() not in (
-        "0",
-        "false",
-        "False",
-    )
 
     try:
         payload = ma_service.run_or_poll(
@@ -1060,10 +1030,6 @@ def get_average_line_screen(
             lookback=lookback,
             end=end_key,
             adjust=adjust_key,
-            near_ratio=float(near_ratio),
-            slope_period=int(slope_period),
-            accel_eps=float(accel_eps),
-            require_accel_rising=require_rising_flag,
             w_prior=float(w_prior),
             w_div=float(w_div),
             signal_type=signal_type_key,
@@ -1084,26 +1050,9 @@ def get_average_line_range_screen(
     end: str = Query("", description="区间结束交易日；空=最新交易日"),
     lookback: int = Query(MA_LOOKBACK_DAYS, description="回溯自然日"),
     adjust: str = Query(MA_ADJUST, description="复权方式：qfq / hfq / none"),
-    near_ratio: float = Query(
-        MA_NEAR_RATIO,
-        description="贴线到位阈值：|diff_p|/close ≤ near_ratio",
-    ),
-    slope_period: int = Query(
-        MA_SLOPE_PERIOD,
-        description="动能/贴线共用周期：5 / 10 / 20",
-    ),
-    accel_eps: float = Query(
-        MA_ACCEL_EPS,
-        gt=0,
-        description="加速度到位阈值：|accel_p| ≤ accel_eps",
-    ),
-    require_accel_rising: str = Query(
-        "1" if MA_REQUIRE_ACCEL_RISING else "0",
-        description="1=要求加速度抬升（跌速不再恶化）；0=关闭",
-    ),
     signal_type: str = Query(
         MA_SIGNAL_TYPE,
-        description="信号类别：all=全部 / touch=减速贴线 / near=即将减速贴线",
+        description="信号类别：all=全部（分桶）/ cross=斜率穿零 / hold=站稳均线",
     ),
     refresh: str = Query(
         "0",
@@ -1116,11 +1065,10 @@ def get_average_line_range_screen(
         description="并发线程数",
     ),
 ):
-    """区间内逐日均线减速贴线 / 即将减速贴线筛选。
+    """区间内逐日均线斜率穿零 / 站稳均线筛选。
 
-    仅在信号新出现或即将→减速贴线升级日入选。
-    事后涨跌基准为信号日收盘；持有至首次 slope≥0（无则最新日）。
-    即将减速贴线若后续未真正到位则标无效。
+    每类独立在信号新出现日入选；结果分 ``buckets.cross`` / ``buckets.hold``。
+    事后涨跌基准为信号日收盘；持有至序列末，只报最终涨跌。
     ``refresh=0`` 复用同参数新鲜结果；``refresh=1`` 清缓存重跑。
     """
     adjust_key = str(adjust or "").strip().lower() or MA_ADJUST
@@ -1140,20 +1088,9 @@ def get_average_line_range_screen(
         return err("start 不能晚于 end", 400)
     if lookback < 60 or lookback > EVALUATE_MAX_LOOKBACK:
         return err(f"lookback 须在 60–{EVALUATE_MAX_LOOKBACK} 之间", 400)
-    if near_ratio <= 0 or near_ratio > 1:
-        return err("near_ratio 须在 (0, 1] 之间", 400)
-    if int(slope_period) not in MA_ALLOWED_SLOPE_PERIODS:
-        return err(f"slope_period 须为 {MA_ALLOWED_SLOPE_PERIODS} 之一", 400)
-    if float(accel_eps) <= 0:
-        return err("accel_eps 须为正数", 400)
     signal_type_key = str(signal_type or "").strip().lower()
     if signal_type_key not in MA_ALLOWED_SIGNAL_TYPES:
         return err(f"signal_type 须为 {MA_ALLOWED_SIGNAL_TYPES} 之一", 400)
-    require_rising_flag = str(require_accel_rising or "").strip() not in (
-        "0",
-        "false",
-        "False",
-    )
 
     try:
         payload = ma_range_service.run_or_poll(
@@ -1161,10 +1098,6 @@ def get_average_line_range_screen(
             end=end_key,
             lookback=lookback,
             adjust=adjust_key,
-            near_ratio=float(near_ratio),
-            slope_period=int(slope_period),
-            accel_eps=float(accel_eps),
-            require_accel_rising=require_rising_flag,
             signal_type=signal_type_key,
             force=refresh == "1",
             workers=workers,

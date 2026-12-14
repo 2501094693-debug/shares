@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from company.analysis.line.indicator.trend.local_extrema.recent_low import compute_recent_low
+from company.analysis.line.indicator.normal.local_extrema.recent_low import compute_recent_low
 
 
 def _bar(date: str, close: float, low: float) -> dict:

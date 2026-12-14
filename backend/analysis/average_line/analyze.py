@@ -1,4 +1,4 @@
-"""单股：均线减速贴线筛 → 最大稳定区间 → 收盘/最低前低分 + 股指反向日 → 综合分。"""
+"""单股：均线斜率穿零 / 站稳均线筛 → 最大稳定区间 → 收盘/最低前低分 + 股指反向日 → 综合分。"""
 
 from __future__ import annotations
 
@@ -8,21 +8,18 @@ from typing import Any, Sequence
 from core.codes import normalize_code
 
 from analysis.average_line.config import (
-    DEFAULT_ACCEL_EPS,
     DEFAULT_ADJUST,
     DEFAULT_BAND,
     DEFAULT_FACTOR,
     DEFAULT_INDEX,
     DEFAULT_LOOKBACK_DAYS,
-    DEFAULT_NEAR_RATIO,
     DEFAULT_PERIODS,
-    DEFAULT_REQUIRE_ACCEL_RISING,
-    DEFAULT_SLOPE_PERIOD,
+    DEFAULT_SIGNAL_TYPE,
     DEFAULT_W_DIV,
     DEFAULT_W_PRIOR,
 )
 from analysis.average_line.score import composite_score
-from analysis.average_line.signals import classify_ma_decel_touch
+from analysis.average_line.signals import classify_for_type, classify_ma_signals
 from company.analysis.line.evaluate.core import (
     LOW_FACTOR_CHOICES,
     TEST_FACTOR_CHOICES,
@@ -42,7 +39,7 @@ from company.analysis.line.evaluate.service import (
     _extrema_bars,
     _safe_divergence,
 )
-from company.analysis.line.indicator.trend.average_line.core import (
+from company.analysis.line.indicator.normal.average_line.core import (
     compute_ma_alignment,
 )
 from company.analysis.line.indicator.volatility.undulate.service import (
@@ -111,15 +108,6 @@ def _bars_on_or_before(bars: Sequence[dict[str, Any]], end_iso: str) -> list[dic
     return out
 
 
-def _ma_periods(slope_period: int) -> tuple[int, ...]:
-    period = int(slope_period)
-    base = list(DEFAULT_PERIODS)
-    if period not in base:
-        base.append(period)
-        base.sort()
-    return tuple(base)
-
-
 def analyze_ma_stable_on_bars(
     code: str,
     bars: Sequence[dict[str, Any]],
@@ -131,10 +119,7 @@ def analyze_ma_stable_on_bars(
     band: float = DEFAULT_BAND,
     index: str = DEFAULT_INDEX,
     adjust: str = DEFAULT_ADJUST,
-    near_ratio: float = DEFAULT_NEAR_RATIO,
-    slope_period: int = DEFAULT_SLOPE_PERIOD,
-    accel_eps: float = DEFAULT_ACCEL_EPS,
-    require_accel_rising: bool = DEFAULT_REQUIRE_ACCEL_RISING,
+    signal_type: str = DEFAULT_SIGNAL_TYPE,
     w_prior: float = DEFAULT_W_PRIOR,
     w_div: float = DEFAULT_W_DIV,
     layers: int = DEFAULT_LAYERS,
@@ -143,7 +128,7 @@ def analyze_ma_stable_on_bars(
     ma_items: Sequence[dict[str, Any]] | None = None,
     allow_fetch_more: bool = False,
 ) -> dict[str, Any]:
-    """在已有日线上，以 ``end`` 为截止日做减速贴线信号 + 稳定区间综合分。"""
+    """在已有日线上，以 ``end`` 为截止日做斜率穿零/站稳均线 + 稳定区间综合分。"""
     norm = normalize_code(code) or str(code or "").strip()
     if not norm:
         raise ValueError("无效股票代码")
@@ -154,10 +139,8 @@ def analyze_ma_stable_on_bars(
     band_abs = abs(float(band))
     index_code = str(index or DEFAULT_INDEX).strip() or DEFAULT_INDEX
     adj = str(adjust or DEFAULT_ADJUST).strip().lower() or DEFAULT_ADJUST
-    period_i = int(slope_period)
-    periods = _ma_periods(period_i)
-    eps = abs(float(accel_eps))
-    theta = abs(float(near_ratio))
+    periods = tuple(int(p) for p in DEFAULT_PERIODS)
+    signal_type_key = str(signal_type or "").strip().lower() or DEFAULT_SIGNAL_TYPE
 
     day_bars = _bars_on_or_before(list(bars), end_iso)
     meta = {
@@ -168,10 +151,8 @@ def analyze_ma_stable_on_bars(
         "factor": factor,
         "band": band_abs,
         "index": index_code,
-        "near_ratio": theta,
-        "slope_period": period_i,
-        "accel_eps": eps,
-        "require_accel_rising": bool(require_accel_rising),
+        "signal_type": signal_type_key,
+        "periods": list(periods),
         "layers": int(layers),
         "smooth": int(smooth_window),
     }
@@ -188,23 +169,14 @@ def analyze_ma_stable_on_bars(
         ma_prefix = [
             m for m in ma_items if str(m.get("date") or "")[:10] <= end_iso
         ]
-        cross = classify_ma_decel_touch(
-            ma_prefix,
-            slope_period=period_i,
-            accel_eps=eps,
-            near_ratio=theta,
-            require_accel_rising=require_accel_rising,
-        )
+        cross_full = classify_ma_signals(ma_prefix, periods=periods)
         latest = ma_prefix[-1] if ma_prefix else None
         ma_block = {
             "beg": str(ma_prefix[0].get("date") or "")[:10] if ma_prefix else None,
             "end": str(ma_prefix[-1].get("date") or "")[:10] if ma_prefix else None,
             "periods": list(periods),
-            "slope_period": period_i,
-            "accel_eps": eps,
-            "near_ratio": theta,
             "latest": latest,
-            "cross": cross,
+            "cross": cross_full,
         }
     else:
         bar_dates = [d for d in (_bar_date(b) for b in day_bars) if d]
@@ -225,30 +197,22 @@ def analyze_ma_stable_on_bars(
                 "ma": None,
             }
         ma_prefix = list(ma_pack.get("items") or [])
-        cross = classify_ma_decel_touch(
-            ma_prefix,
-            slope_period=period_i,
-            accel_eps=eps,
-            near_ratio=theta,
-            require_accel_rising=require_accel_rising,
-        )
+        cross_full = classify_ma_signals(ma_prefix, periods=periods)
         ma_block = {
             "beg": ma_pack.get("beg"),
             "end": ma_pack.get("end"),
-            "periods": ma_pack.get("periods"),
-            "slope_period": period_i,
-            "accel_eps": eps,
-            "near_ratio": theta,
+            "periods": ma_pack.get("periods") or list(periods),
             "latest": ma_pack.get("latest"),
-            "cross": cross,
+            "cross": cross_full,
         }
 
+    cross = classify_for_type(cross_full, signal_type_key)
     if not cross.get("matched"):
         return {
             **meta,
             "found": False,
             "reason": "no_ma_signal",
-            "message": "未命中减速贴线或即将减速贴线",
+            "message": "未命中斜率穿零或站稳均线",
             "ma": ma_block,
         }
 
@@ -407,17 +371,14 @@ def analyze_ma_stable(
     index: str = DEFAULT_INDEX,
     lookback_days: int = DEFAULT_LOOKBACK_DAYS,
     adjust: str = DEFAULT_ADJUST,
-    near_ratio: float = DEFAULT_NEAR_RATIO,
-    slope_period: int = DEFAULT_SLOPE_PERIOD,
-    accel_eps: float = DEFAULT_ACCEL_EPS,
-    require_accel_rising: bool = DEFAULT_REQUIRE_ACCEL_RISING,
+    signal_type: str = DEFAULT_SIGNAL_TYPE,
     w_prior: float = DEFAULT_W_PRIOR,
     w_div: float = DEFAULT_W_DIV,
     layers: int = DEFAULT_LAYERS,
     smooth_window: int = DEFAULT_SMOOTH_WINDOW,
     index_hist: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """主入口：拉日线后做减速贴线筛 → 最大 ±band 区间 → 综合分。"""
+    """主入口：拉日线后做斜率穿零/站稳均线筛 → 最大 ±band 区间 → 综合分。"""
     norm = normalize_code(code)
     if not norm:
         raise ValueError("无效股票代码")
@@ -427,7 +388,7 @@ def analyze_ma_stable(
     end_iso = _iso(end) if end else _today_iso()
     adj = str(adjust or DEFAULT_ADJUST).strip().lower() or DEFAULT_ADJUST
     search_lb = max(60, int(lookback_days))
-    warmup = max(int(slope_period) * 4 + 40, 120)
+    warmup = max(max(DEFAULT_PERIODS) * 4 + 40, 120)
     probe_lb = max(min(search_lb, int(PROBE_LOOKBACK_DAYS)), warmup)
 
     beg_lb = (
@@ -448,10 +409,7 @@ def analyze_ma_stable(
         band=band,
         index=index,
         adjust=adj,
-        near_ratio=near_ratio,
-        slope_period=slope_period,
-        accel_eps=accel_eps,
-        require_accel_rising=require_accel_rising,
+        signal_type=signal_type,
         w_prior=w_prior,
         w_div=w_div,
         layers=layers,

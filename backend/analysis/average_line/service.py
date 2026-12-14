@@ -1,4 +1,4 @@
-"""全市场均线减速贴线稳定区间筛选：后台任务 + 按参数落盘。"""
+"""全市场均线斜率穿零 / 站稳均线稳定区间筛选：后台任务 + 按参数落盘。"""
 
 from __future__ import annotations
 
@@ -9,16 +9,12 @@ from typing import Any
 
 from analysis.average_line.config import (
     CACHE_TAG,
-    DEFAULT_ACCEL_EPS,
     DEFAULT_ADJUST,
     DEFAULT_BAND,
     DEFAULT_FACTOR,
     DEFAULT_INDEX,
     DEFAULT_LOOKBACK_DAYS,
-    DEFAULT_NEAR_RATIO,
-    DEFAULT_REQUIRE_ACCEL_RISING,
     DEFAULT_SIGNAL_TYPE,
-    DEFAULT_SLOPE_PERIOD,
     DEFAULT_W_DIV,
     DEFAULT_W_PRIOR,
     DEFAULT_WORKERS,
@@ -42,26 +38,18 @@ class MaStableScreenService:
         lookback: int,
         end: str,
         adjust: str,
-        near_ratio: float,
-        slope_period: int,
-        accel_eps: float,
-        require_accel_rising: bool,
         w_prior: float,
         w_div: float,
         signal_type: str = DEFAULT_SIGNAL_TYPE,
     ) -> str:
         band_s = f"{float(band):.4g}".replace(".", "p")
-        near_s = f"{float(near_ratio):.4g}".replace(".", "p")
-        eps_s = f"{float(accel_eps):.4g}".replace(".", "p")
         wp = f"{float(w_prior):.2g}".replace(".", "p")
         wd = f"{float(w_div):.2g}".replace(".", "p")
         end_s = str(end or "").strip() or "latest"
         st_s = str(signal_type or "").strip().lower() or DEFAULT_SIGNAL_TYPE
-        rc_s = "1" if require_accel_rising else "0"
         return (
             f"e{end_s}_b{band_s}_i{index}_f{factor}_l{lookback}_a{adjust}"
-            f"_n{near_s}_p{int(slope_period)}_e{eps_s}_ar{rc_s}_w{wp}-{wd}"
-            f"_st{st_s}_{CACHE_TAG}"
+            f"_w{wp}-{wd}_st{st_s}_{CACHE_TAG}"
         )
 
     def _progress(self, raw: dict[str, Any] | None) -> dict[str, int]:
@@ -114,10 +102,6 @@ class MaStableScreenService:
         lookback: int = DEFAULT_LOOKBACK_DAYS,
         end: str = "",
         adjust: str = DEFAULT_ADJUST,
-        near_ratio: float = DEFAULT_NEAR_RATIO,
-        slope_period: int = DEFAULT_SLOPE_PERIOD,
-        accel_eps: float = DEFAULT_ACCEL_EPS,
-        require_accel_rising: bool = DEFAULT_REQUIRE_ACCEL_RISING,
         w_prior: float = DEFAULT_W_PRIOR,
         w_div: float = DEFAULT_W_DIV,
         signal_type: str = DEFAULT_SIGNAL_TYPE,
@@ -132,10 +116,6 @@ class MaStableScreenService:
             lookback=lookback,
             end=end_key,
             adjust=adjust,
-            near_ratio=near_ratio,
-            slope_period=slope_period,
-            accel_eps=accel_eps,
-            require_accel_rising=require_accel_rising,
             w_prior=w_prior,
             w_div=w_div,
             signal_type=signal_type,
@@ -194,10 +174,6 @@ class MaStableScreenService:
                 factor,
                 lookback,
                 adjust,
-                near_ratio,
-                slope_period,
-                accel_eps,
-                require_accel_rising,
                 w_prior,
                 w_div,
                 signal_type,
@@ -220,10 +196,6 @@ class MaStableScreenService:
         factor: str,
         lookback: int,
         adjust: str,
-        near_ratio: float,
-        slope_period: int,
-        accel_eps: float,
-        require_accel_rising: bool,
         w_prior: float,
         w_div: float,
         signal_type: str,
@@ -245,10 +217,6 @@ class MaStableScreenService:
                 lookback_days=lookback,
                 end=end,
                 adjust=adjust,
-                near_ratio=near_ratio,
-                slope_period=slope_period,
-                accel_eps=accel_eps,
-                require_accel_rising=require_accel_rising,
                 w_prior=w_prior,
                 w_div=w_div,
                 signal_type=signal_type,

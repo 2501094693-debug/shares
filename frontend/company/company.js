@@ -912,6 +912,7 @@ if (
   || isKlineJudgment(tabParamRaw)
   || isDealJudgment(tabParamRaw)
   || isSpeculationJudgment(tabParamRaw)
+  || isTechnicalJudgment(tabParamRaw)
 ) {
   judgmentSubTab = normalizeJudgmentSubTab(
     tabParamRaw === "analysis" ? "kline" : tabParamRaw
@@ -960,9 +961,14 @@ function isSpeculationJudgment(panelId = "") {
   return SPECULATION_JUDGMENT_VIEWS.has(raw);
 }
 
+function isTechnicalJudgment(panelId = "") {
+  const raw = String(panelId || "").trim().toLowerCase();
+  return raw === "technical" || raw === "技术分析";
+}
+
 function isAnalysisPanel(panelId = "") {
   const raw = String(panelId || "").trim().toLowerCase();
-  if (isKlineJudgment(raw) || isDealJudgment(raw) || isSpeculationJudgment(raw)) return false;
+  if (isKlineJudgment(raw) || isDealJudgment(raw) || isSpeculationJudgment(raw) || isTechnicalJudgment(raw)) return false;
   if (EARNINGS_FAMILY.has(raw)) return true;
   const aliases = window.AI_MODE_ALIASES || {};
   const mapped = aliases[raw] || raw;
@@ -1019,6 +1025,7 @@ function normalizeMainPanel(panelId) {
     || isKlineJudgment(panelId)
     || isDealJudgment(panelId)
     || isSpeculationJudgment(panelId)
+    || isTechnicalJudgment(panelId)
   ) {
     return "judgment";
   }
@@ -1030,6 +1037,7 @@ function normalizeJudgmentSubTab(view) {
   if (isKlineJudgment(raw)) return "kline";
   if (isDealJudgment(raw)) return "deal";
   if (isSpeculationJudgment(raw)) return "sentiment";
+  if (isTechnicalJudgment(raw)) return "technical";
   if (raw === "earnings" || raw === "财报简述") {
     return EARNINGS_VIEWS.has(lastEarningsView) ? lastEarningsView : "zhang-views";
   }
@@ -6060,6 +6068,176 @@ function renderMetrics(stock = metricsStock) {
   refreshTicksTapeList();
 }
 
+/* ============================ 技术分析（研判） ============================ */
+const technicalState = {
+  loading: false,
+  error: "",
+  data: null,
+  loadedCode: "",
+};
+
+const TECHNICAL_CATEGORY_ORDER = ["基础类", "趋势类", "动量类", "量能类", "波动类"];
+
+function technicalEls() {
+  return {
+    page: document.getElementById("technicalAnalysisPage"),
+    meta: document.getElementById("technicalAnalysisMeta"),
+    error: document.getElementById("technicalAnalysisError"),
+    body: document.getElementById("technicalAnalysisBody"),
+    refresh: document.getElementById("technicalAnalysisRefreshBtn"),
+  };
+}
+
+function technicalFmtNum(v) {
+  if (v == null) return "—";
+  const n = Number(v);
+  if (!Number.isFinite(n)) return String(v);
+  const abs = Math.abs(n);
+  if (abs !== 0 && abs < 0.01) return n.toFixed(4);
+  if (abs < 1000) return String(Math.round(n * 1000) / 1000);
+  return String(Math.round(n * 100) / 100);
+}
+
+function technicalIndicatorRows(name, wrapped) {
+  if (!wrapped || wrapped.ok === false) {
+    return [["状态", `计算失败：${(wrapped && wrapped.error) || "未知错误"}`]];
+  }
+  const result = wrapped.result || {};
+  if (name === "局部极值") {
+    const list = Array.isArray(result.extrema) ? result.extrema : [];
+    const last = list.length ? list[list.length - 1] : null;
+    return [
+      ["峰/谷", `${result.peak_count ?? "—"} / ${result.trough_count ?? "—"}`],
+      ["最近", last
+        ? `${last.type === "peak" ? "波峰" : "波谷"} ${last.date} @ ${technicalFmtNum(last.price)}`
+        : "—"],
+    ];
+  }
+  const d = result.latest || {};
+  const map = {
+    均线: [["MA5", d.ma5], ["MA10", d.ma10], ["MA20", d.ma20], ["MA60", d.ma60], ["dir", d.dir], ["开口", d.spread]],
+    MACD: [["DIF", d.dif], ["DEA", d.dea], ["MACD", d.macd]],
+    ADX: [["ADX", d.adx], ["+DI", d.plus_di], ["-DI", d.minus_di]],
+    SAR: [["SAR", d.sar], ["趋势", d.trend === 1 ? "多" : d.trend === -1 ? "空" : "—"], ["翻转", d.reversal ? "是" : "否"]],
+    RSI: [["RSI", d.rsi]],
+    KDJ: [["K", d.k], ["D", d.d], ["J", d.j]],
+    CCI: [["CCI", d.cci]],
+    ADL: [["ADL", d.adl]],
+    CMF: [["CMF", d.cmf]],
+    BOLL: [["上轨", d.upper], ["中轨", d.mid], ["下轨", d.lower], ["%b", d.pb], ["带宽", d.bandwidth]],
+    NATR: [["ATR", d.atr], ["NATR", d.natr]],
+  };
+  const rows = map[name] || Object.keys(d).filter((k) => k !== "date").slice(0, 6).map((k) => [k, d[k]]);
+  return rows.map(([k, v]) => [k, technicalFmtNum(v)]);
+}
+
+function renderTechnicalAnalysis() {
+  const box = technicalEls();
+  if (!box.body) return;
+  if (technicalState.error) {
+    if (box.error) {
+      box.error.textContent = technicalState.error;
+      box.error.classList.remove("hidden");
+    }
+    box.body.innerHTML = `<p class="muted technical-empty">加载失败</p>`;
+    return;
+  }
+  if (box.error) box.error.classList.add("hidden");
+  const data = technicalState.data;
+  if (!data) {
+    box.body.innerHTML = `<p class="muted technical-empty">打开本页后加载日线与五类指标…</p>`;
+    return;
+  }
+  const meta = data.meta || {};
+  if (box.meta) {
+    const adjustLabel = meta.adjust === "qfq" ? "前复权" : meta.adjust === "hfq" ? "后复权" : meta.adjust === "none" ? "不复权" : (meta.adjust || "");
+    box.meta.textContent = `${meta.code || ""} ${meta.name || ""} · ${meta.beg || ""}→${meta.end || ""} · 收盘 ${technicalFmtNum(meta.close)} · ${meta.trading_days ?? "—"} 交易日 · ${adjustLabel}`;
+  }
+  const daily = Array.isArray(data.daily) ? data.daily : [];
+  const cats = data.categories || {};
+  const evals = data.evaluation || {};
+
+  const dailyRows = daily.map((r) => (
+    `<tr><td>${escapeHtml(String(r.date || ""))}</td>`
+    + `<td>${technicalFmtNum(r.open)}</td><td>${technicalFmtNum(r.high)}</td>`
+    + `<td>${technicalFmtNum(r.low)}</td><td>${technicalFmtNum(r.close)}</td>`
+    + `<td>${technicalFmtNum(r.volume)}</td></tr>`
+  )).join("");
+
+  const catKeys = Object.keys(cats);
+  const orderedCats = TECHNICAL_CATEGORY_ORDER.filter((k) => catKeys.includes(k))
+    .concat(catKeys.filter((k) => !TECHNICAL_CATEGORY_ORDER.includes(k)));
+  const catHtml = orderedCats.map((cat) => {
+    const inds = cats[cat] || {};
+    const cards = Object.keys(inds).map((name) => {
+      const rows = technicalIndicatorRows(name, inds[name]);
+      const kv = rows.map(([k, v]) => (
+        `<span class="technical-kv"><i>${escapeHtml(String(k))}</i><b>${escapeHtml(String(v))}</b></span>`
+      )).join("");
+      const evalText = evals[name]
+        ? `<p class="technical-ind-eval">${escapeHtml(evals[name])}</p>`
+        : "";
+      return `<article class="technical-ind-card"><h5>${escapeHtml(name)}</h5>`
+        + `<div class="technical-kv-wrap">${kv}</div>${evalText}</article>`;
+    }).join("");
+    return `<section class="technical-cat"><h4>${escapeHtml(cat)}</h4><div class="technical-cards">${cards}</div></section>`;
+  }).join("");
+
+  const evalList = Object.keys(evals).map((name) => (
+    `<li><b>${escapeHtml(name)}</b>${escapeHtml(evals[name] || "")}</li>`
+  )).join("");
+
+  box.body.innerHTML = `
+    <section class="technical-block">
+      <h4>① 日线数据（${daily.length} 根）</h4>
+      <div class="technical-table-wrap">
+        <table class="technical-table">
+          <thead><tr><th>日期</th><th>开</th><th>高</th><th>低</th><th>收</th><th>量</th></tr></thead>
+          <tbody>${dailyRows}</tbody>
+        </table>
+      </div>
+    </section>
+    <section class="technical-block">
+      <h4>② 五类指标计算结果</h4>
+      ${catHtml}
+    </section>
+    <section class="technical-block">
+      <h4>③ 简要评估</h4>
+      <ul class="technical-eval-list">${evalList}</ul>
+    </section>
+  `;
+}
+
+async function loadTechnicalAnalysis({ refresh = false } = {}) {
+  const box = technicalEls();
+  if (!box.body) return;
+  if (technicalState.loading) return;
+  if (!refresh && technicalState.data && technicalState.loadedCode === code) {
+    renderTechnicalAnalysis();
+    return;
+  }
+  technicalState.loading = true;
+  technicalState.error = "";
+  if (box.error) box.error.classList.add("hidden");
+  box.body.innerHTML = `<p class="muted technical-empty">加载中…</p>`;
+  try {
+    const qs = new URLSearchParams();
+    if (code) qs.set("code", code);
+    qs.set("daily_limit", "60");
+    qs.set("extrema_layers", "3");
+    const json = await api(`/api/stocks/technical-analysis?${qs.toString()}`);
+    technicalState.data = json.data || null;
+    technicalState.loadedCode = code;
+  } catch (err) {
+    technicalState.error = err && err.message ? err.message : "加载失败";
+    technicalState.data = null;
+    technicalState.loadedCode = "";
+  } finally {
+    technicalState.loading = false;
+    renderTechnicalAnalysis();
+  }
+}
+
 function applyStock(stock, industryMeta = {}) {
   const displayName = stock.name || nameHint || code;
   stockDisplayName = displayName;
@@ -6085,6 +6263,7 @@ function applyStock(stock, industryMeta = {}) {
   renderMetrics(stock);
   notifyAnalysisIdentity(stock, { ready: true });
   syncAddGroupBtn();
+  if (judgmentSubTab === "technical") loadTechnicalAnalysis({ refresh: true });
 }
 
 function cninfoWhy(item) {
@@ -6468,6 +6647,7 @@ function judgmentFamilyOf(view) {
   if (view === "kline") return "kline";
   if (view === "deal") return "deal";
   if (view === "sentiment") return "sentiment";
+  if (view === "technical") return "technical";
   return view;
 }
 
@@ -6475,11 +6655,13 @@ function syncJudgmentToolPages(view = judgmentSubTab) {
   const isKline = view === "kline";
   const isDeal = view === "deal";
   const isSpec = view === "sentiment";
-  const toolOnly = isKline || isDeal || isSpec;
+  const isTech = view === "technical";
+  const toolOnly = isKline || isDeal || isSpec || isTech;
   const aiPage = document.querySelector("#panel-judgment .company-analysis-page");
   const lcPage = document.getElementById("lineComparePage");
   const dealPage = document.getElementById("dealAnalysisPage");
   const specPage = document.getElementById("speculationPage");
+  const techPage = document.getElementById("technicalAnalysisPage");
   if (aiPage) {
     aiPage.hidden = toolOnly;
     aiPage.setAttribute("aria-hidden", toolOnly ? "true" : "false");
@@ -6496,6 +6678,10 @@ function syncJudgmentToolPages(view = judgmentSubTab) {
   if (specPage) {
     specPage.hidden = !toolOnly;
     specPage.setAttribute("aria-hidden", isSpec ? "false" : "true");
+  }
+  if (techPage) {
+    techPage.hidden = !toolOnly;
+    techPage.setAttribute("aria-hidden", isTech ? "false" : "true");
   }
   syncDealQuotesMount();
 }
@@ -6561,6 +6747,10 @@ function bootstrapJudgmentSubTab(view = judgmentSubTab) {
   }
   if (view === "sentiment") {
     loadSpeculation({ refresh: false });
+    return;
+  }
+  if (view === "technical") {
+    loadTechnicalAnalysis({ refresh: false });
     return;
   }
   window.CompanyAnalysis?.onPanel?.(view);
@@ -13336,6 +13526,11 @@ function setupJudgmentSubTabs() {
     specRefresh.dataset.bound = "1";
     specRefresh.addEventListener("click", () => loadSpeculation({ refresh: true }));
   }
+  const techRefresh = document.getElementById("technicalAnalysisRefreshBtn");
+  if (techRefresh && techRefresh.dataset.bound !== "1") {
+    techRefresh.dataset.bound = "1";
+    techRefresh.addEventListener("click", () => loadTechnicalAnalysis({ refresh: true }));
+  }
   syncJudgmentSubTabUi();
 }
 
@@ -13405,7 +13600,7 @@ function switchMainPanel(panelId) {
   if (next === activeMainPanel) {
     if (
       next === "judgment"
-      && (isAnalysisPanel(rawPanel) || isKlineJudgment(rawPanel) || isDealJudgment(rawPanel) || isSpeculationJudgment(rawPanel))
+      && (isAnalysisPanel(rawPanel) || isKlineJudgment(rawPanel) || isDealJudgment(rawPanel) || isSpeculationJudgment(rawPanel) || isTechnicalJudgment(rawPanel))
     ) {
       setJudgmentSubTab(rawPanel);
     }

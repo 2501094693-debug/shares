@@ -2,9 +2,9 @@
 
 示例::
 
-    python -m company.analysis.line.indicator.trend.local_extrema 600519
-    python -m company.analysis.line.indicator.trend.local_extrema 600519 --end 2026-11-10
-    python -m company.analysis.line.indicator.trend.local_extrema 600519 --json
+    python -m company.analysis.line.indicator.normal.local_extrema 600519
+    python -m company.analysis.line.indicator.normal.local_extrema 600519 --end 2026-11-10
+    python -m company.analysis.line.indicator.normal.local_extrema 600519 --json
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ _BACKEND = Path(__file__).resolve().parents[6]
 if str(_BACKEND) not in sys.path:
     sys.path.insert(0, str(_BACKEND))
 
-from company.analysis.line.indicator.trend.local_extrema.recent_low import analyze_recent_low
+from company.analysis.line.indicator.normal.local_extrema.recent_low import analyze_recent_low
 
 
 def _print_text(pack: dict) -> None:

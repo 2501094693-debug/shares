@@ -9,12 +9,12 @@
 
 from __future__ import annotations
 
-from company.analysis.line.indicator.trend.average_line.core import (
+from company.analysis.line.indicator.normal.average_line.core import (
     DEFAULT_PERIODS,
     compute_ma_alignment,
     structure_components,
 )
-from company.analysis.line.indicator.trend.average_line.service import (
+from company.analysis.line.indicator.normal.average_line.service import (
     analyze_ma_alignment,
 )
 

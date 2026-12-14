@@ -45,7 +45,7 @@ from company.analysis.speculation.api import router as speculation_router
 from company.analysis.businessoverview.interfaces.api import router as businessoverview_router
 from company.analysis.businessoverview.bizprofile.api import router as bizprofile_router
 from company.analysis.line.indicator.compare.api import router as line_compare_router
-from company.analysis.line.indicator.trend.local_extrema.api import router as line_local_extrema_router
+from company.analysis.line.indicator.normal.local_extrema.api import router as line_local_extrema_router
 from company.analysis.line.indicator.volatility.undulate.api import router as line_undulate_router
 from company.analysis.line.indicator.volatility.section.api import router as line_section_router
 from company.analysis.line.speculation.api import router as line_speculation_router
@@ -55,7 +55,7 @@ from company.analysis.line.indicator.volatility.BOLL.api import router as line_b
 from company.analysis.line.indicator.momentum.RSI.api import router as line_rsi_router
 from company.analysis.line.indicator.trend.ADX.api import router as line_adx_router
 from company.analysis.line.indicator.trend.SAR.api import router as line_sar_router
-from company.analysis.line.indicator.trend.average_line.api import (
+from company.analysis.line.indicator.normal.average_line.api import (
     router as line_average_line_router,
 )
 from company.analysis.line.indicator.momentum.KDJ.api import router as line_kdj_router
@@ -66,6 +66,7 @@ from company.analysis.line.backtesting.MACD.api import router as line_gene_route
 from company.analysis.line.chip.api import router as line_chip_router
 from company.analysis.line.chip.v2_api import router as line_chip_v2_router
 from company.analysis.line.evaluate.api import router as line_evaluate_router
+from company.analysis.technical_analysis.api import router as technical_analysis_router
 from company.analysis.deal.fundflow.api import router as deal_stats_router
 from company.analysis.deal.price_levels.api import router as price_levels_router
 from company.entrust.api import router as entrust_router
@@ -259,6 +260,7 @@ app.include_router(line_gene_router)
 app.include_router(line_chip_router)
 app.include_router(line_chip_v2_router)
 app.include_router(line_evaluate_router)
+app.include_router(technical_analysis_router)
 app.include_router(deal_stats_router)
 app.include_router(price_levels_router)
 app.include_router(entrust_router)

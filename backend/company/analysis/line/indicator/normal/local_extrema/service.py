@@ -36,7 +36,7 @@ from core.codes import normalize_code
 from core.fmt import to_float
 
 from company.analysis.line.prior_low import _bar_date, _iso
-from company.analysis.line.indicator.trend.local_extrema.score import score_extrema
+from company.analysis.line.indicator.normal.local_extrema.score import score_extrema
 
 
 SERIES_OPTIONS: tuple[str, ...] = ("open", "close", "high", "low", "ohlc4")

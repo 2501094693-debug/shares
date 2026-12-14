@@ -8,7 +8,7 @@
   const PAGE_SUB_SAR =
     "按区间回测 SAR 翻多 / 即将翻多：涨跌截至翻多后首个翻空；即将翻多后续未真正翻多则标无效；评分=旧 prior 30%+结构 70%（峰谷距/炒作/收盘排名/近谷）；峰谷区间计涨停/炸板，信号日收盘看近 480 日排名；点击股票进入公司详情";
   const PAGE_SUB_MA =
-    "按区间回测均线减速贴线 / 即将减速贴线：仅在信号新出现或即将→减速贴线升级日入选；涨跌截至首次 slope≥0（无则最新日）；即将减速贴线后续未真正到位则标无效；峰谷区间计涨停/炸板，信号日收盘看近 480 日排名；点击股票进入公司详情";
+    "按区间回测均线斜率穿零 / 站稳均线：两类分别入选（不合并）；每类独立在信号新出现日入选；列表展示各周期明细（穿零前负斜天数 / 站稳 Σdiff 与超额）；涨跌持有至序列末只报最终涨跌；点击股票进入公司详情";
   const PAGE_SUB_ADX =
     "按区间回测 ADX +DI/−DI 多头交叉 / 即将多头交叉：涨跌截至 +DI 占优后首个 −DI 占优；即将交叉后续未真正交叉则标无效；评分=旧 prior 30%+结构 70%（峰谷距/炒作/收盘排名/近谷）；峰谷区间计涨停/炸板，信号日收盘看近 480 日排名；点击股票进入公司详情";
   const PAGE_SUB_VOLUME =
@@ -24,8 +24,6 @@
   const SHARE_MACD_DEFAULT = SHARE_MACD_PRESETS[0];
   const SAR_AF_PRESETS = [{ key: "0.02,0.2", acceleration: 0.02, maximum: 0.2 }];
   const SAR_AF_DEFAULT = SAR_AF_PRESETS[0];
-  const MA_SLOPE_PRESETS = [5, 10, 20];
-  const MA_SLOPE_DEFAULT = MA_SLOPE_PRESETS[0];
   const ADX_PERIOD_PRESETS = [14, 10, 20];
   const ADX_PERIOD_DEFAULT = ADX_PERIOD_PRESETS[0];
   const VOLUME_WINDOW_DEFAULT = 60;
@@ -114,11 +112,10 @@
     dayRows: [],
     selectedDate: "",
     sort: "default",
-    slopePeriod: MA_SLOPE_DEFAULT,
-    nearItems: [],
-    touchItems: [],
-    nearCount: 0,
-    touchCount: 0,
+    crossItems: [],
+    holdItems: [],
+    crossCount: 0,
+    holdCount: 0,
     loading: false,
     error: "",
     message: "",
@@ -281,16 +278,6 @@
     sar.acceleration = preset.acceleration;
     sar.maximum = preset.maximum;
     return preset;
-  }
-
-  function resolveMaSlopePreset(raw) {
-    const n = Number(raw);
-    return MA_SLOPE_PRESETS.includes(n) ? n : MA_SLOPE_DEFAULT;
-  }
-
-  function applyMaSlopePreset(raw) {
-    ma.slopePeriod = resolveMaSlopePreset(raw);
-    return ma.slopePeriod;
   }
 
   function resolveAdxPeriod(raw) {
@@ -2575,7 +2562,7 @@
 
   /* ---------- SAR end ---------- */
 
-  /* ---------- 均线：区间回测（减速贴线 / 即将减速贴线） ---------- */
+  /* ---------- 均线：区间回测（斜率穿零 / 站稳均线） ---------- */
 
   function syncMaDateInputs() {
     const now = new Date();
@@ -2591,24 +2578,24 @@
     else if (endEl && !endEl.value) endEl.value = today;
   }
 
-  function isMaNearSignal(row) {
+  function isMaCrossSignal(row) {
     const signals = Array.isArray(row.ma_signals)
       ? row.ma_signals
       : Array.isArray(row.macd_signals)
         ? row.macd_signals
         : [];
     const primary = String(row.ma_signal || row.macd_signal || "");
-    return signals.includes("即将减速贴线") || primary === "即将减速贴线";
+    return signals.includes("斜率穿零") || primary === "斜率穿零";
   }
 
-  function isMaTouchSignal(row) {
+  function isMaHoldSignal(row) {
     const signals = Array.isArray(row.ma_signals)
       ? row.ma_signals
       : Array.isArray(row.macd_signals)
         ? row.macd_signals
         : [];
     const primary = String(row.ma_signal || row.macd_signal || "");
-    return signals.includes("减速贴线") || primary === "减速贴线";
+    return signals.includes("站稳均线") || primary === "站稳均线";
   }
 
   function sortMaItems(items) {
@@ -2635,23 +2622,23 @@
   }
 
   function partitionMaItems(items) {
-    const near = [];
-    const touch = [];
+    const cross = [];
+    const hold = [];
     for (const row of sortMaItems(items)) {
       if (!row || !row.code) continue;
-      if (isMaNearSignal(row)) near.push(row);
-      else if (isMaTouchSignal(row)) touch.push(row);
+      if (isMaCrossSignal(row)) cross.push(row);
+      else if (isMaHoldSignal(row)) hold.push(row);
     }
-    return { near, touch };
+    return { cross, hold };
   }
 
   function applySelectedMaDay() {
     const day = ma.dayRows.find((d) => d.date === ma.selectedDate) || {};
-    const parts = partitionMaItems(day.items || []);
-    ma.nearItems = parts.near;
-    ma.touchItems = parts.touch;
-    ma.nearCount = parts.near.length;
-    ma.touchCount = parts.touch.length;
+    const buckets = day.buckets || {};
+    ma.crossItems = (buckets.cross && buckets.cross.items) || [];
+    ma.holdItems = (buckets.hold && buckets.hold.items) || [];
+    ma.crossCount = ma.crossItems.length;
+    ma.holdCount = ma.holdItems.length;
   }
 
   function renderMaDays() {
@@ -2676,10 +2663,67 @@
       .join("");
   }
 
+  function fmtMaSigned(value, digits = 2) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    const body = Math.abs(n).toFixed(digits);
+    if (n > 0) return `+${body}`;
+    if (n < 0) return `-${body}`;
+    return body;
+  }
+
+  function fmtMaExcessPct(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    return `${n > 0 ? "+" : ""}${(n * 100).toFixed(1)}%`;
+  }
+
+  function fmtMaSlopeSide(side) {
+    if (side === "below") return "负斜";
+    if (side === "above") return "正斜";
+    if (side === "zero") return "零斜";
+    return "—";
+  }
+
+  function renderMaPeriodDetails(row, kind) {
+    const details = Array.isArray(row.periods) ? row.periods : [];
+    if (!details.length) {
+      const hits = Array.isArray(row.hit_periods) ? row.hit_periods : [];
+      if (!hits.length) return `<span class="muted">—</span>`;
+      const label = kind === "cross" ? "穿零" : "站稳";
+      return `<span>${esc(label)} ${esc(hits.map((p) => `MA${p}`).join(" / "))}</span>`;
+    }
+    const lines = details.map((d) => {
+      const p = Number(d.period);
+      const label = Number.isFinite(p) ? `MA${p}` : "MA?";
+      if (kind === "cross") {
+        const hit = !!d.slope_cross;
+        const wrap = hit ? (s) => `<strong>${s}</strong>` : (s) => `<span class="muted">${s}</span>`;
+        if (hit) {
+          const neg = Number.isFinite(Number(d.neg_streak_before))
+            ? `负斜${Number(d.neg_streak_before)}日`
+            : "穿零";
+          return wrap(`${esc(label)} 穿零 · ${esc(neg)}`);
+        }
+        const side = fmtMaSlopeSide(d.slope_side);
+        const streak = Number.isFinite(Number(d.side_streak)) ? Number(d.side_streak) : 0;
+        return wrap(`${esc(label)} ${esc(side)}×${esc(String(streak))}`);
+      }
+      const hit = !!d.hold_ok;
+      const wrap = hit ? (s) => `<strong>${s}</strong>` : (s) => `<span class="muted">${s}</span>`;
+      const sum = fmtMaSigned(d.diff_sum, 2);
+      const excess = fmtMaExcessPct(d.excess_ratio);
+      const tag = hit ? "站稳" : "未站稳";
+      return wrap(`${esc(label)} ${esc(tag)} · Σ${esc(sum)} · 超额${esc(excess)}`);
+    });
+    return lines.join("<br>");
+  }
+
   function renderMaBoard(kind) {
-    const bodyId = kind === "near" ? "maNearBody" : "maTouchBody";
-    const items = kind === "near" ? ma.nearItems : ma.touchItems;
-    const title = kind === "near" ? "即将减速贴线" : "减速贴线";
+    const isCross = kind === "cross";
+    const bodyId = isCross ? "maCrossBody" : "maHoldBody";
+    const items = isCross ? ma.crossItems : ma.holdItems;
+    const title = isCross ? "斜率穿零" : "站稳均线";
     const body = $(bodyId);
     if (!body) return;
 
@@ -2687,7 +2731,7 @@
     if (countEl) countEl.textContent = items.length;
 
     if (!items.length) {
-      body.innerHTML = `<tr class="is-empty"><td colspan="7">今天没有${title}股票</td></tr>`;
+      body.innerHTML = `<tr class="is-empty"><td colspan="3">今天没有${title}股票</td></tr>`;
       return;
     }
 
@@ -2696,79 +2740,27 @@
       const endGain = fmtGainPct(row.end_close_gain);
       const maxGain = fmtGainPct(row.max_close_gain);
       const maxDrop = fmtGainPct(row.max_close_drop);
-      const slopeTxt = Number.isFinite(row.slope) ? Number(row.slope).toFixed(4) : "—";
-      const accelTxt = Number.isFinite(row.accel) ? Number(row.accel).toFixed(4) : "—";
-      const relDiffTxt = Number.isFinite(row.rel_diff)
-        ? `${(Number(row.rel_diff) * 100).toFixed(2)}%`
-        : "—";
-      const pxLabel = row.extrema_closer === "peak" ? "近峰" : row.extrema_closer === "trough" ? "近谷" : "—";
-      const pxPeak = row.extrema_peak_date
-        ? `${fmtShortDate(row.extrema_peak_date)} @ ${Number.isFinite(row.extrema_peak_price) ? Number(row.extrema_peak_price).toFixed(2) : "—"}`
-        : "—";
-      const pxTrough = row.extrema_trough_date
-        ? `${fmtShortDate(row.extrema_trough_date)} @ ${Number.isFinite(row.extrema_trough_price) ? Number(row.extrema_trough_price).toFixed(2) : "—"}`
-        : "—";
-      const pxGap = fmtGainPct(row.extrema_gap_pct);
-      const pxSpan = fmtGainPct(row.extrema_span_pct);
-      const pxTone = row.extrema_closer === "trough" ? "up" : row.extrema_closer === "peak" ? "down" : "";
-      const boardBeg = row.board_beg ? fmtShortDate(row.board_beg) : "";
-      const boardEnd = row.board_end ? fmtShortDate(row.board_end) : "";
-      const boardSpan = boardBeg && boardEnd ? `${boardBeg} → ${boardEnd}` : "—";
-      const limitUp = Number.isFinite(row.limit_up_count) ? String(row.limit_up_count) : "—";
-      const broken = Number.isFinite(row.broken_count) ? String(row.broken_count) : "—";
-      const closeRank = Number.isFinite(row.close_rank) ? String(row.close_rank) : "—";
-      const closeRankN = Number.isFinite(row.close_rank_n) && row.close_rank_n > 0
-        ? String(row.close_rank_n)
-        : (Number.isFinite(row.close_rank_bars) ? String(row.close_rank_bars) : "480");
       const endLabel = row.end_date ? fmtShortDate(row.end_date) : "—";
-      const asofLabel = row.asof_end_date ? fmtShortDate(row.asof_end_date) : "—";
-      const asofMaxGain = fmtGainPct(row.asof_max_close_gain);
-      const asofMaxDrop = fmtGainPct(row.asof_max_close_drop);
-      const asofEndGain = fmtGainPct(row.asof_end_close_gain);
-      const gainCell = invalid
-        ? `<span data-tone="down">无效</span><br><span class="muted">贴线未成立</span>`
+      const periodCell = renderMaPeriodDetails(row, isCross ? "cross" : "hold");
+      const finalCell = invalid
+        ? `<span class="muted">—</span>`
         : `<span data-tone="${tone(row.max_close_gain)}">涨 ${maxGain}（${esc(row.max_close_date ? fmtShortDate(row.max_close_date) : "—")}）</span><br>
           <span data-tone="${tone(row.max_close_drop)}">跌 ${maxDrop}（${esc(row.max_close_drop_date ? fmtShortDate(row.max_close_drop_date) : "—")}）</span><br>
           <span class="muted">截止 ${endGain}（${esc(endLabel)}）</span>`;
-      const finalCell = invalid
-        ? `<span class="muted">—</span>`
-        : `<span data-tone="${tone(row.asof_max_close_gain)}">涨 ${asofMaxGain}（${esc(row.asof_max_close_date ? fmtShortDate(row.asof_max_close_date) : "—")}）</span><br>
-          <span data-tone="${tone(row.asof_max_close_drop)}">跌 ${asofMaxDrop}（${esc(row.asof_max_close_drop_date ? fmtShortDate(row.asof_max_close_drop_date) : "—")}）</span><br>
-          <span class="muted">截止 ${asofEndGain}（${esc(asofLabel)}）</span>`;
       return `<tr class="is-row is-clickable${invalid ? " is-invalid" : ""}" data-code="${esc(row.code)}" data-name="${esc(row.name || row.code)}" title="${esc(row.name || row.code)} 点击查看公司详情">
         <td>
           <div class="share-name"><strong>${esc(row.name || row.code)}</strong></div>
           <div class="share-code">${esc(row.code)}</div>
         </td>
-        <td class="share-kv">
-          <span data-tone="${pxTone}"><strong>${esc(pxLabel)}</strong></span><br>
-          <span class="muted">峰 ${esc(pxPeak)}</span><br>
-          <span class="muted">谷 ${esc(pxTrough)}</span><br>
-          <span class="muted">差 ${esc(pxGap)} · 距 ${esc(pxSpan)}</span>
-        </td>
-        <td class="num">
-          <span>涨停 ${esc(limitUp)}</span><br>
-          <span class="muted">炸板 ${esc(broken)}</span><br>
-          <span class="muted">${esc(boardSpan)}</span>
-        </td>
-        <td class="num">
-          <strong>${esc(closeRank)}</strong><br>
-          <span class="muted">/ ${esc(closeRankN)}</span>
-        </td>
-        <td class="num">
-          <span class="share-kv">slope ${esc(slopeTxt)}</span><br>
-          <span class="share-kv muted">accel ${esc(accelTxt)}</span><br>
-          <span class="share-kv muted">rel ${esc(relDiffTxt)}</span>
-        </td>
-        <td class="share-kv">${gainCell}</td>
+        <td class="share-kv">${periodCell}</td>
         <td class="share-kv">${finalCell}</td>
       </tr>`;
     }).join("");
   }
 
   function renderMaBoards() {
-    renderMaBoard("near");
-    renderMaBoard("touch");
+    renderMaBoard("cross");
+    renderMaBoard("hold");
   }
 
   function renderMaStatus() {
@@ -2833,7 +2825,6 @@
     const qs = new URLSearchParams();
     qs.set("start", ma.start);
     if (ma.end) qs.set("end", ma.end);
-    qs.set("slope_period", String(ma.slopePeriod));
     qs.set("signal_type", "all");
     qs.set("refresh", force ? "1" : "0");
 
@@ -2905,16 +2896,24 @@
     ma.dayRows = dayRows;
     const allItems = [];
     for (const day of dayRows) {
+      const buckets = day.buckets || {};
+      for (const kind of ["cross", "hold"]) {
+        const items = (buckets[kind] && buckets[kind].items) || [];
+        for (const item of items) {
+          item._signal_day = day.date;
+          allItems.push(item);
+        }
+      }
       for (const item of day.items || []) {
         item._signal_day = day.date;
         allItems.push(item);
       }
     }
     const parts = partitionMaItems(allItems);
-    ma.nearItems = parts.near;
-    ma.touchItems = parts.touch;
-    ma.nearCount = parts.near.length;
-    ma.touchCount = parts.touch.length;
+    ma.crossItems = parts.cross;
+    ma.holdItems = parts.hold;
+    ma.crossCount = parts.cross.length;
+    ma.holdCount = parts.hold.length;
     ma.note = data.note || "";
     ma.updatedAt = data.updated_at || "";
 
@@ -2951,10 +2950,8 @@
     syncMaDateInputs();
     const startEl = $("maStartDate");
     const endEl = $("maEndDate");
-    const slopeEl = $("maSlopeSelect");
     ma.start = (startEl && startEl.value) || ma.start;
     ma.end = (endEl && endEl.value) || "";
-    applyMaSlopePreset((slopeEl && slopeEl.value) || ma.slopePeriod);
     if (!ma.start) {
       ma.error = "请选择起始日";
       renderMaStatus();
@@ -2964,10 +2961,10 @@
     ma.error = "";
     if (force) {
       ma.dayRows = [];
-      ma.nearItems = [];
-      ma.touchItems = [];
-      ma.nearCount = 0;
-      ma.touchCount = 0;
+      ma.crossItems = [];
+      ma.holdItems = [];
+      ma.crossCount = 0;
+      ma.holdCount = 0;
       ma.selectedDate = "";
       ma.status = "running";
       ma.message = "正在强制重跑…";
@@ -3003,7 +3000,6 @@
     if (st.start) ma.start = st.start;
     if (st.end) ma.end = st.end;
     if (st.selectedDate) ma.selectedDate = st.selectedDate;
-    if (st.slopePeriod != null) applyMaSlopePreset(st.slopePeriod);
     if (st.sort === "max_close_gain_desc" || st.sort === "max_close_drop_desc") {
       ma.sort = st.sort;
     }
@@ -4786,14 +4782,6 @@
       });
     }
 
-    const maSlopeSelect = $("maSlopeSelect");
-    if (maSlopeSelect) {
-      maSlopeSelect.value = String(ma.slopePeriod || MA_SLOPE_DEFAULT);
-      maSlopeSelect.addEventListener("change", (ev) => {
-        applyMaSlopePreset(ev.target.value);
-      });
-    }
-
     const maSortSelect = $("maSortSelect");
     if (maSortSelect) {
       maSortSelect.value = ma.sort;
@@ -4818,7 +4806,7 @@
       });
     }
 
-    ["maNearBody", "maTouchBody"].forEach((id) => {
+    ["maCrossBody", "maHoldBody"].forEach((id) => {
       const body = $(id);
       if (!body) return;
       body.addEventListener("click", (ev) => {
@@ -4836,7 +4824,6 @@
               start: (sEl && sEl.value) || ma.start || "",
               end: (eEl && eEl.value) || ma.end || "",
               selectedDate: ma.selectedDate || "",
-              slopePeriod: ma.slopePeriod || MA_SLOPE_DEFAULT,
               sort: ma.sort || "default",
             })
           );

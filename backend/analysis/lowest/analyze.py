@@ -39,7 +39,7 @@ from analysis.lowest.gate import (
     normalize_min_prior_sessions,
 )
 from company.line.fetcher import fetch_kline
-from company.analysis.line.indicator.trend.local_extrema.service import (
+from company.analysis.line.indicator.normal.local_extrema.service import (
     compute_alternating_extrema,
 )
 from core.codes import normalize_code

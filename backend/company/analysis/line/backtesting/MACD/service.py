@@ -23,7 +23,7 @@ from company.analysis.line.backtesting.MACD.config import (
     DEFAULT_PRICE,
 )
 from company.analysis.line.backtesting.MACD.core import analyze_gene_from_macd, resolve_preset
-from company.analysis.line.indicator.trend.local_extrema.service import compute_alternating_extrema
+from company.analysis.line.indicator.normal.local_extrema.service import compute_alternating_extrema
 
 
 def _iso(value: str) -> str:

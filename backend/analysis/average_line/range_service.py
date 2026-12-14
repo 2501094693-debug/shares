@@ -1,4 +1,4 @@
-"""均线减速贴线区间回测：后台任务 + 按参数落盘。"""
+"""均线斜率穿零 / 站稳均线区间回测：后台任务 + 按参数落盘。"""
 
 from __future__ import annotations
 
@@ -8,13 +8,9 @@ import time
 from typing import Any
 
 from analysis.average_line.config import (
-    DEFAULT_ACCEL_EPS,
     DEFAULT_ADJUST,
     DEFAULT_LOOKBACK_DAYS,
-    DEFAULT_NEAR_RATIO,
-    DEFAULT_REQUIRE_ACCEL_RISING,
     DEFAULT_SIGNAL_TYPE,
-    DEFAULT_SLOPE_PERIOD,
     DEFAULT_WORKERS,
     RANGE_CACHE_TAG,
 )
@@ -42,21 +38,14 @@ class MaRangeScreenService:
         end: str,
         lookback: int,
         adjust: str,
-        near_ratio: float,
-        slope_period: int,
-        accel_eps: float,
-        require_accel_rising: bool,
         signal_type: str = DEFAULT_SIGNAL_TYPE,
     ) -> str:
-        near_s = f"{float(near_ratio):.4g}".replace(".", "p")
-        eps_s = f"{float(accel_eps):.4g}".replace(".", "p")
         start_s = str(start or "").strip() or "na"
         end_s = str(end or "").strip() or "latest"
         st_s = str(signal_type or "").strip().lower() or DEFAULT_SIGNAL_TYPE
-        rc_s = "1" if require_accel_rising else "0"
         return (
-            f"s{start_s}_e{end_s}_l{lookback}_adj{adjust}_n{near_s}"
-            f"_p{int(slope_period)}_e{eps_s}_ar{rc_s}_st{st_s}_{RANGE_CACHE_TAG}"
+            f"s{start_s}_e{end_s}_l{lookback}_adj{adjust}"
+            f"_st{st_s}_{RANGE_CACHE_TAG}"
         )
 
     def _progress(self, raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -121,10 +110,6 @@ class MaRangeScreenService:
         end: str = "",
         lookback: int = DEFAULT_LOOKBACK_DAYS,
         adjust: str = DEFAULT_ADJUST,
-        near_ratio: float = DEFAULT_NEAR_RATIO,
-        slope_period: int = DEFAULT_SLOPE_PERIOD,
-        accel_eps: float = DEFAULT_ACCEL_EPS,
-        require_accel_rising: bool = DEFAULT_REQUIRE_ACCEL_RISING,
         signal_type: str = DEFAULT_SIGNAL_TYPE,
         force: bool = False,
         workers: int = DEFAULT_WORKERS,
@@ -136,10 +121,6 @@ class MaRangeScreenService:
             end=end_key,
             lookback=lookback,
             adjust=adjust,
-            near_ratio=near_ratio,
-            slope_period=slope_period,
-            accel_eps=accel_eps,
-            require_accel_rising=require_accel_rising,
             signal_type=signal_type,
         )
 
@@ -207,10 +188,6 @@ class MaRangeScreenService:
                 end_key,
                 lookback,
                 adjust,
-                near_ratio,
-                slope_period,
-                accel_eps,
-                require_accel_rising,
                 signal_type,
                 workers,
                 force,
@@ -230,10 +207,6 @@ class MaRangeScreenService:
         end: str,
         lookback: int,
         adjust: str,
-        near_ratio: float,
-        slope_period: int,
-        accel_eps: float,
-        require_accel_rising: bool,
         signal_type: str,
         workers: int,
         force: bool,
@@ -252,10 +225,6 @@ class MaRangeScreenService:
                 end=end,
                 lookback_days=lookback,
                 adjust=adjust,
-                near_ratio=near_ratio,
-                slope_period=slope_period,
-                accel_eps=accel_eps,
-                require_accel_rising=require_accel_rising,
                 signal_type=signal_type,
                 workers=workers,
                 force=force,

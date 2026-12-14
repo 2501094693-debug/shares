@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import unittest
 
-from company.analysis.line.indicator.trend.local_extrema.score import score_extrema
-from company.analysis.line.indicator.trend.local_extrema.service import (
+from company.analysis.line.indicator.normal.local_extrema.score import score_extrema
+from company.analysis.line.indicator.normal.local_extrema.service import (
     compute_alternating_extrema,
     compute_local_extrema,
 )

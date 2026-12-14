@@ -2,9 +2,9 @@
 
 示例::
 
-    python -m company.analysis.line.indicator.trend.average_line 600519 --beg 2024-01-02
-    python -m company.analysis.line.indicator.trend.average_line 600519 --beg 20240102 --end 20241231
-    python -m company.analysis.line.indicator.trend.average_line 600519 --beg 2024-01-02 --periods 5,10,20 --json
+    python -m company.analysis.line.indicator.normal.average_line 600519 --beg 2024-01-02
+    python -m company.analysis.line.indicator.normal.average_line 600519 --beg 20240102 --end 20241231
+    python -m company.analysis.line.indicator.normal.average_line 600519 --beg 2024-01-02 --periods 5,10,20 --json
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ _BACKEND = Path(__file__).resolve().parents[6]
 if str(_BACKEND) not in sys.path:
     sys.path.insert(0, str(_BACKEND))
 
-from company.analysis.line.indicator.trend.average_line.core import DEFAULT_PERIODS
-from company.analysis.line.indicator.trend.average_line.service import (
+from company.analysis.line.indicator.normal.average_line.core import DEFAULT_PERIODS
+from company.analysis.line.indicator.normal.average_line.service import (
     analyze_ma_alignment,
 )
 

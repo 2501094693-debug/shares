@@ -375,7 +375,7 @@
         </div>
       </div>
 
-      <!-- 均线区间回测（减速贴线 / 即将减速贴线） -->
+      <!-- 均线区间回测（斜率穿零 / 站稳均线） -->
       <div class="judgment-shares judgment-ma hidden" id="maView">
         <div class="judgment-shares-panel">
           <header class="judgment-shares-head">
@@ -390,14 +390,6 @@
             <label class="field">
               <span class="field-label">截止日</span>
               <input type="date" id="maEndDate" class="field-input" />
-            </label>
-            <label class="field">
-              <span class="field-label">周期</span>
-              <select id="maSlopeSelect" class="field-input" aria-label="均线动能周期">
-                <option value="5" selected>5</option>
-                <option value="10">10</option>
-                <option value="20">20</option>
-              </select>
             </label>
             <label class="field">
               <span class="field-label">排序</span>
@@ -418,9 +410,9 @@
         </div>
 
         <div class="judgment-shares-body">
-          <section class="judgment-shares-row" data-kind="near">
-            <button type="button" class="judgment-shares-label" data-kind="near" aria-expanded="true" title="折叠即将减速贴线">
-              <span>即将减速贴线</span>
+          <section class="judgment-shares-row" data-kind="cross">
+            <button type="button" class="judgment-shares-label" data-kind="cross" aria-expanded="true" title="折叠斜率穿零">
+              <span>斜率穿零</span>
               <span class="judgment-shares-row-count">0</span>
             </button>
             <div class="judgment-shares-pane-scroll">
@@ -428,21 +420,17 @@
                 <thead>
                   <tr>
                     <th>股票</th>
-                    <th title="信号日往前 240 个交易日算三级峰谷；取 date&lt;信号日 的最近峰，再取 date&lt;峰日 的最近谷">峰谷</th>
-                    <th class="num" title="峰谷齐全后，在[谷日, 峰日]用前复权日线统计涨停/炸板（投机盘口判定逻辑）">涨停/炸板</th>
-                    <th class="num" title="信号日收盘在截至当日最近 480 个交易日收盘中从高到低的名次，1 为最高">收盘排名</th>
-                    <th class="num" title="动能：slope · accel · rel_diff">动能</th>
-                    <th>后期涨跌</th>
+                    <th title="各周期 5/10/20/60：已穿零显示穿零前连续负斜率天数；未穿零显示当前位置与连续天数">周期明细</th>
                     <th>最终涨跌</th>
                   </tr>
                 </thead>
-                <tbody id="maNearBody"></tbody>
+                <tbody id="maCrossBody"></tbody>
               </table>
             </div>
           </section>
-          <section class="judgment-shares-row" data-kind="under">
-            <button type="button" class="judgment-shares-label" data-kind="under" aria-expanded="true" title="折叠减速贴线">
-              <span>减速贴线</span>
+          <section class="judgment-shares-row" data-kind="hold">
+            <button type="button" class="judgment-shares-label" data-kind="hold" aria-expanded="true" title="折叠站稳均线">
+              <span>站稳均线</span>
               <span class="judgment-shares-row-count">0</span>
             </button>
             <div class="judgment-shares-pane-scroll">
@@ -450,15 +438,11 @@
                 <thead>
                   <tr>
                     <th>股票</th>
-                    <th title="信号日往前 240 个交易日算三级峰谷；取 date&lt;信号日 的最近峰，再取 date&lt;峰日 的最近谷">峰谷</th>
-                    <th class="num" title="峰谷齐全后，在[谷日, 峰日]用前复权日线统计涨停/炸板（投机盘口判定逻辑）">涨停/炸板</th>
-                    <th class="num" title="信号日收盘在截至当日最近 480 个交易日收盘中从高到低的名次，1 为最高">收盘排名</th>
-                    <th class="num" title="动能：slope · accel · rel_diff">动能</th>
-                    <th>后期涨跌</th>
+                    <th title="各周期 5/10/20/60：Σ(close−MA)、超额比例 excess_ratio；命中周期加粗">周期明细</th>
                     <th>最终涨跌</th>
                   </tr>
                 </thead>
-                <tbody id="maTouchBody"></tbody>
+                <tbody id="maHoldBody"></tbody>
               </table>
             </div>
           </section>

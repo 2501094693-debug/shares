@@ -15,7 +15,7 @@ from analysis.ratio.config import (
     RANGE_EXTREMA_SMOOTH,
 )
 from company.analysis.line.backtesting.MACD.core import nearest_prior_extrema
-from company.analysis.line.indicator.trend.local_extrema.service import compute_alternating_extrema
+from company.analysis.line.indicator.normal.local_extrema.service import compute_alternating_extrema
 
 
 def _bar_day(bar: dict[str, Any]) -> str:
