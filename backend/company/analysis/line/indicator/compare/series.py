@@ -463,6 +463,30 @@ def _index_coverage(
     }
 
 
+def _missing_weekday_dates(
+    items: list[dict[str, Any]], *, lo: str, hi: str
+) -> list[str]:
+    """请求区间内缺少的工作日日期（节假日会被备用源自然忽略）。"""
+    have = {
+        _norm_date(str(b.get("time") or ""))
+        for b in items
+        if lo <= _norm_date(str(b.get("time") or "")) <= hi
+    }
+    try:
+        cur = datetime.strptime(lo[:10], "%Y-%m-%d").date()
+        last = datetime.strptime(hi[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return []
+    missing: list[str] = []
+    while cur <= last:
+        if cur.weekday() < 5:
+            iso = cur.isoformat()
+            if iso not in have:
+                missing.append(iso)
+        cur += timedelta(days=1)
+    return missing
+
+
 def _fetch_index_day_uncached(code: str, *, beg: str, end: str = "") -> dict[str, Any]:
     """指数日线：同花顺 → 磁盘缓存 → 腾讯 → 东财。
 
@@ -486,6 +510,7 @@ def _fetch_index_day_uncached(code: str, *, beg: str, end: str = "") -> dict[str
     chosen: dict[str, Any] | None = None
     items: list[dict[str, Any]] = []
     partial: tuple[dict[str, Any], list[dict[str, Any]]] | None = None
+    em_tried = False
 
     def _take(pack: dict[str, Any] | None, filtered: list[dict[str, Any]]) -> bool:
         """覆盖完整则选用并返回 True；否则记为残缺候选。"""
@@ -559,6 +584,7 @@ def _fetch_index_day_uncached(code: str, *, beg: str, end: str = "") -> dict[str
 
     # 4) 东财：仅 1 次尝试，失败即放弃（勿拖垮前端）
     if not ths_ok and chosen is None:
+        em_tried = True
         pack = _try_index_source(
             display=display, pad=pad, end_s=end_s, source="eastmoney", retries=1
         )
@@ -574,6 +600,26 @@ def _fetch_index_day_uncached(code: str, *, beg: str, end: str = "") -> dict[str
                 "source": f"{pack.get('source') or 'eastmoney'}+cache",
             }
         _take(pack, _pack_in_range(pack, lo=lo, hi=hi))
+
+    # 5) 首尾覆盖通过但中间缺工作日时，再用东财补洞；
+    #    节假日在备用源同样取不到，不会伪造数据。
+    if chosen is not None and items and not em_tried:
+        missing = _missing_weekday_dates(items, lo=lo, hi=hi)
+        if missing:
+            em_tried = True
+            extra = _try_index_source(
+                display=display, pad=pad, end_s=end_s, source="eastmoney", retries=1
+            )
+            if extra and extra.get("items"):
+                extra_items = _pack_in_range(extra, lo=lo, hi=hi)
+                merged = _merge_bars_by_date(extra_items, items)
+                if len(merged) > len(items):
+                    items = merged
+                    chosen = {
+                        **chosen,
+                        "items": merged,
+                        "source": f"{chosen.get('source') or 'auto'}+eastmoney",
+                    }
 
     complete = chosen is not None and _range_coverage_ok(items, lo=lo, hi=hi)
     if chosen is None and partial is not None:

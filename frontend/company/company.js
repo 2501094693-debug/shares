@@ -4615,6 +4615,7 @@ const chartState = {
   historyExhausted: false,
   historyLoading: false,
   // 峰/谷数据只服务 K线分析主图（研判）；行情页日K不标注、也不请求
+  extremaEnabled: true,
   extrema: [],
   peakScores: [],
   troughScores: [],
@@ -4749,6 +4750,21 @@ const KLINE_MA_LINES = [
   { period: 10, key: "ma10", label: "MA10", color: "#5b9dff" },
   { period: 20, key: "ma20", label: "MA20", color: "#d48cff" },
 ];
+const MA3_LINE = { period: 3, key: "ma3", label: "MA3", color: "#2ad4b8" };
+const MA60_LINE = { period: 60, key: "ma60", label: "MA60", color: "#e07a5f" };
+/** K线分析日K走势的均线组：3 / 5 / 10 / 20 / 60 日 */
+const LC_KLINE_MA_LINES = [MA3_LINE, ...KLINE_MA_LINES, MA60_LINE];
+/** 技术分析均线图的完整均线组：3 / 5 / 10 / 20 / 60 日 */
+const TECH_MA_LINES = [MA3_LINE, ...KLINE_MA_LINES, MA60_LINE];
+const TECH_GRID_H = 160;
+
+function techGridHeight(cat) {
+  return cat === "basic" ? TECH_GRID_H : 0;
+}
+
+function techChartHeight(cat, cssH) {
+  return Math.max(160, cssH - techGridHeight(cat));
+}
 
 function computeSmaSeries(closes, period) {
   const n = closes.length;
@@ -4781,11 +4797,11 @@ function maPoint(vals, index) {
   return Number.isFinite(v) ? v : null;
 }
 
-function getKlineMaBundle(allItems, start, size) {
+function getKlineMaBundle(allItems, start, size, lines = KLINE_MA_LINES) {
   const all = Array.isArray(allItems) ? allItems : chartState.allItems || [];
   const closes = all.map((d) => Number(d.close));
   const full = {};
-  for (const line of KLINE_MA_LINES) {
+  for (const line of lines) {
     full[line.key] = computeSmaSeries(closes, line.period);
   }
   let s = start;
@@ -4796,10 +4812,10 @@ function getKlineMaBundle(allItems, start, size) {
     n = win.size;
   }
   const visible = {};
-  for (const line of KLINE_MA_LINES) {
+  for (const line of lines) {
     visible[line.key] = (full[line.key] || []).slice(s, s + n);
   }
-  return { full, visible };
+  return { full, visible, lines };
 }
 
 async function api(path, options = {}) {
@@ -6068,23 +6084,93 @@ function renderMetrics(stock = metricsStock) {
   refreshTicksTapeList();
 }
 
-/* ============================ 技术分析（研判） ============================ */
+/* ============================ 技术分析（研判 · 五类日K） ============================ */
+const TECH_CATS = ["basic", "trend", "momentum", "volume", "volatility"];
+const TECH_EVAL_KEYS = {
+  basic: ["均线", "局部极值"],
+  trend: ["MACD", "ADX", "SAR"],
+  momentum: ["RSI", "KDJ", "CCI"],
+  volume: ["ADL", "CMF"],
+  volatility: ["BOLL", "NATR"],
+};
+const TECH_SUBPLOT_DEFAULT = {
+  basic: "volume",
+  trend: "macd",
+  momentum: "kdj",
+  volume: "adl",
+  volatility: "natr",
+};
+const TECH_LINE_COLORS = {
+  rsi: "#f0b429",
+  k: "#f0b429",
+  d: "#7aa2f7",
+  j: "#e07a5f",
+  cci: "#2ad4b8",
+  adx: "#f0b429",
+  plus_di: "#e63946",
+  minus_di: "#2a9d8f",
+  adl: "#7aa2f7",
+  cmf: "#2ad4b8",
+  natr: "#e07a5f",
+};
+const TECH_TREND_FIELDS = {
+  basic: [
+    { series: "ma", key: "ma5", label: "MA5" },
+    { series: "ma", key: "ma10", label: "MA10" },
+    { series: "ma", key: "ma20", label: "MA20" },
+  ],
+  trend: [
+    { series: "macd", key: "macd", label: "MACD" },
+    { series: "adx", key: "adx", label: "ADX" },
+    { series: "sar", key: "trend", label: "SAR", kind: "side" },
+  ],
+  momentum: [
+    { series: "rsi", key: "rsi", label: "RSI" },
+    { series: "kdj", key: "k", label: "K" },
+    { series: "kdj", key: "j", label: "J" },
+    { series: "cci", key: "cci", label: "CCI" },
+  ],
+  volume: [
+    { series: "adl", key: "adl", label: "ADL" },
+    { series: "cmf", key: "cmf", label: "CMF" },
+  ],
+  volatility: [
+    { series: "boll", key: "bandwidth", label: "带宽" },
+    { series: "natr", key: "natr", label: "NATR" },
+  ],
+};
+
 const technicalState = {
   loading: false,
   error: "",
   data: null,
   loadedCode: "",
+  allItems: [],
+  series: {},
+  viewStart: 0,
+  viewSize: 90,
+  lock: true,
+  historyLoading: false,
+  historyExhausted: false,
+  hoverDate: null,
+  bound: false,
+  overlays: {
+    basic: new Set(["ma3", "ma5", "ma10", "ma20", "ma60", "extrema"]),
+    trend: new Set(["sar"]),
+    momentum: new Set(),
+    volume: new Set(),
+    volatility: new Set(["boll"]),
+  },
+  subplot: { ...TECH_SUBPLOT_DEFAULT },
+  localView: {},
 };
-
-const TECHNICAL_CATEGORY_ORDER = ["基础类", "趋势类", "动量类", "量能类", "波动类"];
 
 function technicalEls() {
   return {
     page: document.getElementById("technicalAnalysisPage"),
-    meta: document.getElementById("technicalAnalysisMeta"),
     error: document.getElementById("technicalAnalysisError"),
     body: document.getElementById("technicalAnalysisBody"),
-    refresh: document.getElementById("technicalAnalysisRefreshBtn"),
+    empty: document.getElementById("technicalAnalysisEmpty"),
   };
 }
 
@@ -6098,37 +6184,784 @@ function technicalFmtNum(v) {
   return String(Math.round(n * 100) / 100);
 }
 
-function technicalIndicatorRows(name, wrapped) {
-  if (!wrapped || wrapped.ok === false) {
-    return [["状态", `计算失败：${(wrapped && wrapped.error) || "未知错误"}`]];
-  }
-  const result = wrapped.result || {};
-  if (name === "局部极值") {
-    const list = Array.isArray(result.extrema) ? result.extrema : [];
-    const last = list.length ? list[list.length - 1] : null;
-    return [
-      ["峰/谷", `${result.peak_count ?? "—"} / ${result.trough_count ?? "—"}`],
-      ["最近", last
-        ? `${last.type === "peak" ? "波峰" : "波谷"} ${last.date} @ ${technicalFmtNum(last.price)}`
-        : "—"],
-    ];
-  }
-  const d = result.latest || {};
-  const map = {
-    均线: [["MA5", d.ma5], ["MA10", d.ma10], ["MA20", d.ma20], ["MA60", d.ma60], ["dir", d.dir], ["开口", d.spread]],
-    MACD: [["DIF", d.dif], ["DEA", d.dea], ["MACD", d.macd]],
-    ADX: [["ADX", d.adx], ["+DI", d.plus_di], ["-DI", d.minus_di]],
-    SAR: [["SAR", d.sar], ["趋势", d.trend === 1 ? "多" : d.trend === -1 ? "空" : "—"], ["翻转", d.reversal ? "是" : "否"]],
-    RSI: [["RSI", d.rsi]],
-    KDJ: [["K", d.k], ["D", d.d], ["J", d.j]],
-    CCI: [["CCI", d.cci]],
-    ADL: [["ADL", d.adl]],
-    CMF: [["CMF", d.cmf]],
-    BOLL: [["上轨", d.upper], ["中轨", d.mid], ["下轨", d.lower], ["%b", d.pb], ["带宽", d.bandwidth]],
-    NATR: [["ATR", d.atr], ["NATR", d.natr]],
+function techCard(cat) {
+  return document.querySelector(`.tech-chart-card[data-tech-cat="${cat}"]`);
+}
+
+function techNormalizeDaily(rows) {
+  return (Array.isArray(rows) ? rows : []).map((r) => {
+    const t = String(r.time || r.date || "").slice(0, 10);
+    return {
+      ...r,
+      time: t,
+      date: t,
+      open: Number(r.open),
+      high: Number(r.high),
+      low: Number(r.low),
+      close: Number(r.close),
+      volume: Number(r.volume) || 0,
+    };
+  }).filter((r) => r.time);
+}
+
+function techViewWindow(cat = null) {
+  const all = technicalState.allItems || [];
+  const total = all.length;
+  const useLocal = cat && !technicalState.lock && technicalState.localView[cat];
+  const src = useLocal ? technicalState.localView[cat] : technicalState;
+  let size = Number(src.viewSize) || 90;
+  if (size <= 0 || size > total) size = total || 90;
+  const maxStart = Math.max(0, total - size);
+  const start = Math.min(Math.max(0, Number(src.viewStart) || 0), maxStart);
+  return {
+    all,
+    total,
+    size,
+    maxStart,
+    start,
+    items: total ? all.slice(start, start + size) : [],
   };
-  const rows = map[name] || Object.keys(d).filter((k) => k !== "date").slice(0, 6).map((k) => [k, d[k]]);
-  return rows.map(([k, v]) => [k, technicalFmtNum(v)]);
+}
+
+function techSetViewStart(next, { render = true, cat = null } = {}) {
+  const win = techViewWindow(cat);
+  const start = Math.min(Math.max(0, Number(next) || 0), win.maxStart);
+  const prevStart = technicalState.lock || !cat
+    ? technicalState.viewStart
+    : technicalState.localView[cat]?.viewStart ?? technicalState.viewStart;
+  if (technicalState.lock || !cat) {
+    technicalState.viewStart = start;
+  } else {
+    const loc = technicalState.localView[cat] || {
+      viewStart: technicalState.viewStart,
+      viewSize: technicalState.viewSize,
+    };
+    loc.viewStart = start;
+    technicalState.localView[cat] = loc;
+  }
+  if (render) renderAllTechCharts();
+  if (start <= 0 && Number(next) < prevStart && !technicalState.historyExhausted) {
+    void loadOlderTechnicalAnalysis({ mode: "pan" });
+  }
+}
+
+function techZoomViewport(anchorRatio, factor, { render = true, cat = null } = {}) {
+  const win = techViewWindow(cat);
+  if (win.total <= 0) return;
+  const minSize = 20;
+  const maxSize = win.total;
+  const ratioRaw = Number(anchorRatio);
+  const ratio = Math.min(1, Math.max(0, Number.isFinite(ratioRaw) ? ratioRaw : 0.5));
+  // 与 K线分析一致：factor>1 显示更多日K（缩小），factor<1 放大
+  let nextSize = Math.round(win.size * factor);
+  nextSize = Math.min(maxSize, Math.max(minSize, nextSize));
+  const anchorIndex = win.start + ratio * win.size;
+  let nextStart = Math.round(anchorIndex - ratio * nextSize);
+  nextStart = Math.min(Math.max(0, nextStart), Math.max(0, win.total - nextSize));
+  if (technicalState.lock || !cat) {
+    technicalState.viewSize = nextSize;
+    technicalState.viewStart = nextStart;
+  } else {
+    technicalState.localView[cat] = { viewStart: nextStart, viewSize: nextSize };
+  }
+  if (render) renderAllTechCharts(cat && !technicalState.lock ? cat : null);
+  if (factor > 1 && !technicalState.historyExhausted) {
+    const capped = nextSize >= win.total || nextStart <= 15 || nextStart + nextSize >= win.total - 5;
+    if (capped) void loadOlderTechnicalAnalysis({ mode: "zoom" });
+  }
+}
+
+function techPanByPixels(dx, canvasWidth, cat) {
+  const win = techViewWindow(cat);
+  if (win.maxStart <= 0 || win.size <= 0) return false;
+  const useMetric = cat !== "basic";
+  const layout = chartLayout(canvasWidth, techChartHeight(cat, 300), {
+    combo: useMetric,
+    fundflow: useMetric,
+    padLeft: cat === "basic" ? 34 : 52,
+  });
+  const barW = layout.price.w / win.size;
+  if (barW <= 0) return false;
+  const deltaBars = Math.round(-dx / barW);
+  if (!deltaBars) return false;
+  techSetViewStart(win.start + deltaBars, { render: true, cat });
+  return true;
+}
+
+function techSyncScrollBar(cat) {
+  const card = techCard(cat);
+  if (!card) return;
+  const bar = card.querySelector("[data-tech-scroll]");
+  const wrap = card.querySelector("[data-tech-axis]");
+  const win = techViewWindow(cat);
+  const canScroll = win.total > win.size && win.maxStart > 0;
+  if (wrap) wrap.classList.toggle("is-disabled", !canScroll);
+  if (!bar) return;
+  bar.disabled = !canScroll;
+  bar.min = "0";
+  bar.max = String(Math.max(0, win.maxStart));
+  bar.value = String(win.start);
+  const ratio = win.total > 0 ? Math.min(1, win.size / win.total) : 1;
+  bar.style.setProperty("--thumb-w", `${Math.max(28, Math.round(48 + ratio * 72))}px`);
+}
+
+function techMaBundle(cat, start, size) {
+  const bundle = getKlineMaBundle(technicalState.allItems, start, size, TECH_MA_LINES);
+  const visibleSet = technicalState.overlays.basic || new Set();
+  if (cat !== "basic") {
+    return { full: bundle.full, visible: {}, lines: TECH_MA_LINES };
+  }
+  const visible = {};
+  for (const line of TECH_MA_LINES) {
+    visible[line.key] = visibleSet.has(line.key) ? bundle.visible[line.key] || [] : [];
+  }
+  return { full: bundle.full, visible, lines: TECH_MA_LINES };
+}
+
+function techAlignedSeries(key, items) {
+  // series 行只有 date；alignMetricsToKline / itemAxisDate 只读 time
+  const rows = (technicalState.series?.[key] || []).map((r) => ({
+    ...r,
+    time: r.time || r.date,
+  }));
+  return alignMetricsToKline(items, rows);
+}
+
+/** 通用指标副图：多折线 + 可选参考水平线 */
+function drawTechLinePane(ctx, layout, items, colors, hoverIndex, {
+  keys = [],
+  keyColors = {},
+  levels = [],
+  centerZero = false,
+  fixedMin = null,
+  fixedMax = null,
+} = {}) {
+  const n = items.length;
+  if (!n || !keys.length) return false;
+  const { price } = layout;
+  const values = [];
+  for (const d of items) {
+    for (const k of keys) {
+      const v = Number(d?.[k]);
+      if (Number.isFinite(v)) values.push(v);
+    }
+  }
+  if (!values.length) return false;
+
+  let lo;
+  let hi;
+  if (Number.isFinite(fixedMin) && Number.isFinite(fixedMax)) {
+    lo = fixedMin;
+    hi = fixedMax;
+  } else {
+    lo = Math.min(...values);
+    hi = Math.max(...values);
+    if (centerZero) {
+      const peak = Math.max(Math.abs(lo), Math.abs(hi), 1e-6);
+      lo = -peak;
+      hi = peak;
+    } else if (hi <= lo) {
+      lo -= 1;
+      hi += 1;
+    }
+  }
+  const priceScale = buildPriceScale(lo, hi, {
+    tickCount: priceScaleTickCount(price.h),
+    padRatio: centerZero ? 0.08 : 0.06,
+    center: centerZero ? 0 : undefined,
+  });
+  const yAt = (p) =>
+    price.y + ((priceScale.max - p) / (priceScale.max - priceScale.min || 1)) * price.h;
+  const slot = price.w / n;
+  const xAt = (i) => price.x + (i + 0.5) * slot;
+
+  const yTicks = (priceScale.ticks || []).map(yAt);
+  const xTicks = [0, 0.5, 1].map((t) => price.x + price.w * t);
+  drawGrid(ctx, price, yTicks, xTicks, colors);
+
+  ctx.save();
+  ctx.fillStyle = colors.muted || "#8494a8";
+  ctx.font = '10px "JetBrains Mono", Consolas, monospace';
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (const tick of priceScale.ticks || []) {
+    const v = Number(tick);
+    if (!Number.isFinite(v)) continue;
+    const label = Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
+    ctx.fillText(label, price.x - 6, yAt(v));
+  }
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(price.x, price.y, price.w, price.h);
+  ctx.clip();
+
+  for (const level of levels) {
+    const y = yAt(level);
+    ctx.strokeStyle = "rgba(132, 148, 168, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(price.x, y);
+    ctx.lineTo(price.x + price.w, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (centerZero) {
+    const y0 = yAt(0);
+    ctx.strokeStyle = colors.muted || "#8494a8";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(price.x, y0);
+    ctx.lineTo(price.x + price.w, y0);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  for (const key of keys) {
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < n; i += 1) {
+      const v = Number(items[i]?.[key]);
+      if (!Number.isFinite(v)) {
+        started = false;
+        continue;
+      }
+      const x = xAt(i);
+      const y = yAt(v);
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = keyColors[key] || TECH_LINE_COLORS[key] || "#2ad4b8";
+    ctx.lineWidth = 1.35;
+    ctx.stroke();
+  }
+
+  if (hoverIndex != null && hoverIndex >= 0 && hoverIndex < n) {
+    const x = xAt(hoverIndex);
+    ctx.strokeStyle = colors.cross;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, price.y);
+    ctx.lineTo(x, price.y + price.h);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    for (const key of keys) {
+      const v = Number(items[hoverIndex]?.[key]);
+      if (!Number.isFinite(v)) continue;
+      ctx.fillStyle = keyColors[key] || TECH_LINE_COLORS[key] || "#2ad4b8";
+      ctx.beginPath();
+      ctx.arc(x, yAt(v), 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+  return true;
+}
+
+function techPaintSubplot(ctx, metricPane, items, colors, hoverIndex, subplot) {
+  const metricColors = {
+    accent: cssVar("--accent", "#2ad4b8"),
+    muted: colors.muted,
+    up: colors.up,
+    down: colors.down,
+    grid: colors.grid,
+    cross: colors.cross,
+  };
+  if (subplot === "macd") {
+    return drawMacdPane(
+      ctx,
+      metricPane,
+      techAlignedSeries("macd", items),
+      metricColors,
+      hoverIndex
+    );
+  }
+  if (subplot === "adx") {
+    return drawTechLinePane(ctx, metricPane, techAlignedSeries("adx", items), metricColors, hoverIndex, {
+      keys: ["adx", "plus_di", "minus_di"],
+      levels: [25],
+    });
+  }
+  if (subplot === "rsi") {
+    return drawTechLinePane(ctx, metricPane, techAlignedSeries("rsi", items), metricColors, hoverIndex, {
+      keys: ["rsi"],
+      fixedMin: 0,
+      fixedMax: 100,
+      levels: [30, 70],
+    });
+  }
+  if (subplot === "kdj") {
+    return drawTechLinePane(ctx, metricPane, techAlignedSeries("kdj", items), metricColors, hoverIndex, {
+      keys: ["k", "d", "j"],
+      levels: [20, 80],
+    });
+  }
+  if (subplot === "cci") {
+    return drawTechLinePane(ctx, metricPane, techAlignedSeries("cci", items), metricColors, hoverIndex, {
+      keys: ["cci"],
+      levels: [-100, 100],
+    });
+  }
+  if (subplot === "adl") {
+    return drawTechLinePane(ctx, metricPane, techAlignedSeries("adl", items), metricColors, hoverIndex, {
+      keys: ["adl"],
+    });
+  }
+  if (subplot === "cmf") {
+    return drawTechLinePane(ctx, metricPane, techAlignedSeries("cmf", items), metricColors, hoverIndex, {
+      keys: ["cmf"],
+      centerZero: true,
+      levels: [-0.1, 0.1],
+    });
+  }
+  if (subplot === "natr") {
+    return drawTechLinePane(ctx, metricPane, techAlignedSeries("natr", items), metricColors, hoverIndex, {
+      keys: ["natr"],
+    });
+  }
+  return false;
+}
+
+function techHoverIndexFromDate(items, date) {
+  if (!date || !items.length) return null;
+  const d = String(date).slice(0, 10);
+  const idx = items.findIndex((row) => String(row.time || row.date || "").slice(0, 10) === d);
+  return idx >= 0 ? idx : null;
+}
+
+function techUpdateHoverCard(cat, hoverIndex, evt, { absolute = false } = {}) {
+  const card = techCard(cat);
+  if (!card) return;
+  const hoverEl = card.querySelector("[data-tech-hover]");
+  if (!hoverEl) return;
+  const win = techViewWindow(cat);
+  const all = technicalState.allItems || [];
+  const source = absolute ? all : win.items;
+  if (hoverIndex == null || hoverIndex < 0 || hoverIndex >= source.length) {
+    hoverEl.classList.add("hidden");
+    hoverEl.setAttribute("aria-hidden", "true");
+    hoverEl.innerHTML = "";
+    return;
+  }
+  const d = source[hoverIndex];
+  const absIndex = absolute
+    ? Math.min(hoverIndex, Math.max(0, all.length - 1))
+    : Math.min(Math.max(win.start + hoverIndex, 0), Math.max(0, all.length - 1));
+  const overlays = technicalState.overlays[cat] || new Set();
+  const row = (label, valueHtml, valueCls = "") =>
+    `<span class="chart-hover-item"><span class="k">${escapeHtml(label)}</span><span class="v ${valueCls}">${valueHtml}</span></span>`;
+  const pctText = (pct) => {
+    if (pct == null || !Number.isFinite(Number(pct))) return null;
+    const n = Number(pct);
+    const cls = n > 0 ? "change-up" : n < 0 ? "change-down" : "";
+    const sign = n > 0 ? "+" : "";
+    return { text: `${sign}${n.toFixed(2)}%`, cls: `chart-hover-pct ${cls}` };
+  };
+  let pct = Number(d.pct_chg);
+  if ((!Number.isFinite(pct) || pct === 0) && absIndex > 0) {
+    const prevClose = Number(all[absIndex - 1]?.close);
+    const close = Number(d.close);
+    if (Number.isFinite(prevClose) && prevClose && Number.isFinite(close)) pct = ((close - prevClose) / prevClose) * 100;
+  }
+  const closeCls = Number.isFinite(pct) && pct > 0 ? "change-up" : Number.isFinite(pct) && pct < 0 ? "change-down" : "";
+  const p = pctText(pct);
+  const quoteRows = [
+    row("开盘", escapeHtml(fmtNum(d.open))),
+    row("最低", escapeHtml(fmtNum(d.low))),
+    row("最高", escapeHtml(fmtNum(d.high))),
+    row("收盘", escapeHtml(fmtNum(d.close)), closeCls),
+    p ? row("涨跌幅", escapeHtml(p.text), p.cls) : "",
+    row("成交量", escapeHtml(fmtVol(d.volume))),
+  ].filter(Boolean);
+
+  const { full: maFull } = getKlineMaBundle(all, win.start, win.size, TECH_MA_LINES);
+  const auxRows = TECH_MA_LINES.filter((line) => cat === "basic" && overlays.has(line.key))
+    .map((line) => {
+      const value = maPoint(maFull[line.key] || [], absIndex);
+      if (value == null) return "";
+      return row(line.label, `<span style="color:${line.color}">${escapeHtml(fmtNum(value))}</span>`);
+    })
+    .filter(Boolean);
+  const alignedHit = (seriesKey) => techAlignedSeries(seriesKey, [d])[0] || null;
+  const detailRows = [];
+  if (cat === "basic") {
+    const tone = (value) => (value > 0 ? "change-up" : value < 0 ? "change-down" : "");
+    const close = Number(d.close);
+    const prevClose = Number(all[absIndex - 1]?.close);
+    const mas = TECH_MA_LINES.map((line) => Number((maFull[line.key] || [])[absIndex]))
+      .filter((value) => Number.isFinite(value));
+    if (mas.length >= 2 && close > 0) {
+      const sign = (value) => (value > 0 ? 1 : value < 0 ? -1 : 0);
+      const dir = mas.slice(1).reduce((sum, value, i) => sum + sign(mas[i] - value), 0) / (mas.length - 1);
+      const spread = (Math.max(...mas) - Math.min(...mas)) / close;
+      detailRows.push(row("dir", escapeHtml(technicalFmtNum(dir)), tone(dir)));
+      detailRows.push(row("spread", escapeHtml(technicalFmtNum(spread))));
+    }
+    for (const line of TECH_MA_LINES) {
+      if (!overlays.has(line.key)) continue;
+      const values = maFull[line.key] || [];
+      const curMa = Number(values[absIndex]);
+      const prevMa = Number(values[absIndex - 1]);
+      const prev2Ma = Number(values[absIndex - 2]);
+      const period = String(line.key).replace(/^ma/, "");
+      const slope = Number.isFinite(curMa) && Number.isFinite(prevMa) && close
+        ? (curMa - prevMa) / close
+        : null;
+      const prevSlope = Number.isFinite(prevMa) && Number.isFinite(prev2Ma) && prevClose
+        ? (prevMa - prev2Ma) / prevClose
+        : null;
+      const accel = slope != null && prevSlope != null ? slope - prevSlope : null;
+      const diff = Number.isFinite(curMa) && Number.isFinite(close) ? close - curMa : null;
+      if (slope != null) detailRows.push(row(`斜率${period}`, escapeHtml(technicalFmtNum(slope)), tone(slope)));
+      if (accel != null) detailRows.push(row(`加速${period}`, escapeHtml(technicalFmtNum(accel)), tone(accel)));
+      if (diff != null) detailRows.push(row(`差值${period}`, escapeHtml(technicalFmtNum(diff)), tone(diff)));
+    }
+  }
+  if (cat === "trend" && overlays.has("sar")) {
+    const hit = alignedHit("sar");
+    if (hit) auxRows.push(...sarHoverRows(hit, row));
+  }
+  if (cat === "volatility" && overlays.has("boll")) {
+    const hit = alignedHit("boll");
+    if (hit) auxRows.push(...bollHoverRows(hit, row));
+  }
+  const subplot = technicalState.subplot[cat] || TECH_SUBPLOT_DEFAULT[cat];
+  if (subplot === "macd") {
+    const hit = alignedHit("macd");
+    if (hit) auxRows.push(...macdHoverRows(hit, row, { histLabel: "MACD" }));
+  } else if (subplot === "adx") {
+    const hit = alignedHit("adx");
+    if (hit) auxRows.push(...adxHoverRows(hit, row));
+  } else if (subplot && subplot !== "volume") {
+    const hit = alignedHit(subplot);
+    if (hit) {
+      const labels = {
+        rsi: [["rsi", "RSI"]],
+        kdj: [["k", "K"], ["d", "D"], ["j", "J"]],
+        cci: [["cci", "CCI"]],
+        adl: [["adl", "ADL"]],
+        cmf: [["cmf", "CMF"]],
+        natr: [["natr", "NATR"]],
+      }[subplot] || [];
+      for (const [key, label] of labels) {
+        const value = Number(hit[key]);
+        if (Number.isFinite(value)) auxRows.push(row(label, escapeHtml(technicalFmtNum(value))));
+      }
+    }
+  }
+  const line = (items, withTime = false) =>
+    `<div class="chart-hover-card-rows chart-hover-card-rows--inline">${
+      withTime ? `<span class="chart-hover-card-time">${escapeHtml(String(d.time || "").slice(0, 10))}</span>` : ""
+    }${items.join("")}</div>`;
+  hoverEl.innerHTML = `<div class="chart-hover-card-stack">${line(quoteRows, true)}${
+    auxRows.length ? line(auxRows) : ""
+  }${detailRows.length ? line(detailRows) : ""}</div>`;
+  hoverEl.classList.remove("hidden");
+  hoverEl.setAttribute("aria-hidden", "false");
+}
+
+function techHideHover(cat) {
+  const all = technicalState.allItems || [];
+  // 与 K线分析一致：离开图表后回落到最新一根日K的数据
+  techUpdateHoverCard(cat, all.length ? all.length - 1 : null, null, { absolute: true });
+}
+
+/** 均线下方格子阵列：一列对应一根日K，10 行依次为 3/5/10/20/60 斜率与价差 */
+function drawTechMaGrid(ctx, rect, items, win, maFull, colors, hoverIndex, layout) {
+  const { x, y, w, h } = rect;
+  if (!items.length || w <= 0 || h <= 0 || !layout?.price) return;
+  ctx.save();
+
+  ctx.fillStyle = "rgba(9, 15, 24, 0.92)";
+  ctx.fillRect(x, y, w, h);
+
+  const headerH = 6;
+
+  const bodyY = y + headerH;
+  const bodyH = Math.max(0, h - headerH - 4);
+  const rowH = bodyH / 10;
+  const plotX = layout.price.x;
+  const plotW = layout.price.w;
+  const slot = plotW / items.length;
+  const square = Math.max(2, Math.min(slot - 2, rowH - 3));
+
+  ctx.fillStyle = "rgba(255, 255, 255, 0.018)";
+  ctx.fillRect(plotX, bodyY, plotW, rowH * 5);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.05)";
+  ctx.fillRect(plotX, bodyY + rowH * 5, plotW, rowH * 5);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+  ctx.fillRect(x + 1, bodyY, 2, rowH * 5);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
+  ctx.fillRect(x + 1, bodyY + rowH * 5, 2, rowH * 5);
+  ctx.font = '9px "Noto Sans SC", sans-serif';
+  ctx.fillStyle = colors.muted;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  const rowLabels = ["斜3", "斜5", "斜10", "斜20", "斜60", "差3", "差5", "差10", "差20", "差60"];
+  for (let r = 0; r < 10; r += 1) {
+    ctx.fillText(rowLabels[r], x + 5, bodyY + (r + 0.5) * rowH);
+  }
+
+  if (hoverIndex != null && hoverIndex >= 0 && hoverIndex < items.length) {
+    ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+    ctx.fillRect(plotX + hoverIndex * slot, bodyY, slot, bodyH);
+  }
+
+  for (let i = 0; i < items.length; i += 1) {
+    const absIndex = win.start + i;
+    const close = Number(items[i]?.close);
+    const cx = plotX + (i + 0.5) * slot;
+    for (let r = 0; r < 10; r += 1) {
+      const line = TECH_MA_LINES[r % 5];
+      const series = maFull[line.key] || [];
+      const ma = Number(series[absIndex]);
+      let value = null;
+      if (Number.isFinite(ma) && Number.isFinite(close)) {
+        if (r < 5) {
+          const prev = Number(series[absIndex - 1]);
+          if (Number.isFinite(prev) && close) value = (ma - prev) / close;
+        } else {
+          value = close - ma;
+        }
+      }
+      if (value == null) continue;
+      ctx.fillStyle = value >= 0 ? "#742a33" : "#1f5c3b";
+      const sy = bodyY + r * rowH + (rowH - square) / 2;
+      ctx.fillRect(cx - square / 2, sy, square, square);
+    }
+  }
+
+  ctx.fillStyle = "rgba(132, 148, 168, 0.55)";
+  ctx.fillRect(plotX, bodyY + rowH * 5 - 1, plotW, 1);
+  ctx.restore();
+}
+
+function renderTechChart(cat, hoverIndex = null) {
+  const card = techCard(cat);
+  if (!card || card.hidden) return;
+  const canvas = card.querySelector("[data-tech-canvas]");
+  const wrap = card.querySelector("[data-tech-wrap]");
+  const empty = card.querySelector("[data-tech-empty]");
+  if (!canvas || !wrap) return;
+
+  const win = techViewWindow(cat);
+  const items = win.items;
+  techSyncScrollBar(cat);
+
+  if (!items.length) {
+    if (empty) empty.classList.remove("hidden");
+    techUpdateHoverCard(cat, null);
+    return;
+  }
+  if (empty) empty.classList.add("hidden");
+
+  let hi = hoverIndex;
+  if (hi == null && technicalState.hoverDate) {
+    hi = techHoverIndexFromDate(items, technicalState.hoverDate);
+  }
+  if (hi == null) {
+    const all = technicalState.allItems || [];
+    if (all.length) techUpdateHoverCard(cat, all.length - 1, null, { absolute: true });
+  }
+
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = Math.max(320, wrap.clientWidth || 640);
+  const cssH = Math.max(240, wrap.clientHeight || 280);
+  canvas.width = Math.floor(cssW * dpr);
+  canvas.height = Math.floor(cssH * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  const colors = chartColors();
+  paintChartFrame(ctx, cssW, cssH, colors);
+  const subplot = technicalState.subplot[cat] || TECH_SUBPLOT_DEFAULT[cat];
+  // 基础类副图仅成交量 → combo=false；其余四类 = 价+量+指标区
+  const useMetric = subplot !== "volume";
+  const chartH = techChartHeight(cat, cssH);
+  const layout = chartLayout(cssW, chartH, {
+    combo: useMetric,
+    fundflow: useMetric,
+    padLeft: cat === "basic" ? 34 : 52,
+  });
+
+  const overlays = technicalState.overlays[cat] || new Set();
+  const maBundle = techMaBundle(cat, win.start, win.size);
+  const extrema = cat === "basic" && overlays.has("extrema")
+    ? (technicalState.series.extrema || [])
+    : null;
+  const sarAligned = cat === "trend" && overlays.has("sar")
+    ? techAlignedSeries("sar", items)
+    : null;
+  const bollAligned = cat === "volatility" && overlays.has("boll")
+    ? techAlignedSeries("boll", items)
+    : null;
+
+  drawKlineChart(
+    ctx,
+    layout,
+    items,
+    "day",
+    colors,
+    hi,
+    maBundle,
+    extrema,
+    null,
+    sarAligned,
+    bollAligned
+  );
+
+  if (cat === "basic") {
+    drawTechMaGrid(
+      ctx,
+      { x: 0, y: chartH, w: cssW, h: cssH - chartH },
+      items,
+      win,
+      maBundle.full,
+      colors,
+      hi,
+      layout
+    );
+  }
+
+  if (useMetric && layout.pe) {
+    const metricPane = {
+      price: layout.pe,
+      volume: { x: layout.pe.x, y: layout.pe.y + layout.pe.h, w: layout.pe.w, h: 0 },
+    };
+    const painted = techPaintSubplot(ctx, metricPane, items, colors, hi, subplot);
+    if (!painted) {
+      drawPaneCenterLabel(ctx, layout.pe, `暂无 ${String(subplot).toUpperCase()}`, {
+        muted: colors.muted,
+      });
+    }
+  }
+}
+
+function renderAllTechCharts(onlyCat = null) {
+  const cats = onlyCat ? [onlyCat] : TECH_CATS;
+  for (const cat of cats) renderTechChart(cat);
+}
+
+function techLastSeriesPoint(seriesKey, key) {
+  const rows = technicalState.series?.[seriesKey] || [];
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const value = Number(rows[i]?.[key]);
+    if (Number.isFinite(value)) return { value, index: i, rows };
+  }
+  return null;
+}
+
+function techDirection(cur, prev) {
+  if (!Number.isFinite(cur) || !Number.isFinite(prev)) {
+    return { arrow: "→", tone: "flat" };
+  }
+  const diff = cur - prev;
+  const eps = Math.max(1e-4, Math.abs(prev) * 0.001);
+  if (diff > eps) return { arrow: "↑", tone: "up" };
+  if (diff < -eps) return { arrow: "↓", tone: "down" };
+  return { arrow: "→", tone: "flat" };
+}
+
+function techIndicatorTrend({ series, key, kind }) {
+  const last = techLastSeriesPoint(series, key);
+  if (!last) return { arrow: "→", tone: "flat", text: "—" };
+  if (kind === "side") {
+    if (last.value > 0) return { arrow: "↑", tone: "up", text: "多头" };
+    if (last.value < 0) return { arrow: "↓", tone: "down", text: "空头" };
+    return { arrow: "→", tone: "flat", text: "未定" };
+  }
+  if (!last.index) return { arrow: "→", tone: "flat", text: technicalFmtNum(last.value) };
+  const prev = Number(last.rows[last.index - 1]?.[key]);
+  return { ...techDirection(last.value, prev), text: technicalFmtNum(last.value) };
+}
+
+function techCategoryTrend(cat) {
+  const evals = technicalState.data?.evaluation || {};
+  const text = (TECH_EVAL_KEYS[cat] || [])
+    .map((key) => `${key} ${evals[key] || ""}`)
+    .join(" ");
+  if (/偏空|空头|流出|下行|弱势区|超卖|跌破下轨|绿柱|背离/.test(text)) {
+    return { arrow: "↓", tone: "down", label: "偏弱" };
+  }
+  if (/偏多|多头|流入|上行|强势区|超买|突破上轨|沿上轨|红柱|趋势强|走强/.test(text)) {
+    return { arrow: "↑", tone: "up", label: "偏强" };
+  }
+  return { arrow: "→", tone: "flat", label: "震荡" };
+}
+
+function techTrendMeta(cat) {
+  const summary = techCategoryTrend(cat);
+  const indicators = (TECH_TREND_FIELDS[cat] || []).map((field) => {
+    const trend = techIndicatorTrend(field);
+    return `${field.label} ${trend.text}${trend.arrow}`;
+  });
+  return `${summary.arrow} ${summary.label}${indicators.length ? ` · ${indicators.join(" ")}` : ""}`;
+}
+
+function techApplyEvalTexts() {
+  const evals = technicalState.data?.evaluation || {};
+  for (const cat of TECH_CATS) {
+    const card = techCard(cat);
+    const el = card?.querySelector("[data-tech-eval]");
+    if (!el) continue;
+    const keys = TECH_EVAL_KEYS[cat] || [];
+    const text = keys
+      .map((k) => {
+        const raw = evals[k];
+        if (!raw) return "";
+        // 卡头只留一句短评，去掉冗长数值尾巴
+        const short = String(raw).split("（")[0].trim();
+        return `${k} ${short}`;
+      })
+      .filter(Boolean)
+      .join(" · ");
+    el.textContent = [techTrendMeta(cat), text].filter(Boolean).join("｜");
+  }
+}
+
+function techShowCards(show) {
+  const box = technicalEls();
+  if (box.empty) {
+    box.empty.hidden = Boolean(show);
+    box.empty.classList.toggle("hidden", Boolean(show));
+  }
+  for (const cat of TECH_CATS) {
+    const card = techCard(cat);
+    if (!card) continue;
+    // 同时用 hidden + class：.chart-card 的 display:flex 会盖掉原生 [hidden]
+    card.hidden = !show;
+    card.classList.toggle("is-tech-pending", !show);
+  }
+}
+
+/** 以 K线分析「走势」日K画布为基准，同步五张技术分析图的宽高 */
+function syncTechChartSizeFromLc() {
+  const body = technicalEls().body;
+  const lcWrap = document.getElementById("lcChartWrap");
+  if (!body || !lcWrap) return false;
+  const rect = lcWrap.getBoundingClientRect();
+  const width = Math.round(rect.width);
+  const height = Math.round(rect.height);
+  if (width < 320 || height < 200) return false;
+  body.style.setProperty("--tech-chart-w", `${width}px`);
+  body.style.setProperty("--tech-chart-h", `${height}px`);
+  return true;
+}
+
+function techSchedulePaint() {
+  window.requestAnimationFrame(() => {
+    syncTechChartSizeFromLc();
+    renderAllTechCharts();
+    window.requestAnimationFrame(() => {
+      syncTechChartSizeFromLc();
+      renderAllTechCharts();
+    });
+  });
 }
 
 function renderTechnicalAnalysis() {
@@ -6139,73 +6972,237 @@ function renderTechnicalAnalysis() {
       box.error.textContent = technicalState.error;
       box.error.classList.remove("hidden");
     }
-    box.body.innerHTML = `<p class="muted technical-empty">加载失败</p>`;
+    techShowCards(false);
+    if (box.empty) {
+      box.empty.hidden = false;
+      box.empty.classList.remove("hidden");
+      box.empty.textContent = "加载失败";
+    }
     return;
   }
   if (box.error) box.error.classList.add("hidden");
+
   const data = technicalState.data;
   if (!data) {
-    box.body.innerHTML = `<p class="muted technical-empty">打开本页后加载日线与五类指标…</p>`;
+    techShowCards(false);
+    if (box.empty) {
+      box.empty.hidden = false;
+      box.empty.classList.remove("hidden");
+      box.empty.textContent = "打开本页后加载日线与五类指标…";
+    }
     return;
   }
-  const meta = data.meta || {};
-  if (box.meta) {
-    const adjustLabel = meta.adjust === "qfq" ? "前复权" : meta.adjust === "hfq" ? "后复权" : meta.adjust === "none" ? "不复权" : (meta.adjust || "");
-    box.meta.textContent = `${meta.code || ""} ${meta.name || ""} · ${meta.beg || ""}→${meta.end || ""} · 收盘 ${technicalFmtNum(meta.close)} · ${meta.trading_days ?? "—"} 交易日 · ${adjustLabel}`;
+
+  techShowCards(true);
+  syncTechChartSizeFromLc();
+  techApplyEvalTexts();
+  setupTechnicalCharts();
+  // 解除 hidden 后需等布局完成再画，否则 canvas 空白
+  techSchedulePaint();
+}
+
+function techPointerIndex(cat, evt) {
+  const card = techCard(cat);
+  const canvas = card?.querySelector("[data-tech-canvas]");
+  const wrap = card?.querySelector("[data-tech-wrap]");
+  const items = techViewWindow(cat).items;
+  if (!canvas || !wrap || !items.length) return null;
+  const rect = canvas.getBoundingClientRect();
+  const x = evt.clientX - rect.left;
+  const y = evt.clientY - rect.top;
+  const chartH = techChartHeight(cat, rect.height);
+  if (y > chartH) return null;
+  const subplot = technicalState.subplot[cat] || TECH_SUBPLOT_DEFAULT[cat];
+  const useMetric = subplot !== "volume";
+  const layout = chartLayout(rect.width, chartH, {
+    combo: useMetric,
+    fundflow: useMetric,
+    padLeft: cat === "basic" ? 34 : 52,
+  });
+  if (x < layout.price.x || x > layout.price.x + layout.price.w) return null;
+  const t = (x - layout.price.x) / layout.price.w;
+  return Math.min(items.length - 1, Math.max(0, Math.floor(t * items.length)));
+}
+
+function setupTechnicalCharts() {
+  if (technicalState.bound) return;
+  const box = technicalEls();
+  if (!box.body) return;
+  technicalState.bound = true;
+
+  for (const cat of TECH_CATS) {
+    const card = techCard(cat);
+    if (!card) continue;
+    const canvas = card.querySelector("[data-tech-canvas]");
+    const wrap = card.querySelector("[data-tech-wrap]");
+    const scrollBar = card.querySelector("[data-tech-scroll]");
+    const subplotSel = card.querySelector("[data-tech-subplot]");
+    const overlayWrap = card.querySelector("[data-tech-overlays]");
+
+    if (subplotSel) {
+      subplotSel.value = technicalState.subplot[cat] || TECH_SUBPLOT_DEFAULT[cat];
+      subplotSel.addEventListener("change", () => {
+        technicalState.subplot[cat] = subplotSel.value;
+        renderTechChart(cat);
+      });
+    }
+
+    overlayWrap?.querySelectorAll(".fundflow-legend-item input[type=checkbox]").forEach((input) => {
+      input.addEventListener("change", () => {
+        const key = input.closest(".fundflow-legend-item")?.getAttribute("data-series");
+        if (!key) return;
+        const set = technicalState.overlays[cat] || new Set();
+        if (input.checked) set.add(key);
+        else set.delete(key);
+        technicalState.overlays[cat] = set;
+        renderTechChart(cat);
+      });
+    });
+
+    bindChartPaneInteractions({
+      canvas,
+      wrap,
+      scrollBar,
+      hideHover: () => {
+        technicalState.hoverDate = null;
+        techHideHover(cat);
+      },
+      updateHover: (idx, evt) => {
+        const items = techViewWindow(cat).items;
+        const d = items[idx];
+        technicalState.hoverDate = d ? String(d.time || "").slice(0, 10) : null;
+        techUpdateHoverCard(cat, idx, evt);
+        if (technicalState.lock) {
+          for (const other of TECH_CATS) {
+            if (other === cat) continue;
+            renderTechChart(other, techHoverIndexFromDate(techViewWindow(other).items, technicalState.hoverDate));
+            techUpdateHoverCard(other, techHoverIndexFromDate(techViewWindow(other).items, technicalState.hoverDate), null);
+          }
+        }
+      },
+      render: (idx) => {
+        if (technicalState.lock) renderAllTechCharts();
+        else renderTechChart(cat, idx);
+      },
+      pointerIndexAt: (evt) => techPointerIndex(cat, evt),
+      panByPixels: (dx, width) => techPanByPixels(dx, width, cat),
+      viewWindow: () => {
+        const w = techViewWindow(cat);
+        return { ...w, full: false, span: 0 };
+      },
+      setViewStart: (next, opts) => techSetViewStart(next, { ...opts, cat }),
+      zoomViewport: (anchor, factor, opts) => techZoomViewport(anchor, factor, { ...opts, cat }),
+      syncScrollBar: () => {
+        if (technicalState.lock) TECH_CATS.forEach(techSyncScrollBar);
+        else techSyncScrollBar(cat);
+      },
+      layoutPctAxis: () => false,
+      layoutCompact: false,
+      chartHeightFor: (rect) => techChartHeight(cat, rect.height),
+      padLeftFor: () => (cat === "basic" ? 34 : 52),
+    });
   }
-  const daily = Array.isArray(data.daily) ? data.daily : [];
-  const cats = data.categories || {};
-  const evals = data.evaluation || {};
 
-  const dailyRows = daily.map((r) => (
-    `<tr><td>${escapeHtml(String(r.date || ""))}</td>`
-    + `<td>${technicalFmtNum(r.open)}</td><td>${technicalFmtNum(r.high)}</td>`
-    + `<td>${technicalFmtNum(r.low)}</td><td>${technicalFmtNum(r.close)}</td>`
-    + `<td>${technicalFmtNum(r.volume)}</td></tr>`
-  )).join("");
+  // K线分析画布尺寸随窗口变化，五张技术分析图同步跟随
+  const lcWrap = document.getElementById("lcChartWrap");
+  if (typeof ResizeObserver !== "undefined" && lcWrap) {
+    let sizeFrame = 0;
+    const sizeObserver = new ResizeObserver(() => {
+      window.cancelAnimationFrame(sizeFrame);
+      sizeFrame = window.requestAnimationFrame(() => {
+        if (syncTechChartSizeFromLc()) renderAllTechCharts();
+      });
+    });
+    sizeObserver.observe(lcWrap);
+  } else {
+    window.addEventListener("resize", () => {
+      if (syncTechChartSizeFromLc()) renderAllTechCharts();
+    });
+  }
+}
 
-  const catKeys = Object.keys(cats);
-  const orderedCats = TECHNICAL_CATEGORY_ORDER.filter((k) => catKeys.includes(k))
-    .concat(catKeys.filter((k) => !TECHNICAL_CATEGORY_ORDER.includes(k)));
-  const catHtml = orderedCats.map((cat) => {
-    const inds = cats[cat] || {};
-    const cards = Object.keys(inds).map((name) => {
-      const rows = technicalIndicatorRows(name, inds[name]);
-      const kv = rows.map(([k, v]) => (
-        `<span class="technical-kv"><i>${escapeHtml(String(k))}</i><b>${escapeHtml(String(v))}</b></span>`
-      )).join("");
-      const evalText = evals[name]
-        ? `<p class="technical-ind-eval">${escapeHtml(evals[name])}</p>`
-        : "";
-      return `<article class="technical-ind-card"><h5>${escapeHtml(name)}</h5>`
-        + `<div class="technical-kv-wrap">${kv}</div>${evalText}</article>`;
-    }).join("");
-    return `<section class="technical-cat"><h4>${escapeHtml(cat)}</h4><div class="technical-cards">${cards}</div></section>`;
-  }).join("");
+async function loadOlderTechnicalAnalysis({ mode = "zoom" } = {}) {
+  if (!code || technicalState.loading || technicalState.historyLoading || technicalState.historyExhausted) return;
+  const current = technicalState.allItems || [];
+  if (!current.length) return;
+  const first = String(current[0]?.time || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(first)) {
+    technicalState.historyExhausted = true;
+    return;
+  }
+  technicalState.historyLoading = true;
+  try {
+    const endDay = shiftIsoDate(first, -1);
+    const qs = new URLSearchParams();
+    qs.set("code", code);
+    qs.set("adjust", "qfq");
+    qs.set("end", endDay || first);
+    qs.set("daily_limit", "0");
+    qs.set("extrema_layers", "3");
+    const json = await api(`/api/stocks/technical-analysis?${qs.toString()}`);
+    const existingDates = new Set(current.map((row) => String(row.time || row.date || "").slice(0, 10)));
+    const seen = new Set();
+    const fresh = techNormalizeDaily(json?.data?.daily)
+      .filter((row) => row.time < first)
+      .filter((row) => {
+        if (seen.has(row.time) || existingDates.has(row.time)) return false;
+        seen.add(row.time);
+        return true;
+      });
+    if (!fresh.length) {
+      technicalState.historyExhausted = true;
+      return;
+    }
 
-  const evalList = Object.keys(evals).map((name) => (
-    `<li><b>${escapeHtml(name)}</b>${escapeHtml(evals[name] || "")}</li>`
-  )).join("");
+    const incomingSeries = json?.data?.series || {};
+    const mergedSeries = {};
+    const keys = new Set([
+      ...Object.keys(technicalState.series || {}),
+      ...Object.keys(incomingSeries),
+    ]);
+    const rowKey = (key, row) => {
+      const date = String(row?.date || row?.time || "").slice(0, 10);
+      return key === "extrema" ? `${date}|${row?.type}|${row?.layer}` : date;
+    };
+    for (const key of keys) {
+      const map = new Map();
+      for (const row of technicalState.series?.[key] || []) {
+        const k = rowKey(key, row);
+        if (k && !String(k).startsWith("|")) map.set(k, row);
+      }
+      for (const row of incomingSeries[key] || []) {
+        const date = String(row?.date || row?.time || "").slice(0, 10);
+        if (date >= first) continue;
+        const k = rowKey(key, row);
+        if (k && !String(k).startsWith("|") && !map.has(k)) map.set(k, row);
+      }
+      mergedSeries[key] = [...map.values()].sort((a, b) =>
+        String(a.date || a.time || "").localeCompare(String(b.date || b.time || ""))
+      );
+    }
 
-  box.body.innerHTML = `
-    <section class="technical-block">
-      <h4>① 日线数据（${daily.length} 根）</h4>
-      <div class="technical-table-wrap">
-        <table class="technical-table">
-          <thead><tr><th>日期</th><th>开</th><th>高</th><th>低</th><th>收</th><th>量</th></tr></thead>
-          <tbody>${dailyRows}</tbody>
-        </table>
-      </div>
-    </section>
-    <section class="technical-block">
-      <h4>② 五类指标计算结果</h4>
-      ${catHtml}
-    </section>
-    <section class="technical-block">
-      <h4>③ 简要评估</h4>
-      <ul class="technical-eval-list">${evalList}</ul>
-    </section>
-  `;
+    const prevStart = technicalState.viewStart;
+    const prevSize = technicalState.viewSize;
+    technicalState.allItems = [...fresh, ...current];
+    technicalState.series = mergedSeries;
+    if (mode === "zoom") {
+      technicalState.viewSize = Math.min(technicalState.allItems.length, prevSize + fresh.length);
+      technicalState.viewStart = Math.min(
+        Math.max(0, prevStart + fresh.length),
+        Math.max(0, technicalState.allItems.length - technicalState.viewSize)
+      );
+    } else {
+      technicalState.viewStart = Math.min(
+        Math.max(0, prevStart + fresh.length - 1),
+        Math.max(0, technicalState.allItems.length - prevSize)
+      );
+    }
+  } catch {
+    /* 保留当前数据，允许下次手势重试 */
+  } finally {
+    technicalState.historyLoading = false;
+    renderAllTechCharts();
+  }
 }
 
 async function loadTechnicalAnalysis({ refresh = false } = {}) {
@@ -6219,19 +7216,41 @@ async function loadTechnicalAnalysis({ refresh = false } = {}) {
   technicalState.loading = true;
   technicalState.error = "";
   if (box.error) box.error.classList.add("hidden");
-  box.body.innerHTML = `<p class="muted technical-empty">加载中…</p>`;
+  techShowCards(false);
+  if (box.empty) {
+    box.empty.hidden = false;
+    box.empty.classList.remove("hidden");
+    box.empty.textContent = "加载中…";
+  }
   try {
     const qs = new URLSearchParams();
     if (code) qs.set("code", code);
-    qs.set("daily_limit", "60");
+    // 与 K线分析「走势」一致：先取近端日K + 前复权，历史在缩放/平移到边界时再补
+    qs.set("adjust", "qfq");
+    qs.set("daily_limit", "0");
     qs.set("extrema_layers", "3");
     const json = await api(`/api/stocks/technical-analysis?${qs.toString()}`);
-    technicalState.data = json.data || null;
+    const data = json.data || null;
+    technicalState.data = data;
     technicalState.loadedCode = code;
+    technicalState.allItems = techNormalizeDaily(data?.daily);
+    technicalState.series = data?.series || {};
+    const hint = Number(data?.meta?.view_size_hint) || 90;
+    const total = technicalState.allItems.length;
+    technicalState.viewSize = Math.min(hint, total || hint);
+    technicalState.viewStart = Math.max(0, total - technicalState.viewSize);
+    technicalState.localView = {};
+    technicalState.hoverDate = null;
+    technicalState.historyLoading = false;
+    technicalState.historyExhausted = false;
   } catch (err) {
     technicalState.error = err && err.message ? err.message : "加载失败";
     technicalState.data = null;
     technicalState.loadedCode = "";
+    technicalState.allItems = [];
+    technicalState.series = {};
+    technicalState.historyLoading = false;
+    technicalState.historyExhausted = false;
   } finally {
     technicalState.loading = false;
     renderTechnicalAnalysis();
@@ -13526,11 +14545,6 @@ function setupJudgmentSubTabs() {
     specRefresh.dataset.bound = "1";
     specRefresh.addEventListener("click", () => loadSpeculation({ refresh: true }));
   }
-  const techRefresh = document.getElementById("technicalAnalysisRefreshBtn");
-  if (techRefresh && techRefresh.dataset.bound !== "1") {
-    techRefresh.dataset.bound = "1";
-    techRefresh.addEventListener("click", () => loadTechnicalAnalysis({ refresh: true }));
-  }
   syncJudgmentSubTabUi();
 }
 
@@ -14137,13 +15151,14 @@ function chartLayout(
     ticksCombo = false,
     minPriceH,
     minVolH,
+    padLeft = 52,
   } = {},
 ) {
   const pad = {
     top: 8,
     right: pctAxis ? 52 : 8,
     bottom: compact ? 20 : 22,
-    left: 52,
+    left: padLeft,
   };
   const innerW = Math.max(10, w - pad.left - pad.right);
   const innerH = Math.max(10, h - pad.top - pad.bottom);
@@ -15179,8 +16194,10 @@ function drawAxesLabels(ctx, layout, priceScale, items, mode, colors, { preClose
 
   ctx.save();
   ctx.font = '11px "JetBrains Mono", Consolas, monospace';
-  ctx.textAlign = "right";
+  const compactLeftAxis = price.x < 30;
+  ctx.textAlign = compactLeftAxis ? "left" : "right";
   ctx.textBaseline = "middle";
+  const axisLabelX = compactLeftAxis ? price.x + 4 : price.x - 6;
 
   for (const val of ticks) {
     const y = yOf(val);
@@ -15192,7 +16209,7 @@ function drawAxesLabels(ctx, layout, priceScale, items, mode, colors, { preClose
     } else {
       ctx.fillStyle = colors.muted;
     }
-    ctx.fillText(yFormat ? yFormat(val, priceScale.step) : fmtAxisPrice(val, priceScale.step), price.x - 6, y);
+    ctx.fillText(yFormat ? yFormat(val, priceScale.step) : fmtAxisPrice(val, priceScale.step), axisLabelX, y);
   }
 
   // 分时：右侧涨跌幅刻度放在图外，避免挡住走势
@@ -15489,8 +16506,8 @@ function drawRealtimeChart(ctx, layout, items, preClose, mode, colors, hoverInde
   if (sessionAxis && !layout.bigDeal) drawSessionTimeLabels(ctx, layout, colors, sessionRange);
 }
 
-function drawMaLines(ctx, maVisible, yAt, xAt, n) {
-  for (const line of KLINE_MA_LINES) {
+function drawMaLines(ctx, maVisible, yAt, xAt, n, lines = KLINE_MA_LINES) {
+  for (const line of lines) {
     const vals = maVisible[line.key] || [];
     ctx.save();
     ctx.strokeStyle = line.color;
@@ -15766,11 +16783,13 @@ function drawKlineChart(
   const n = items.length;
   if (!n) return;
 
-  const { visible: maVisible } = maBundle || getKlineMaBundle();
+  const bundle = maBundle || getKlineMaBundle();
+  const { visible: maVisible } = bundle;
+  const maLines = bundle.lines || KLINE_MA_LINES;
   const highs = items.map((d) => Number(d.high)).filter(Number.isFinite);
   const lows = items.map((d) => Number(d.low)).filter(Number.isFinite);
   const maNums = [];
-  for (const line of KLINE_MA_LINES) {
+  for (const line of maLines) {
     const vals = maVisible[line.key] || [];
     for (let i = 0; i < vals.length; i += 1) {
       const v = maPoint(vals, i);
@@ -15859,7 +16878,7 @@ function drawKlineChart(
   }
 
   drawBollBands(ctx, bollItems, xAt, yAt);
-  drawMaLines(ctx, maVisible, yAt, xAt, n);
+  drawMaLines(ctx, maVisible, yAt, xAt, n, maLines);
   drawSarDots(ctx, sarItems, xAt, yAt, colors);
 
   // 日线段连线 + 标签（不改背景，避免色带马赛克）
@@ -16224,6 +17243,12 @@ async function loadCompanyLocalExtrema(code, items, beg, end, layers) {
 function scheduleExtremaForVisible() {
   // 峰/谷只服务 K线分析主图：行情页日K不再标注，也就不再触发极值请求
   if (!lcChartState.visible) return;
+  if (!chartState.extremaEnabled) {
+    chartState.extrema = [];
+    chartState.peakScores = [];
+    chartState.troughScores = [];
+    return;
+  }
   const lcItems = lcChartState.items || [];
   const lcAll = lcChartState.allItems || [];
   const baseItems = lcItems;
@@ -16291,7 +17316,7 @@ function scheduleExtremaForVisible() {
 
 /** 研判 K线分析：均线显示（可逐条关闭） */
 const lcMaState = {
-  visible: new Set(KLINE_MA_LINES.map((line) => line.key)),
+  visible: new Set(LC_KLINE_MA_LINES.map((line) => line.key)),
 };
 
 function syncLcMaLegendUi() {
@@ -16307,14 +17332,14 @@ function syncLcMaLegendUi() {
 }
 
 function filterLcMaBundle(maBundle) {
-  const src = maBundle || { full: {}, visible: {} };
+  const src = maBundle || { full: {}, visible: {}, lines: LC_KLINE_MA_LINES };
   const visible = {};
-  for (const line of KLINE_MA_LINES) {
+  for (const line of LC_KLINE_MA_LINES) {
     visible[line.key] = lcMaState.visible.has(line.key)
       ? src.visible?.[line.key] || []
       : [];
   }
-  return { full: src.full || {}, visible };
+  return { full: src.full || {}, visible, lines: src.lines || LC_KLINE_MA_LINES };
 }
 
 /** 研判 K线分析：日线段划分状态（涨/跌/横盘） */
@@ -17717,6 +18742,9 @@ function bindChartPaneInteractions({
   layoutPctAxis = () => false,
   layoutCompact = false,
   layoutTicksCombo = () => false,
+  chartWidthFor = (rect) => rect.width,
+  chartHeightFor = (rect) => rect.height,
+  padLeftFor = () => undefined,
   enablePanZoom = true,
   onTap = null,
 }) {
@@ -17818,10 +18846,11 @@ function bindChartPaneInteractions({
       hoverIdx = null;
 
       const rect = canvas.getBoundingClientRect();
-      const layout = chartLayout(rect.width, rect.height, {
+      const layout = chartLayout(chartWidthFor(rect), chartHeightFor(rect), {
         pctAxis: layoutPctAxis(),
         compact: layoutCompact,
         ticksCombo: layoutTicksCombo(),
+        padLeft: padLeftFor(),
       });
       const x = evt.clientX - rect.left;
       let anchorRatio = 0.5;
@@ -17988,6 +19017,8 @@ const lcEls = {
   intradayHoverCard: document.getElementById("lcIntradayHoverCard"),
   comboMetricSelect: document.getElementById("lcComboMetricSelect"),
   comboMetricWrap: document.getElementById("lcComboMetricWrap"),
+  quickBar: document.getElementById("lcQuickBar"),
+  overlayQuickRow: document.getElementById("lcOverlayQuickRow"),
   compareIndexWrap: document.getElementById("lcCompareIndexWrap"),
   compareIndexSelect: document.getElementById("lcCompareIndexSelect"),
   compareFactorWrap: document.getElementById("lcCompareFactorWrap"),
@@ -17997,6 +19028,7 @@ const lcEls = {
   macdParamsWrap: document.getElementById("lcMacdParamsWrap"),
   macdParamsSelect: document.getElementById("lcMacdParamsSelect"),
   extremaLayerWrap: document.getElementById("lcExtremaLayerWrap"),
+  extremaToggle: document.getElementById("lcExtremaToggle"),
   extremaLayerSelect: document.getElementById("lcExtremaLayerSelect"),
   maLegendWrap: document.getElementById("lcMaLegendWrap"),
   sectionToggle: document.getElementById("lcSectionToggle"),
@@ -18007,6 +19039,13 @@ const lcEls = {
   peLegendWrap: document.getElementById("lcPeLegendWrap"),
   fundflowLegendWrap: document.getElementById("lcFundflowLegendWrap"),
   marginLegendWrap: document.getElementById("lcMarginLegendWrap"),
+  adxLegendWrap: document.getElementById("lcAdxLegendWrap"),
+  kdjLegendWrap: document.getElementById("lcKdjLegendWrap"),
+  rsiLegendWrap: document.getElementById("lcRsiLegendWrap"),
+  cciLegendWrap: document.getElementById("lcCciLegendWrap"),
+  natrLegendWrap: document.getElementById("lcNatrLegendWrap"),
+  adlLegendWrap: document.getElementById("lcAdlLegendWrap"),
+  cmfLegendWrap: document.getElementById("lcCmfLegendWrap"),
   undulateBox: document.getElementById("lcUndulateBox"),
   undulateStats: document.getElementById("lcUndulateStats"),
   undulateMeta: document.getElementById("lcUndulateMeta"),
@@ -18050,6 +19089,12 @@ const lcIntradayState = {
 };
 
 let lcComboMetricState = "macd";
+
+/** none 表示均线格子阵列（原无底部指标） */
+function lcComboEnabled(metric = lcComboMetricState) {
+  return metric !== "none";
+}
+
 
 const LC_MACD_FAMILY = new Set(["macd"]);
 const LC_MACD_PRICE_OPTS = new Set(["close", "open", "high", "low"]);
@@ -18097,6 +19142,288 @@ function lcMacdParamsKey(params = lcMacdState) {
   return hit?.key || LC_MACD_PARAM_DEFAULT.key;
 }
 
+const LC_ADX_PERIOD = 14;
+const LC_ADX_KEYS = ["adx", "plus_di", "minus_di"];
+const LC_ADX_LEVELS = [25];
+
+const lcAdxState = {
+  period: LC_ADX_PERIOD,
+  key: "",
+  beg: "",
+  end: "",
+  loading: false,
+  error: "",
+  items: [],
+  gen: 0,
+  abort: null,
+};
+
+function abortLcAdx() {
+  if (lcAdxState.abort) {
+    try {
+      lcAdxState.abort.abort();
+    } catch {
+      /* ignore */
+    }
+    lcAdxState.abort = null;
+  }
+}
+
+function clearLcAdxState() {
+  abortLcAdx();
+  lcAdxState.gen += 1;
+  lcAdxState.items = [];
+  lcAdxState.key = "";
+  lcAdxState.error = "";
+  lcAdxState.loading = false;
+}
+
+function lcAdxCacheKey(stock, beg, end, period) {
+  return [stock || "", beg || "", end || "", period].join("|");
+}
+
+const LC_KDJ_N = 9;
+const LC_KDJ_M1 = 3;
+const LC_KDJ_M2 = 3;
+const LC_KDJ_KEYS = ["k", "d", "j"];
+const LC_KDJ_LEVELS = [20, 80];
+
+const lcKdjState = {
+  n: LC_KDJ_N,
+  m1: LC_KDJ_M1,
+  m2: LC_KDJ_M2,
+  key: "",
+  beg: "",
+  end: "",
+  loading: false,
+  error: "",
+  items: [],
+  gen: 0,
+  abort: null,
+};
+
+function abortLcKdj() {
+  if (lcKdjState.abort) {
+    try {
+      lcKdjState.abort.abort();
+    } catch {
+      /* ignore */
+    }
+    lcKdjState.abort = null;
+  }
+}
+
+function clearLcKdjState() {
+  abortLcKdj();
+  lcKdjState.gen += 1;
+  lcKdjState.items = [];
+  lcKdjState.key = "";
+  lcKdjState.error = "";
+  lcKdjState.loading = false;
+}
+
+function lcKdjCacheKey(stock, beg, end, n, m1, m2) {
+  return [stock || "", beg || "", end || "", n, m1, m2].join("|");
+}
+
+const LC_RSI_PERIOD = 14;
+const LC_RSI_KEYS = ["rsi"];
+const LC_RSI_LEVELS = [30, 70];
+const LC_RSI_MIN = 0;
+const LC_RSI_MAX = 100;
+
+const lcRsiState = {
+  period: LC_RSI_PERIOD,
+  key: "",
+  beg: "",
+  end: "",
+  loading: false,
+  error: "",
+  items: [],
+  gen: 0,
+  abort: null,
+};
+
+function abortLcRsi() {
+  if (lcRsiState.abort) {
+    try {
+      lcRsiState.abort.abort();
+    } catch {
+      /* ignore */
+    }
+    lcRsiState.abort = null;
+  }
+}
+
+function clearLcRsiState() {
+  abortLcRsi();
+  lcRsiState.gen += 1;
+  lcRsiState.items = [];
+  lcRsiState.key = "";
+  lcRsiState.error = "";
+  lcRsiState.loading = false;
+}
+
+function lcRsiCacheKey(stock, beg, end, period) {
+  return [stock || "", beg || "", end || "", period].join("|");
+}
+
+const LC_CCI_PERIOD = 14;
+const LC_CCI_KEYS = ["cci"];
+const LC_CCI_LEVELS = [-100, 100];
+
+const lcCciState = {
+  period: LC_CCI_PERIOD,
+  key: "",
+  beg: "",
+  end: "",
+  loading: false,
+  error: "",
+  items: [],
+  gen: 0,
+  abort: null,
+};
+
+function abortLcCci() {
+  if (lcCciState.abort) {
+    try {
+      lcCciState.abort.abort();
+    } catch {
+      /* ignore */
+    }
+    lcCciState.abort = null;
+  }
+}
+
+function clearLcCciState() {
+  abortLcCci();
+  lcCciState.gen += 1;
+  lcCciState.items = [];
+  lcCciState.key = "";
+  lcCciState.error = "";
+  lcCciState.loading = false;
+}
+
+function lcCciCacheKey(stock, beg, end, period) {
+  return [stock || "", beg || "", end || "", period].join("|");
+}
+
+const LC_NATR_PERIOD = 14;
+const LC_NATR_KEYS = ["natr"];
+
+const lcNatrState = {
+  period: LC_NATR_PERIOD,
+  key: "",
+  beg: "",
+  end: "",
+  loading: false,
+  error: "",
+  items: [],
+  gen: 0,
+  abort: null,
+};
+
+function abortLcNatr() {
+  if (lcNatrState.abort) {
+    try {
+      lcNatrState.abort.abort();
+    } catch {
+      /* ignore */
+    }
+    lcNatrState.abort = null;
+  }
+}
+
+function clearLcNatrState() {
+  abortLcNatr();
+  lcNatrState.gen += 1;
+  lcNatrState.items = [];
+  lcNatrState.key = "";
+  lcNatrState.error = "";
+  lcNatrState.loading = false;
+}
+
+function lcNatrCacheKey(stock, beg, end, period) {
+  return [stock || "", beg || "", end || "", period].join("|");
+}
+
+const LC_ADL_KEYS = ["adl"];
+
+const lcAdlState = {
+  key: "",
+  beg: "",
+  end: "",
+  loading: false,
+  error: "",
+  items: [],
+  gen: 0,
+  abort: null,
+};
+
+function abortLcAdl() {
+  if (lcAdlState.abort) {
+    try {
+      lcAdlState.abort.abort();
+    } catch {
+      /* ignore */
+    }
+    lcAdlState.abort = null;
+  }
+}
+
+function clearLcAdlState() {
+  abortLcAdl();
+  lcAdlState.gen += 1;
+  lcAdlState.items = [];
+  lcAdlState.key = "";
+  lcAdlState.error = "";
+  lcAdlState.loading = false;
+}
+
+function lcAdlCacheKey(stock, beg, end) {
+  return [stock || "", beg || "", end || ""].join("|");
+}
+
+const LC_CMF_PERIOD = 20;
+const LC_CMF_KEYS = ["cmf"];
+const LC_CMF_LEVELS = [-0.1, 0.1];
+
+const lcCmfState = {
+  period: LC_CMF_PERIOD,
+  key: "",
+  beg: "",
+  end: "",
+  loading: false,
+  error: "",
+  items: [],
+  gen: 0,
+  abort: null,
+};
+
+function abortLcCmf() {
+  if (lcCmfState.abort) {
+    try {
+      lcCmfState.abort.abort();
+    } catch {
+      /* ignore */
+    }
+    lcCmfState.abort = null;
+  }
+}
+
+function clearLcCmfState() {
+  abortLcCmf();
+  lcCmfState.gen += 1;
+  lcCmfState.items = [];
+  lcCmfState.key = "";
+  lcCmfState.error = "";
+  lcCmfState.loading = false;
+}
+
+function lcCmfCacheKey(stock, beg, end, period) {
+  return [stock || "", beg || "", end || "", period].join("|");
+}
+
 const lcIndexState = {
   code: "",
   name: "",
@@ -18117,12 +19444,24 @@ const lcIndexFetchInflights = new Map();
 /** 已完成包：按指数码保留最宽已拉区间，供覆盖复用 */
 const lcIndexFetchPacks = new Map();
 
+function syncLcPaneUi() {
+  lcEls.overlayQuickRow?.classList.remove("hidden");
+  lcEls.quickBar?.classList.remove("hidden");
+}
+
+function syncLcCategoryUi() {
+  if (lcEls.comboMetricSelect && lcEls.comboMetricSelect.value !== lcComboMetricState) {
+    lcEls.comboMetricSelect.value = lcComboMetricState;
+  }
+  syncLcPaneUi();
+}
+
 function syncLcComboLegend() {
   const card = lcEls.priceChart?.closest(".chart-card--kline");
   const metric = lcComboMetricState;
   const macdFamily = isLcMacdFamily(metric);
-  if (card) card.classList.toggle("is-combo", true);
-  if (lcEls.comboMetricWrap) lcEls.comboMetricWrap.classList.remove("hidden");
+  if (card) card.classList.toggle("is-combo", lcComboEnabled(metric));
+  syncLcPaneUi();
   if (lcEls.compareIndexWrap) lcEls.compareIndexWrap.classList.toggle("hidden", metric !== "compare");
   if (lcEls.compareFactorWrap) lcEls.compareFactorWrap.classList.toggle("hidden", metric !== "compare");
   if (lcEls.macdPriceWrap) lcEls.macdPriceWrap.classList.toggle("hidden", metric !== "macd");
@@ -18130,6 +19469,13 @@ function syncLcComboLegend() {
   if (lcEls.peLegendWrap) lcEls.peLegendWrap.classList.toggle("hidden", metric !== "pe");
   if (lcEls.fundflowLegendWrap) lcEls.fundflowLegendWrap.classList.toggle("hidden", metric !== "fundflow");
   if (lcEls.marginLegendWrap) lcEls.marginLegendWrap.classList.toggle("hidden", metric !== "margin");
+  if (lcEls.adxLegendWrap) lcEls.adxLegendWrap.classList.toggle("hidden", metric !== "adx");
+  if (lcEls.kdjLegendWrap) lcEls.kdjLegendWrap.classList.toggle("hidden", metric !== "kdj");
+  if (lcEls.rsiLegendWrap) lcEls.rsiLegendWrap.classList.toggle("hidden", metric !== "rsi");
+  if (lcEls.cciLegendWrap) lcEls.cciLegendWrap.classList.toggle("hidden", metric !== "cci");
+  if (lcEls.natrLegendWrap) lcEls.natrLegendWrap.classList.toggle("hidden", metric !== "natr");
+  if (lcEls.adlLegendWrap) lcEls.adlLegendWrap.classList.toggle("hidden", metric !== "adl");
+  if (lcEls.cmfLegendWrap) lcEls.cmfLegendWrap.classList.toggle("hidden", metric !== "cmf");
 }
 
 function readLcMacdParamsFromUi() {
@@ -18576,6 +19922,531 @@ async function refreshLcMacd({ force = false } = {}) {
   }
 }
 
+async function refreshLcAdx({ force = false } = {}) {
+  if (lcComboMetricState !== "adx") return null;
+  const stock = String(code || "").trim();
+  const all = lcChartState.allItems || [];
+  if (!stock || !all.length) {
+    clearLcAdxState();
+    renderLcChart();
+    return null;
+  }
+  const beg = String(all[0]?.time || "").slice(0, 10);
+  const end = String(all[all.length - 1]?.time || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(beg) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    lcAdxState.error = "日K日期无效";
+    renderLcChart();
+    return null;
+  }
+
+  const period = LC_ADX_PERIOD;
+  lcAdxState.period = period;
+  const key = lcAdxCacheKey(stock, beg, end, period);
+  if (lcAdxState.loading && lcAdxState.key === key && !force) {
+    return lcAdxState.items || null;
+  }
+  if (!force && key === lcAdxState.key && (lcAdxState.items || []).length) {
+    renderLcChart();
+    return lcAdxState.items;
+  }
+
+  abortLcAdx();
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  lcAdxState.abort = ac;
+  const gen = ++lcAdxState.gen;
+  lcAdxState.key = key;
+  lcAdxState.beg = beg;
+  lcAdxState.end = end;
+  lcAdxState.loading = true;
+  lcAdxState.error = "";
+  renderLcChart();
+
+  try {
+    const qs = new URLSearchParams({
+      code: stock,
+      beg,
+      end,
+      period: String(period),
+      adjust: "qfq",
+    });
+    const json = await api(`/api/stocks/line-adx?${qs.toString()}`, {
+      signal: ac?.signal,
+    });
+    if (gen !== lcAdxState.gen) return null;
+    const rows = Array.isArray(json?.data?.items) ? json.data.items : [];
+    lcAdxState.items = rows.map((row) => ({
+      ...row,
+      time: String(row?.date || row?.time || "").slice(0, 10),
+    }));
+    lcAdxState.error = "";
+    return lcAdxState.items;
+  } catch (err) {
+    if (err?.name === "AbortError") return null;
+    if (gen !== lcAdxState.gen) return null;
+    lcAdxState.items = [];
+    lcAdxState.key = "";
+    lcAdxState.error = err?.message || String(err) || "ADX 加载失败";
+    return null;
+  } finally {
+    if (gen === lcAdxState.gen) {
+      lcAdxState.loading = false;
+      if (lcAdxState.abort === ac) lcAdxState.abort = null;
+      renderLcChart();
+      hideLcHoverCard();
+    }
+  }
+}
+
+async function refreshLcKdj({ force = false } = {}) {
+  if (lcComboMetricState !== "kdj") return null;
+  const stock = String(code || "").trim();
+  const all = lcChartState.allItems || [];
+  if (!stock || !all.length) {
+    clearLcKdjState();
+    renderLcChart();
+    return null;
+  }
+  const beg = String(all[0]?.time || "").slice(0, 10);
+  const end = String(all[all.length - 1]?.time || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(beg) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    lcKdjState.error = "日K日期无效";
+    renderLcChart();
+    return null;
+  }
+
+  const n = LC_KDJ_N;
+  const m1 = LC_KDJ_M1;
+  const m2 = LC_KDJ_M2;
+  const key = lcKdjCacheKey(stock, beg, end, n, m1, m2);
+  if (lcKdjState.loading && lcKdjState.key === key && !force) {
+    return lcKdjState.items || null;
+  }
+  if (!force && key === lcKdjState.key && (lcKdjState.items || []).length) {
+    renderLcChart();
+    return lcKdjState.items;
+  }
+
+  abortLcKdj();
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  lcKdjState.abort = ac;
+  const gen = ++lcKdjState.gen;
+  lcKdjState.key = key;
+  lcKdjState.beg = beg;
+  lcKdjState.end = end;
+  lcKdjState.loading = true;
+  lcKdjState.error = "";
+  renderLcChart();
+
+  try {
+    const qs = new URLSearchParams({
+      code: stock,
+      beg,
+      end,
+      n: String(n),
+      m1: String(m1),
+      m2: String(m2),
+      adjust: "qfq",
+    });
+    const json = await api(`/api/stocks/line-kdj?${qs.toString()}`, {
+      signal: ac?.signal,
+    });
+    if (gen !== lcKdjState.gen) return null;
+    const rows = Array.isArray(json?.data?.items) ? json.data.items : [];
+    lcKdjState.items = rows.map((row) => ({
+      ...row,
+      time: String(row?.date || row?.time || "").slice(0, 10),
+    }));
+    lcKdjState.error = "";
+    return lcKdjState.items;
+  } catch (err) {
+    if (err?.name === "AbortError") return null;
+    if (gen !== lcKdjState.gen) return null;
+    lcKdjState.items = [];
+    lcKdjState.key = "";
+    lcKdjState.error = err?.message || String(err) || "KDJ 加载失败";
+    return null;
+  } finally {
+    if (gen === lcKdjState.gen) {
+      lcKdjState.loading = false;
+      if (lcKdjState.abort === ac) lcKdjState.abort = null;
+      renderLcChart();
+      hideLcHoverCard();
+    }
+  }
+}
+
+async function refreshLcRsi({ force = false } = {}) {
+  if (lcComboMetricState !== "rsi") return null;
+  const stock = String(code || "").trim();
+  const all = lcChartState.allItems || [];
+  if (!stock || !all.length) {
+    clearLcRsiState();
+    renderLcChart();
+    return null;
+  }
+  const beg = String(all[0]?.time || "").slice(0, 10);
+  const end = String(all[all.length - 1]?.time || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(beg) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    lcRsiState.error = "日K日期无效";
+    renderLcChart();
+    return null;
+  }
+
+  const period = LC_RSI_PERIOD;
+  lcRsiState.period = period;
+  const key = lcRsiCacheKey(stock, beg, end, period);
+  if (lcRsiState.loading && lcRsiState.key === key && !force) {
+    return lcRsiState.items || null;
+  }
+  if (!force && key === lcRsiState.key && (lcRsiState.items || []).length) {
+    renderLcChart();
+    return lcRsiState.items;
+  }
+
+  abortLcRsi();
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  lcRsiState.abort = ac;
+  const gen = ++lcRsiState.gen;
+  lcRsiState.key = key;
+  lcRsiState.beg = beg;
+  lcRsiState.end = end;
+  lcRsiState.loading = true;
+  lcRsiState.error = "";
+  renderLcChart();
+
+  try {
+    const qs = new URLSearchParams({
+      code: stock,
+      beg,
+      end,
+      period: String(period),
+      adjust: "qfq",
+    });
+    const json = await api(`/api/stocks/line-rsi?${qs.toString()}`, {
+      signal: ac?.signal,
+    });
+    if (gen !== lcRsiState.gen) return null;
+    const rows = Array.isArray(json?.data?.items) ? json.data.items : [];
+    lcRsiState.items = rows.map((row) => ({
+      ...row,
+      time: String(row?.date || row?.time || "").slice(0, 10),
+    }));
+    lcRsiState.error = "";
+    return lcRsiState.items;
+  } catch (err) {
+    if (err?.name === "AbortError") return null;
+    if (gen !== lcRsiState.gen) return null;
+    lcRsiState.items = [];
+    lcRsiState.key = "";
+    lcRsiState.error = err?.message || String(err) || "RSI 加载失败";
+    return null;
+  } finally {
+    if (gen === lcRsiState.gen) {
+      lcRsiState.loading = false;
+      if (lcRsiState.abort === ac) lcRsiState.abort = null;
+      renderLcChart();
+      hideLcHoverCard();
+    }
+  }
+}
+
+async function refreshLcCci({ force = false } = {}) {
+  if (lcComboMetricState !== "cci") return null;
+  const stock = String(code || "").trim();
+  const all = lcChartState.allItems || [];
+  if (!stock || !all.length) {
+    clearLcCciState();
+    renderLcChart();
+    return null;
+  }
+  const beg = String(all[0]?.time || "").slice(0, 10);
+  const end = String(all[all.length - 1]?.time || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(beg) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    lcCciState.error = "日K日期无效";
+    renderLcChart();
+    return null;
+  }
+
+  const period = LC_CCI_PERIOD;
+  lcCciState.period = period;
+  const key = lcCciCacheKey(stock, beg, end, period);
+  if (lcCciState.loading && lcCciState.key === key && !force) {
+    return lcCciState.items || null;
+  }
+  if (!force && key === lcCciState.key && (lcCciState.items || []).length) {
+    renderLcChart();
+    return lcCciState.items;
+  }
+
+  abortLcCci();
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  lcCciState.abort = ac;
+  const gen = ++lcCciState.gen;
+  lcCciState.key = key;
+  lcCciState.beg = beg;
+  lcCciState.end = end;
+  lcCciState.loading = true;
+  lcCciState.error = "";
+  renderLcChart();
+
+  try {
+    const qs = new URLSearchParams({
+      code: stock,
+      beg,
+      end,
+      period: String(period),
+      adjust: "qfq",
+    });
+    const json = await api(`/api/stocks/line-cci?${qs.toString()}`, {
+      signal: ac?.signal,
+    });
+    if (gen !== lcCciState.gen) return null;
+    const rows = Array.isArray(json?.data?.items) ? json.data.items : [];
+    lcCciState.items = rows.map((row) => ({
+      ...row,
+      time: String(row?.date || row?.time || "").slice(0, 10),
+    }));
+    lcCciState.error = "";
+    return lcCciState.items;
+  } catch (err) {
+    if (err?.name === "AbortError") return null;
+    if (gen !== lcCciState.gen) return null;
+    lcCciState.items = [];
+    lcCciState.key = "";
+    lcCciState.error = err?.message || String(err) || "CCI 加载失败";
+    return null;
+  } finally {
+    if (gen === lcCciState.gen) {
+      lcCciState.loading = false;
+      if (lcCciState.abort === ac) lcCciState.abort = null;
+      renderLcChart();
+      hideLcHoverCard();
+    }
+  }
+}
+
+async function refreshLcNatr({ force = false } = {}) {
+  if (lcComboMetricState !== "natr") return null;
+  const stock = String(code || "").trim();
+  const all = lcChartState.allItems || [];
+  if (!stock || !all.length) {
+    clearLcNatrState();
+    renderLcChart();
+    return null;
+  }
+  const beg = String(all[0]?.time || "").slice(0, 10);
+  const end = String(all[all.length - 1]?.time || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(beg) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    lcNatrState.error = "日K日期无效";
+    renderLcChart();
+    return null;
+  }
+
+  const period = LC_NATR_PERIOD;
+  lcNatrState.period = period;
+  const key = lcNatrCacheKey(stock, beg, end, period);
+  if (lcNatrState.loading && lcNatrState.key === key && !force) {
+    return lcNatrState.items || null;
+  }
+  if (!force && key === lcNatrState.key && (lcNatrState.items || []).length) {
+    renderLcChart();
+    return lcNatrState.items;
+  }
+
+  abortLcNatr();
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  lcNatrState.abort = ac;
+  const gen = ++lcNatrState.gen;
+  lcNatrState.key = key;
+  lcNatrState.beg = beg;
+  lcNatrState.end = end;
+  lcNatrState.loading = true;
+  lcNatrState.error = "";
+  renderLcChart();
+
+  try {
+    const qs = new URLSearchParams({
+      code: stock,
+      beg,
+      end,
+      period: String(period),
+      adjust: "qfq",
+    });
+    const json = await api(`/api/stocks/line-natr?${qs.toString()}`, {
+      signal: ac?.signal,
+    });
+    if (gen !== lcNatrState.gen) return null;
+    const rows = Array.isArray(json?.data?.items) ? json.data.items : [];
+    lcNatrState.items = rows.map((row) => ({
+      ...row,
+      time: String(row?.date || row?.time || "").slice(0, 10),
+    }));
+    lcNatrState.error = "";
+    return lcNatrState.items;
+  } catch (err) {
+    if (err?.name === "AbortError") return null;
+    if (gen !== lcNatrState.gen) return null;
+    lcNatrState.items = [];
+    lcNatrState.key = "";
+    lcNatrState.error = err?.message || String(err) || "NATR 加载失败";
+    return null;
+  } finally {
+    if (gen === lcNatrState.gen) {
+      lcNatrState.loading = false;
+      if (lcNatrState.abort === ac) lcNatrState.abort = null;
+      renderLcChart();
+      hideLcHoverCard();
+    }
+  }
+}
+
+async function refreshLcAdl({ force = false } = {}) {
+  if (lcComboMetricState !== "adl") return null;
+  const stock = String(code || "").trim();
+  const all = lcChartState.allItems || [];
+  if (!stock || !all.length) {
+    clearLcAdlState();
+    renderLcChart();
+    return null;
+  }
+  const beg = String(all[0]?.time || "").slice(0, 10);
+  const end = String(all[all.length - 1]?.time || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(beg) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    lcAdlState.error = "日K日期无效";
+    renderLcChart();
+    return null;
+  }
+
+  const key = lcAdlCacheKey(stock, beg, end);
+  if (lcAdlState.loading && lcAdlState.key === key && !force) {
+    return lcAdlState.items || null;
+  }
+  if (!force && key === lcAdlState.key && (lcAdlState.items || []).length) {
+    renderLcChart();
+    return lcAdlState.items;
+  }
+
+  abortLcAdl();
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  lcAdlState.abort = ac;
+  const gen = ++lcAdlState.gen;
+  lcAdlState.key = key;
+  lcAdlState.beg = beg;
+  lcAdlState.end = end;
+  lcAdlState.loading = true;
+  lcAdlState.error = "";
+  renderLcChart();
+
+  try {
+    const qs = new URLSearchParams({
+      code: stock,
+      beg,
+      end,
+      adjust: "qfq",
+    });
+    const json = await api(`/api/stocks/line-adl?${qs.toString()}`, {
+      signal: ac?.signal,
+    });
+    if (gen !== lcAdlState.gen) return null;
+    const rows = Array.isArray(json?.data?.items) ? json.data.items : [];
+    lcAdlState.items = rows.map((row) => ({
+      ...row,
+      time: String(row?.date || row?.time || "").slice(0, 10),
+    }));
+    lcAdlState.error = "";
+    return lcAdlState.items;
+  } catch (err) {
+    if (err?.name === "AbortError") return null;
+    if (gen !== lcAdlState.gen) return null;
+    lcAdlState.items = [];
+    lcAdlState.key = "";
+    lcAdlState.error = err?.message || String(err) || "ADL 加载失败";
+    return null;
+  } finally {
+    if (gen === lcAdlState.gen) {
+      lcAdlState.loading = false;
+      if (lcAdlState.abort === ac) lcAdlState.abort = null;
+      renderLcChart();
+      hideLcHoverCard();
+    }
+  }
+}
+
+async function refreshLcCmf({ force = false } = {}) {
+  if (lcComboMetricState !== "cmf") return null;
+  const stock = String(code || "").trim();
+  const all = lcChartState.allItems || [];
+  if (!stock || !all.length) {
+    clearLcCmfState();
+    renderLcChart();
+    return null;
+  }
+  const beg = String(all[0]?.time || "").slice(0, 10);
+  const end = String(all[all.length - 1]?.time || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(beg) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) {
+    lcCmfState.error = "日K日期无效";
+    renderLcChart();
+    return null;
+  }
+
+  const period = LC_CMF_PERIOD;
+  lcCmfState.period = period;
+  const key = lcCmfCacheKey(stock, beg, end, period);
+  if (lcCmfState.loading && lcCmfState.key === key && !force) {
+    return lcCmfState.items || null;
+  }
+  if (!force && key === lcCmfState.key && (lcCmfState.items || []).length) {
+    renderLcChart();
+    return lcCmfState.items;
+  }
+
+  abortLcCmf();
+  const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
+  lcCmfState.abort = ac;
+  const gen = ++lcCmfState.gen;
+  lcCmfState.key = key;
+  lcCmfState.beg = beg;
+  lcCmfState.end = end;
+  lcCmfState.loading = true;
+  lcCmfState.error = "";
+  renderLcChart();
+
+  try {
+    const qs = new URLSearchParams({
+      code: stock,
+      beg,
+      end,
+      period: String(period),
+      adjust: "qfq",
+    });
+    const json = await api(`/api/stocks/line-cmf?${qs.toString()}`, {
+      signal: ac?.signal,
+    });
+    if (gen !== lcCmfState.gen) return null;
+    const rows = Array.isArray(json?.data?.items) ? json.data.items : [];
+    lcCmfState.items = rows.map((row) => ({
+      ...row,
+      time: String(row?.date || row?.time || "").slice(0, 10),
+    }));
+    lcCmfState.error = "";
+    return lcCmfState.items;
+  } catch (err) {
+    if (err?.name === "AbortError") return null;
+    if (gen !== lcCmfState.gen) return null;
+    lcCmfState.items = [];
+    lcCmfState.key = "";
+    lcCmfState.error = err?.message || String(err) || "CMF 加载失败";
+    return null;
+  } finally {
+    if (gen === lcCmfState.gen) {
+      lcCmfState.loading = false;
+      if (lcCmfState.abort === ac) lcCmfState.abort = null;
+      renderLcChart();
+      hideLcHoverCard();
+    }
+  }
+}
+
 function drawMacdPane(ctx, layout, items, colors, hoverIndex) {
   const n = items.length;
   if (!n) return false;
@@ -18732,6 +20603,100 @@ function macdHoverRows(hit, row, { histLabel = "MACD" } = {}) {
     const n = Number(hit.macd);
     const cls = n > 0 ? "change-up" : n < 0 ? "change-down" : "";
     rows.push(row(histLabel, `<span class="${cls}">${escapeHtml(fmtMacdNum(n))}</span>`));
+  }
+  return rows;
+}
+
+function adxHoverRows(hit, row) {
+  if (!hit) return [];
+  const rows = [];
+  for (const [key, label] of [
+    ["adx", "ADX"],
+    ["plus_di", "+DI"],
+    ["minus_di", "-DI"],
+  ]) {
+    const v = Number(hit[key]);
+    if (!Number.isFinite(v)) continue;
+    rows.push(
+      row(label, `<span style="color:${TECH_LINE_COLORS[key]}">${escapeHtml(technicalFmtNum(v))}</span>`)
+    );
+  }
+  return rows;
+}
+
+function kdjHoverRows(hit, row) {
+  if (!hit) return [];
+  const rows = [];
+  for (const [key, label] of [
+    ["k", "K"],
+    ["d", "D"],
+    ["j", "J"],
+  ]) {
+    const v = Number(hit[key]);
+    if (!Number.isFinite(v)) continue;
+    rows.push(
+      row(label, `<span style="color:${TECH_LINE_COLORS[key]}">${escapeHtml(technicalFmtNum(v))}</span>`)
+    );
+  }
+  return rows;
+}
+
+function rsiHoverRows(hit, row) {
+  if (!hit) return [];
+  const rows = [];
+  const v = Number(hit.rsi);
+  if (Number.isFinite(v)) {
+    rows.push(
+      row("RSI", `<span style="color:${TECH_LINE_COLORS.rsi}">${escapeHtml(technicalFmtNum(v))}</span>`)
+    );
+  }
+  return rows;
+}
+
+function cciHoverRows(hit, row) {
+  if (!hit) return [];
+  const rows = [];
+  const v = Number(hit.cci);
+  if (Number.isFinite(v)) {
+    rows.push(
+      row("CCI", `<span style="color:${TECH_LINE_COLORS.cci}">${escapeHtml(technicalFmtNum(v))}</span>`)
+    );
+  }
+  return rows;
+}
+
+function natrHoverRows(hit, row) {
+  if (!hit) return [];
+  const rows = [];
+  const v = Number(hit.natr);
+  if (Number.isFinite(v)) {
+    rows.push(
+      row("NATR", `<span style="color:${TECH_LINE_COLORS.natr}">${escapeHtml(technicalFmtNum(v))}</span>`)
+    );
+  }
+  return rows;
+}
+
+function adlHoverRows(hit, row) {
+  if (!hit) return [];
+  const rows = [];
+  const v = Number(hit.adl);
+  if (Number.isFinite(v)) {
+    rows.push(
+      row("ADL", `<span style="color:${TECH_LINE_COLORS.adl}">${escapeHtml(technicalFmtNum(v))}</span>`)
+    );
+  }
+  return rows;
+}
+
+function cmfHoverRows(hit, row) {
+  if (!hit) return [];
+  const rows = [];
+  const v = Number(hit.cmf);
+  if (Number.isFinite(v)) {
+    rows.push(
+      row("CMF", `<span style="color:${TECH_LINE_COLORS.cmf}">${escapeHtml(technicalFmtNum(v))}</span>`)
+    );
   }
   return rows;
 }
@@ -20367,6 +22332,13 @@ function zoomLcChartViewport(anchorRatio, factor, { render = true } = {}) {
           void refreshLcSar();
           void refreshLcBoll();
           if (lcComboMetricState === "compare") await refreshLcComparePane();
+          else if (lcComboMetricState === "adx") await refreshLcAdx();
+          else if (lcComboMetricState === "kdj") await refreshLcKdj();
+          else if (lcComboMetricState === "rsi") await refreshLcRsi();
+          else if (lcComboMetricState === "cci") await refreshLcCci();
+          else if (lcComboMetricState === "natr") await refreshLcNatr();
+          else if (lcComboMetricState === "adl") await refreshLcAdl();
+          else if (lcComboMetricState === "cmf") await refreshLcCmf();
           else if (isLcMacdFamily()) await refreshLcMacd();
           else renderLcChart();
         }
@@ -20427,6 +22399,48 @@ async function loadOlderLcKline() {
       if (lcComboMetricState === "compare") {
         try {
           await refreshLcComparePane();
+        } catch {
+          renderLcChart();
+        }
+      } else if (lcComboMetricState === "adx") {
+        try {
+          await refreshLcAdx();
+        } catch {
+          renderLcChart();
+        }
+      } else if (lcComboMetricState === "kdj") {
+        try {
+          await refreshLcKdj();
+        } catch {
+          renderLcChart();
+        }
+      } else if (lcComboMetricState === "rsi") {
+        try {
+          await refreshLcRsi();
+        } catch {
+          renderLcChart();
+        }
+      } else if (lcComboMetricState === "cci") {
+        try {
+          await refreshLcCci();
+        } catch {
+          renderLcChart();
+        }
+      } else if (lcComboMetricState === "natr") {
+        try {
+          await refreshLcNatr();
+        } catch {
+          renderLcChart();
+        }
+      } else if (lcComboMetricState === "adl") {
+        try {
+          await refreshLcAdl();
+        } catch {
+          renderLcChart();
+        }
+      } else if (lcComboMetricState === "cmf") {
+        try {
+          await refreshLcCmf();
         } catch {
           renderLcChart();
         }
@@ -20875,11 +22889,22 @@ function syncLcIndexCanvasAspect() {
 
   const metric = lcComboMetricState;
   const fundflow =
+    metric === "none" ||
     metric === "fundflow" ||
     metric === "margin" ||
     metric === "compare" ||
+    metric === "adx" ||
+    metric === "kdj" ||
+    metric === "rsi" ||
+    metric === "cci" ||
+    metric === "natr" ||
+    metric === "adl" ||
+    metric === "cmf" ||
     isLcMacdFamily(metric);
-  const dayLayout = chartLayout(dw, dh, { combo: true, fundflow });
+  const dayLayout = chartLayout(dw, dh, {
+    combo: metric === "none" || lcComboEnabled(metric),
+    fundflow,
+  });
   // 日K：画布顶≈表头底 → 成交量底；指数非 combo 时成交量底 = h - pad.bottom
   const daySpan = dayLayout.volume.y + dayLayout.volume.h;
   const padBottom = Number(dayLayout.pad?.bottom) || 22;
@@ -20959,15 +22984,18 @@ function fillLcIndexHoverCard(absIndex) {
   const card = lcEls.indexChartHoverCard;
   if (!card) return;
   const stockAll = lcChartState.allItems || [];
-  if (absIndex == null || absIndex < 0 || absIndex >= stockAll.length) {
-    card.classList.add("hidden");
-    card.setAttribute("aria-hidden", "true");
-    card.innerHTML = "";
-    return;
+  let idx = Number.isFinite(Number(absIndex))
+    ? Math.min(stockAll.length - 1, Math.max(0, Number(absIndex)))
+    : stockAll.length - 1;
+  let day = "";
+  let hit = null;
+  while (idx >= 0) {
+    day = lcIndexDay(stockAll[idx]?.time);
+    hit = day ? lcIndexState.byDate.get(day) : null;
+    if (hit && Number.isFinite(Number(hit.close))) break;
+    idx -= 1;
   }
-  const day = lcIndexDay(stockAll[absIndex]?.time);
-  const hit = day ? lcIndexState.byDate.get(day) : null;
-  if (!hit || !Number.isFinite(Number(hit.close))) {
+  if (!day || !hit || !Number.isFinite(Number(hit.close))) {
     card.classList.add("hidden");
     card.setAttribute("aria-hidden", "true");
     card.innerHTML = "";
@@ -20976,8 +23004,8 @@ function fillLcIndexHoverCard(absIndex) {
   const row = (label, valueHtml, valueCls = "") =>
     `<span class="chart-hover-item"><span class="k">${escapeHtml(label)}</span><span class="v ${valueCls}">${valueHtml}</span></span>`;
   let pct = Number(hit.pct_chg);
-  if (!Number.isFinite(pct) && absIndex > 0) {
-    const prevDay = lcIndexDay(stockAll[absIndex - 1]?.time);
+  if (!Number.isFinite(pct) && idx > 0) {
+    const prevDay = lcIndexDay(stockAll[idx - 1]?.time);
     const prev = prevDay ? lcIndexState.byDate.get(prevDay) : null;
     const prevClose = Number(prev?.close);
     const close = Number(hit.close);
@@ -21325,16 +23353,25 @@ function renderLcChart(hoverIndex = null) {
   const fundflow = metric === "fundflow";
   const margin = metric === "margin";
   const compare = metric === "compare";
+  const adx = metric === "adx";
+  const kdj = metric === "kdj";
+  const rsi = metric === "rsi";
+  const cci = metric === "cci";
+  const natr = metric === "natr";
+  const adl = metric === "adl";
+  const cmf = metric === "cmf";
   const macdFamily = isLcMacdFamily(metric);
+  const maGrid = metric === "none";
   const layout = chartLayout(cssW, cssH, {
-    combo: true,
-    fundflow: fundflow || margin || compare || macdFamily,
+    combo: maGrid || lcComboEnabled(metric),
+    fundflow: maGrid || fundflow || margin || compare || adx || kdj || rsi || cci || natr || adl || cmf || macdFamily,
   });
   const maBundle = filterLcMaBundle(
     getKlineMaBundle(
       lcChartState.allItems,
       lcChartState.viewStart,
-      Number(lcChartState.viewSize) || items.length
+      Number(lcChartState.viewSize) || items.length,
+      LC_KLINE_MA_LINES
     )
   );
   const sarAligned = visibleLcSarItems(items);
@@ -21347,7 +23384,7 @@ function renderLcChart(hoverIndex = null) {
     colors,
     hoverIndex,
     maBundle,
-    chartState.extrema,
+    chartState.extremaEnabled ? chartState.extrema : [],
     visibleLcSectionSegments(),
     sarAligned,
     bollAligned
@@ -21355,6 +23392,20 @@ function renderLcChart(hoverIndex = null) {
   drawLcRangePick(ctx, layout, items);
   scheduleExtremaForVisible();
   scheduleLcSections();
+  if (maGrid && layout.pe) {
+    const viewSize = Number(lcChartState.viewSize) || items.length;
+    drawTechMaGrid(
+      ctx,
+      { x: 0, y: layout.pe.y, w: cssW, h: layout.pe.h },
+      items,
+      { start: lcChartState.viewStart, size: viewSize },
+      maBundle.full,
+      colors,
+      hoverIndex,
+      layout
+    );
+    return;
+  }
   if (!layout.pe) {
     return;
   }
@@ -21382,6 +23433,119 @@ function renderLcChart(hoverIndex = null) {
         lcMacdState.loading
           ? `${macdLabel} 加载中…`
           : lcMacdState.error || `暂无 ${macdLabel}`,
+        metricColors
+      );
+    }
+    return;
+  }
+  if (adx) {
+    const adxItems = alignMetricsToKline(items, lcAdxState.items);
+    const painted = drawTechLinePane(ctx, metricPane, adxItems, metricColors, hoverIndex, {
+      keys: LC_ADX_KEYS,
+      levels: LC_ADX_LEVELS,
+    });
+    if (!painted) {
+      drawPaneCenterLabel(
+        ctx,
+        layout.pe,
+        lcAdxState.loading ? "ADX 加载中…" : lcAdxState.error || "暂无 ADX",
+        metricColors
+      );
+    }
+    return;
+  }
+  if (kdj) {
+    const kdjItems = alignMetricsToKline(items, lcKdjState.items);
+    const painted = drawTechLinePane(ctx, metricPane, kdjItems, metricColors, hoverIndex, {
+      keys: LC_KDJ_KEYS,
+      levels: LC_KDJ_LEVELS,
+    });
+    if (!painted) {
+      drawPaneCenterLabel(
+        ctx,
+        layout.pe,
+        lcKdjState.loading ? "KDJ 加载中…" : lcKdjState.error || "暂无 KDJ",
+        metricColors
+      );
+    }
+    return;
+  }
+  if (rsi) {
+    const rsiItems = alignMetricsToKline(items, lcRsiState.items);
+    const painted = drawTechLinePane(ctx, metricPane, rsiItems, metricColors, hoverIndex, {
+      keys: LC_RSI_KEYS,
+      levels: LC_RSI_LEVELS,
+      fixedMin: LC_RSI_MIN,
+      fixedMax: LC_RSI_MAX,
+    });
+    if (!painted) {
+      drawPaneCenterLabel(
+        ctx,
+        layout.pe,
+        lcRsiState.loading ? "RSI 加载中…" : lcRsiState.error || "暂无 RSI",
+        metricColors
+      );
+    }
+    return;
+  }
+  if (cci) {
+    const cciItems = alignMetricsToKline(items, lcCciState.items);
+    const painted = drawTechLinePane(ctx, metricPane, cciItems, metricColors, hoverIndex, {
+      keys: LC_CCI_KEYS,
+      levels: LC_CCI_LEVELS,
+    });
+    if (!painted) {
+      drawPaneCenterLabel(
+        ctx,
+        layout.pe,
+        lcCciState.loading ? "CCI 加载中…" : lcCciState.error || "暂无 CCI",
+        metricColors
+      );
+    }
+    return;
+  }
+  if (natr) {
+    const natrItems = alignMetricsToKline(items, lcNatrState.items);
+    const painted = drawTechLinePane(ctx, metricPane, natrItems, metricColors, hoverIndex, {
+      keys: LC_NATR_KEYS,
+    });
+    if (!painted) {
+      drawPaneCenterLabel(
+        ctx,
+        layout.pe,
+        lcNatrState.loading ? "NATR 加载中…" : lcNatrState.error || "暂无 NATR",
+        metricColors
+      );
+    }
+    return;
+  }
+  if (adl) {
+    const adlItems = alignMetricsToKline(items, lcAdlState.items);
+    const painted = drawTechLinePane(ctx, metricPane, adlItems, metricColors, hoverIndex, {
+      keys: LC_ADL_KEYS,
+    });
+    if (!painted) {
+      drawPaneCenterLabel(
+        ctx,
+        layout.pe,
+        lcAdlState.loading ? "ADL 加载中…" : lcAdlState.error || "暂无 ADL",
+        metricColors
+      );
+    }
+    return;
+  }
+  if (cmf) {
+    const cmfItems = alignMetricsToKline(items, lcCmfState.items);
+    const painted = drawTechLinePane(ctx, metricPane, cmfItems, metricColors, hoverIndex, {
+      keys: LC_CMF_KEYS,
+      levels: LC_CMF_LEVELS,
+      centerZero: true,
+    });
+    if (!painted) {
+      drawPaneCenterLabel(
+        ctx,
+        layout.pe,
+        lcCmfState.loading ? "CMF 加载中…" : lcCmfState.error || "暂无 CMF",
         metricColors
       );
     }
@@ -21486,9 +23650,10 @@ function fillLcKlineQuoteCard(absIndex) {
   const { full: maFull } = getKlineMaBundle(
     lcChartState.allItems,
     lcChartState.viewStart,
-    lcChartState.viewSize
+    lcChartState.viewSize,
+    LC_KLINE_MA_LINES
   );
-  const maRows = KLINE_MA_LINES.map((line) => {
+  const maRows = LC_KLINE_MA_LINES.map((line) => {
     if (!lcMaState.visible.has(line.key)) return "";
     const v = maPoint(maFull[line.key] || [], absIndex);
     if (v == null) return "";
@@ -21521,6 +23686,27 @@ function fillLcKlineQuoteCard(absIndex) {
     const hit = window.LineCompare?.paneAtDate?.(d.time);
     if (hit) auxRows.push(...compareHoverRows(hit, row));
     auxRows.push(...undulateHoverRows(d.time, row));
+  } else if (lcComboMetricState === "adx") {
+    const hit = alignMetricsToKline([d], lcAdxState.items)[0];
+    if (hit) auxRows.push(...adxHoverRows(hit, row));
+  } else if (lcComboMetricState === "kdj") {
+    const hit = alignMetricsToKline([d], lcKdjState.items)[0];
+    if (hit) auxRows.push(...kdjHoverRows(hit, row));
+  } else if (lcComboMetricState === "rsi") {
+    const hit = alignMetricsToKline([d], lcRsiState.items)[0];
+    if (hit) auxRows.push(...rsiHoverRows(hit, row));
+  } else if (lcComboMetricState === "cci") {
+    const hit = alignMetricsToKline([d], lcCciState.items)[0];
+    if (hit) auxRows.push(...cciHoverRows(hit, row));
+  } else if (lcComboMetricState === "natr") {
+    const hit = alignMetricsToKline([d], lcNatrState.items)[0];
+    if (hit) auxRows.push(...natrHoverRows(hit, row));
+  } else if (lcComboMetricState === "adl") {
+    const hit = alignMetricsToKline([d], lcAdlState.items)[0];
+    if (hit) auxRows.push(...adlHoverRows(hit, row));
+  } else if (lcComboMetricState === "cmf") {
+    const hit = alignMetricsToKline([d], lcCmfState.items)[0];
+    if (hit) auxRows.push(...cmfHoverRows(hit, row));
   } else if (isLcMacdFamily()) {
     const hit = alignMetricsToKline([d], lcMacdState.items)[0];
     if (hit) {
@@ -21528,7 +23714,7 @@ function fillLcKlineQuoteCard(absIndex) {
         ...macdHoverRows(hit, row, { histLabel: lcMacdFamilyLabel() })
       );
     }
-  } else {
+  } else if (lcComboMetricState === "pe") {
     const peRow = alignMetricsToKline([d], peState.allItems)[0];
     if (peRow) auxRows.push(...peHoverRows(peRow, row));
   }
@@ -21569,7 +23755,9 @@ function pointerLcIndex(evt) {
   if (!canvas || !wrap || !items.length) return null;
   const rect = canvas.getBoundingClientRect();
   const x = evt.clientX - rect.left;
-  const layout = chartLayout(rect.width, rect.height, { combo: true });
+  const layout = chartLayout(rect.width, rect.height, {
+    combo: lcComboMetricState === "none" || lcComboEnabled(),
+  });
   if (x < layout.price.x || x > layout.price.x + layout.price.w) return null;
   const t = (x - layout.price.x) / layout.price.w;
   return Math.min(items.length - 1, Math.max(0, Math.floor(t * items.length)));
@@ -21587,10 +23775,10 @@ function panLcChartByPixels(dx, canvasWidth) {
   return true;
 }
 
-function applyLcComboMetric(metric) {
+function applyLcComboMetric(metric, { force = false } = {}) {
   if (
-    !["pe", "fundflow", "margin", "compare", "macd"].includes(metric) ||
-    metric === lcComboMetricState
+    !["none", "pe", "fundflow", "margin", "compare", "macd", "adx", "kdj", "rsi", "cci", "natr", "adl", "cmf"].includes(metric) ||
+    (!force && metric === lcComboMetricState)
   ) {
     return;
   }
@@ -21598,6 +23786,7 @@ function applyLcComboMetric(metric) {
   if (lcEls.comboMetricSelect && lcEls.comboMetricSelect.value !== metric) {
     lcEls.comboMetricSelect.value = metric;
   }
+  syncLcCategoryUi();
   syncLcComboLegend();
   if (metric === "fundflow" && !fundflowState.loading && !(fundflowState.allItems || []).length) {
     void loadFundflowChart();
@@ -21605,6 +23794,27 @@ function applyLcComboMetric(metric) {
     void loadMarginChart();
   } else if (metric === "compare") {
     void refreshLcComparePane();
+    return;
+  } else if (metric === "adx") {
+    void refreshLcAdx();
+    return;
+  } else if (metric === "kdj") {
+    void refreshLcKdj();
+    return;
+  } else if (metric === "rsi") {
+    void refreshLcRsi();
+    return;
+  } else if (metric === "cci") {
+    void refreshLcCci();
+    return;
+  } else if (metric === "natr") {
+    void refreshLcNatr();
+    return;
+  } else if (metric === "adl") {
+    void refreshLcAdl();
+    return;
+  } else if (metric === "cmf") {
+    void refreshLcCmf();
     return;
   } else if (isLcMacdFamily(metric)) {
     void refreshLcMacd();
@@ -21661,6 +23871,13 @@ async function loadLcChart({ force = false } = {}) {
       lcSarState.loading = false;
       abortLcBoll();
       clearLcBollState();
+      clearLcAdxState();
+      clearLcKdjState();
+      clearLcRsiState();
+      clearLcCciState();
+      clearLcNatrState();
+      clearLcAdlState();
+      clearLcCmfState();
       setLcChartSource("");
       setLcChartStatus("暂无走势数据", { empty: true });
       hideLcHoverCard();
@@ -21678,6 +23895,20 @@ async function loadLcChart({ force = false } = {}) {
     void refreshLcBoll();
     if (lcComboMetricState === "compare") {
       await refreshLcComparePane();
+    } else if (lcComboMetricState === "adx") {
+      await refreshLcAdx();
+    } else if (lcComboMetricState === "kdj") {
+      await refreshLcKdj();
+    } else if (lcComboMetricState === "rsi") {
+      await refreshLcRsi();
+    } else if (lcComboMetricState === "cci") {
+      await refreshLcCci();
+    } else if (lcComboMetricState === "natr") {
+      await refreshLcNatr();
+    } else if (lcComboMetricState === "adl") {
+      await refreshLcAdl();
+    } else if (lcComboMetricState === "cmf") {
+      await refreshLcCmf();
     } else if (isLcMacdFamily()) {
       await refreshLcMacd();
     } else {
@@ -21691,6 +23922,13 @@ async function loadLcChart({ force = false } = {}) {
     lcSarState.loading = false;
     abortLcBoll();
     clearLcBollState();
+    clearLcAdxState();
+    clearLcKdjState();
+    clearLcRsiState();
+    clearLcCciState();
+    clearLcNatrState();
+    clearLcAdlState();
+    clearLcCmfState();
     resetLcChartViewport([]);
     lcChartState.source = "";
     setLcChartSource("");
@@ -21718,6 +23956,7 @@ function setupLcChart() {
   lcEls.comboMetricSelect?.addEventListener("change", () => {
     applyLcComboMetric(lcEls.comboMetricSelect.value);
   });
+  syncLcCategoryUi();
   lcEls.compareIndexSelect?.addEventListener("change", () => {
     const next = String(lcEls.compareIndexSelect.value || "000001").trim() || "000001";
     window.LineCompare?.setPaneIndex?.(next);
@@ -21770,7 +24009,7 @@ function setupLcChart() {
       input.addEventListener("change", () => {
         const label = input.closest(".fundflow-legend-item");
         const key = label?.getAttribute("data-series");
-        if (!key || !KLINE_MA_LINES.some((line) => line.key === key)) return;
+        if (!key || !LC_KLINE_MA_LINES.some((line) => line.key === key)) return;
         if (input.checked) lcMaState.visible.add(key);
         else lcMaState.visible.delete(key);
         syncLcMaLegendUi();
@@ -21991,7 +24230,7 @@ window.CompanyLcKline = {
     return loadLcChart().then(() => {
       requestAnimationFrame(() => {
         renderLcChart();
-        // loadLcChart 已按当前底部指标 await 过 refreshLcComparePane / refreshLcMacd，
+        // loadLcChart 已按当前底部指标 await 过 refreshLcComparePane / refreshLcMacd / refreshLcAdx / refreshLcKdj / refreshLcRsi / refreshLcCci / refreshLcNatr / refreshLcAdl / refreshLcCmf，
         // 这里不再重复触发，避免同一次进入 K线分析时重复渲染多次
         void refreshLcPvAxes();
         void refreshLcEvaluate();
@@ -22011,6 +24250,27 @@ window.CompanyLcKline = {
     abortLcBoll();
     lcBollState.gen += 1;
     lcBollState.loading = false;
+    abortLcAdx();
+    lcAdxState.gen += 1;
+    lcAdxState.loading = false;
+    abortLcKdj();
+    lcKdjState.gen += 1;
+    lcKdjState.loading = false;
+    abortLcRsi();
+    lcRsiState.gen += 1;
+    lcRsiState.loading = false;
+    abortLcCci();
+    lcCciState.gen += 1;
+    lcCciState.loading = false;
+    abortLcNatr();
+    lcNatrState.gen += 1;
+    lcNatrState.loading = false;
+    abortLcAdl();
+    lcAdlState.gen += 1;
+    lcAdlState.loading = false;
+    abortLcCmf();
+    lcCmfState.gen += 1;
+    lcCmfState.loading = false;
     // 保留 section / range 缓存，来回切换成交分析时不必重建
   },
   sync() {
@@ -23121,6 +25381,24 @@ syncAddGroupBtn();
       scheduleExtremaForVisible();
     });
   }
+  lcEls.extremaToggle?.addEventListener("change", () => {
+    chartState.extremaEnabled = Boolean(lcEls.extremaToggle.checked);
+    chartState.extrema = [];
+    chartState.peakScores = [];
+    chartState.troughScores = [];
+    chartState.extremaRangeBeg = "";
+    chartState.extremaRangeEnd = "";
+    chartState.extremaRangeLayer = 0;
+    chartState.extremaFetching = false;
+    if (lcEls.extremaLayerSelect) lcEls.extremaLayerSelect.disabled = !chartState.extremaEnabled;
+    renderChart();
+    if (lcChartState.visible) {
+      renderLcChart();
+      renderLcPvAxes();
+      void refreshLcEvaluate({ force: true });
+    }
+    scheduleExtremaForVisible();
+  });
   const lcLayerEl = lcEls.extremaLayerSelect;
   if (lcLayerEl) {
     lcLayerEl.addEventListener("change", () => {

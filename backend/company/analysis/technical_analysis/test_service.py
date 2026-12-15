@@ -70,6 +70,17 @@ class TechnicalAnalysisTests(unittest.TestCase):
             self.assertIsInstance(text, str)
             self.assertTrue(text)
 
+        # ④ 画图 series
+        series = report["series"]
+        self.assertIn("ma", series)
+        self.assertIn("macd", series)
+        self.assertIn("boll", series)
+        self.assertTrue(series["ma"])
+        for key in ("ma3", "ma60", "slope_3", "accel_3", "diff_3", "slope_5", "accel_5", "diff_5", "dir", "spread"):
+            self.assertIn(key, series["ma"][-1])
+        self.assertIn("time", report["daily"][-1])
+        self.assertEqual(report["meta"].get("view_size_hint"), 90)
+
     def test_invalid_code(self) -> None:
         with self.assertRaises(ValueError):
             service.build_technical_analysis("abc", beg="2024-01-02")

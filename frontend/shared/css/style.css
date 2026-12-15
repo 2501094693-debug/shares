@@ -3334,9 +3334,10 @@ html.company-charts-on .company-page.app {
   row-gap: 4px;
 }
 
-/* K线分析主图：标题行放参数下拉，控件行放叠加 / 底部系列 */
+/* K线分析主图：标题行放参数下拉，控件行放叠加 / 底部系列（技术分析五图共用） */
 #lineCompareKline.chart-card--kline .chart-card__head,
-.line-compare-chart .chart-card--kline.is-combo .chart-card__head {
+.line-compare-chart .chart-card--kline.is-combo .chart-card__head,
+.tech-chart-card.chart-card--kline .chart-card__head {
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
     "title source"
@@ -3346,15 +3347,39 @@ html.company-charts-on .company-page.app {
   row-gap: 6px;
 }
 
+#lineCompareKline.chart-card--kline .chart-card__head {
+  grid-template-areas:
+    "title source"
+    "tabs tabs"
+    "hover hover";
+}
+
+#lineCompareKline .lc-top-tabs {
+  grid-area: tabs;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#lineCompareKline .lc-top-tabs::-webkit-scrollbar {
+  display: none;
+}
+
 #lineCompareKline.chart-card--kline .chart-card__title,
-.line-compare-chart .chart-card--kline.is-combo .chart-card__title {
+.line-compare-chart .chart-card--kline.is-combo .chart-card__title,
+.tech-chart-card.chart-card--kline .chart-card__title {
   flex-wrap: wrap;
   row-gap: 6px;
   min-width: 0;
 }
 
 #lineCompareKline.chart-card--kline .chart-card__meta,
-.line-compare-chart .chart-card--kline.is-combo .chart-card__meta {
+.line-compare-chart .chart-card--kline.is-combo .chart-card__meta,
+.tech-chart-card.chart-card--kline .chart-card__meta {
   max-width: none;
   white-space: nowrap;
   overflow: visible;
@@ -3365,7 +3390,8 @@ html.company-charts-on .company-page.app {
 }
 
 #lineCompareKline.chart-card--kline .chart-card__controls,
-.line-compare-chart .chart-card--kline.is-combo .chart-card__controls {
+.line-compare-chart .chart-card--kline.is-combo .chart-card__controls,
+.tech-chart-card.chart-card--kline .chart-card__controls {
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-start;
@@ -3456,6 +3482,8 @@ html.company-charts-on .company-page.app {
 
 .lc-chart-title-params {
   margin-left: 4px;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
 
 .lc-section-legend-toggle input {
@@ -3840,6 +3868,14 @@ button.chart-legend-item.is-active {
   justify-content: flex-start;
 }
 
+#lcChartHoverCard {
+  justify-content: center;
+}
+
+#lcChartHoverCard .chart-hover-card-rows--inline:first-child {
+  align-items: center;
+}
+
 .chart-card--pe .chart-card__controls .chart-hover-card-rows--inline {
   justify-content: flex-end;
 }
@@ -3910,6 +3946,225 @@ button.chart-legend-item.is-active {
   display: none;
 }
 
+.lc-metric-picker.chart-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.lc-pane-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid rgba(42, 212, 184, 0.22);
+  border-radius: calc(var(--radius) + 1px);
+  background: rgba(4, 8, 14, 0.68);
+}
+
+.lc-pane-tab {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--display);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  padding: 3px 9px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lc-pane-tab:hover {
+  color: var(--ink);
+}
+
+.lc-pane-tab[aria-selected="true"] {
+  color: #04120f;
+  background: var(--accent);
+}
+
+.lc-pane-tab:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.lc-category-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid rgba(42, 212, 184, 0.14);
+  border-radius: calc(var(--radius) + 1px);
+  background: rgba(4, 8, 14, 0.58);
+}
+
+.lc-category-tab {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--display);
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  padding: 3px 7px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lc-category-tab:hover {
+  color: var(--ink);
+}
+
+.lc-category-tab[aria-selected="true"] {
+  color: #04120f;
+  background: var(--accent);
+}
+
+.lc-category-tab:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.lc-overlay-quick-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lc-overlay-quick-row > * {
+  flex: 0 0 auto;
+}
+
+.lc-overlay-quick-row.hidden,
+.lc-quick-bar.hidden {
+  display: none;
+}
+
+.lc-quick-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lc-overlay-quick-row::-webkit-scrollbar,
+.lc-quick-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.lc-quick-bar > * {
+  flex: 0 0 auto;
+}
+
+.lc-quick-bar .fundflow-legend {
+  flex-wrap: nowrap;
+}
+
+.lc-quick-bar .fundflow-legend.hidden {
+  display: none;
+}
+
+.lc-quick-bar .lc-disabled {
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+.lc-settings-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid rgba(42, 212, 184, 0.14);
+  border-radius: calc(var(--radius) + 1px);
+  background: rgba(4, 8, 14, 0.58);
+  color: var(--muted);
+  font-family: var(--display);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  padding: 4px 9px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.lc-settings-toggle:hover,
+.lc-settings-toggle.active {
+  color: var(--ink);
+  border-color: rgba(42, 212, 184, 0.45);
+  background: rgba(42, 212, 184, 0.1);
+}
+
+.lc-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 132px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid rgba(42, 212, 184, 0.12);
+  border-radius: calc(var(--radius) + 1px);
+  background: rgba(4, 8, 14, 0.42);
+  scrollbar-width: thin;
+}
+
+.lc-settings-panel.hidden {
+  display: none;
+}
+
+.lc-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lc-settings-section.hidden {
+  display: none;
+}
+
+.lc-settings-section + .lc-settings-section {
+  padding-top: 7px;
+  border-top: 1px solid rgba(42, 212, 184, 0.08);
+}
+
+.lc-settings-section__title {
+  font-family: var(--display);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: rgba(154, 175, 196, 0.72);
+}
+
+.lc-settings-empty {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-family: var(--display);
+  font-size: 0.68rem;
+  line-height: 1.6;
+}
+
+.lc-settings-empty.hidden {
+  display: none;
+}
+
 .lc-chart-controls__row {
   display: flex;
   align-items: center;
@@ -3947,6 +4202,33 @@ button.chart-legend-item.is-active {
   color: rgba(154, 175, 196, 0.72);
   text-transform: none;
   white-space: nowrap;
+}
+
+#lcExtremaLayerWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--display);
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+#lcExtremaLayerWrap .lc-chart-controls__label {
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+#lcExtremaLayerWrap input[type="checkbox"] {
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
 }
 
 .lc-chart-controls .fundflow-legend {
@@ -18400,19 +18682,6 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .t
 
 .technical-analysis-page { min-width: 0; }
 
-.technical-analysis-head {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid rgba(42, 212, 184, 0.12);
-}
-
-.technical-analysis-head h2 { margin: 0; font-size: 1.02rem; letter-spacing: 0.04em; }
-.technical-title-block { display: flex; flex-direction: column; gap: 2px; }
-.technical-title-block .muted { margin: 0; font-size: 0.76rem; }
 .technical-analysis-error { margin: 8px 14px; }
 
 .technical-analysis-body {
@@ -18422,72 +18691,49 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .t
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 16px;
 }
 
+.technical-empty,
+.technical-analysis-error { align-self: stretch; }
 .technical-empty { margin: 0; }
-.technical-block { display: flex; flex-direction: column; gap: 8px; }
-.technical-block > h4 { margin: 0; font-size: 0.9rem; color: #dfe7f0; letter-spacing: 0.03em; }
 
-.technical-table-wrap {
-  overflow: auto;
-  max-height: 320px;
-  border: 1px solid rgba(42, 212, 184, 0.12);
-  border-radius: 8px;
+.technical-charts {
+  gap: 12px;
 }
 
-.technical-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.78rem;
-  font-variant-numeric: tabular-nums;
+/* .chart-card { display:flex } 会盖掉原生 [hidden]，加载中空白壳必须强藏 */
+.tech-chart-card[hidden],
+.tech-chart-card.is-tech-pending {
+  display: none !important;
 }
 
-.technical-table th,
-.technical-table td { padding: 4px 10px; text-align: right; white-space: nowrap; }
-.technical-table th:first-child,
-.technical-table td:first-child { text-align: left; }
-.technical-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: rgba(8, 14, 22, 0.96);
-  color: #8494a8;
-  font-weight: 500;
-}
-.technical-table tbody tr:nth-child(odd) { background: rgba(255, 255, 255, 0.02); }
-
-.technical-cat { display: flex; flex-direction: column; gap: 8px; }
-.technical-cat > h4 { margin: 4px 0 0; font-size: 0.84rem; color: #2ad4b8; }
-.technical-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
+/* 覆盖 .chart-card { height:100% }，五图纵排可滚动，单卡画布与 K线分析走势图同尺寸 */
+.tech-chart-card.chart-card {
+  flex: 0 0 auto;
+  width: var(--tech-chart-w, min(100%, 860px));
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
 }
 
-.technical-ind-card {
-  border: 1px solid rgba(42, 212, 184, 0.14);
-  border-radius: 10px;
-  padding: 8px 12px;
-  background: rgba(4, 10, 18, 0.55);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+/* 宽高由 JS 从 #lcChartWrap 实测后写入，保证比例完全一致 */
+.tech-chart-card .chart-card__stage {
+  flex: 0 0 auto;
+  height: var(--tech-chart-h, clamp(320px, 42vh, 460px));
+  min-height: var(--tech-chart-h, 320px);
 }
 
-.technical-ind-card > h5 { margin: 0; font-size: 0.82rem; color: #dfe7f0; }
-.technical-kv-wrap { display: flex; flex-wrap: wrap; gap: 6px 14px; }
-.technical-kv { display: inline-flex; align-items: baseline; gap: 4px; font-size: 0.76rem; }
-.technical-kv > i { color: #8494a8; font-style: normal; }
-.technical-kv > b { color: #eaf1f8; font-weight: 600; font-variant-numeric: tabular-nums; }
-.technical-ind-eval { margin: 0; font-size: 0.76rem; color: #9fb2c6; line-height: 1.4; }
 
-.technical-eval-list {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 0.8rem;
+.tech-chart-card .chart-card__stage .chart-canvas-wrap {
+  flex: none;
+  height: 100%;
+  min-height: 0;
 }
-.technical-eval-list b { color: #2ad4b8; margin-right: 6px; }
+
+/* 与 K线分析主图一致：不显示底部时间轴占位 */
+.tech-chart-card .chart-card__foot {
+  display: none;
+}

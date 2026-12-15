@@ -1,4 +1,4 @@
-"""单股技术面总览：日线数据 → 五类指标计算结果 → 简要评估。
+"""单股技术面总览：日线数据 → 五类指标 → 画图 series → 简要评估。
 
 五类指标全部直接调用 ``company.analysis.line.indicator`` 下的 ``compute_*``
 纯函数（一次取数、共享同一份日线），不重复拉网：
@@ -9,7 +9,7 @@
 - 量能类：ADL / CMF
 - 波动类：BOLL / NATR
 
-报告顺序固定为：``daily``（日线数据）→ ``categories``（五类计算结果）→ ``evaluation``（简要评估）。
+报告顺序：``daily`` → ``series``（画图精简序列）→ ``categories`` → ``evaluation``。
 """
 
 from __future__ import annotations
@@ -45,8 +45,10 @@ from company.analysis.line.indicator.volatility.NATR.core import compute_natr
 DEFAULT_WARM_DAYS = 950
 # 默认展示区间（自然日，约 120 交易日），仅在不传 beg 时使用。
 DEFAULT_SPAN_DAYS = 180
-# 日线数据默认最多展示多少根（0 = 全量）。
-DEFAULT_DAILY_LIMIT = 60
+# 日线数据默认最多展示多少根（0 = 区间全量，供走势图画布）。
+DEFAULT_DAILY_LIMIT = 0
+# 前端默认可见窗口提示根数。
+DEFAULT_VIEW_SIZE_HINT = 90
 
 
 def _iso(value: str) -> str:
@@ -102,6 +104,8 @@ def _daily_view(
     rows = [
         {
             "date": _bar_date(b),
+            # 与前端 drawKlineChart 对齐：time 与 date 同值
+            "time": _bar_date(b),
             "open": b.get("open"),
             "high": b.get("high"),
             "low": b.get("low"),
@@ -114,6 +118,86 @@ def _daily_view(
     if limit and len(rows) > limit:
         return rows[-limit:]
     return rows
+
+
+def _series_rows(
+    wrapped: dict[str, Any], keys: tuple[str, ...]
+) -> list[dict[str, Any]]:
+    """从指标 result.items 投影画图用精简序列。"""
+    if not wrapped.get("ok"):
+        return []
+    result = wrapped.get("result") or {}
+    items = result.get("items") or []
+    out: list[dict[str, Any]] = []
+    for row in items:
+        d = str(row.get("date") or "")[:10]
+        if not d:
+            continue
+        point: dict[str, Any] = {"date": d, "time": d}
+        for key in keys:
+            if key in ("date", "time"):
+                continue
+            if key in row:
+                point[key] = row.get(key)
+        out.append(point)
+    return out
+
+
+def _project_series(categories: dict[str, dict[str, Any]]) -> dict[str, list]:
+    """五类指标 → 前端画图 series（字段精简、按日对齐）。"""
+    basic = categories.get("基础类") or {}
+    trend = categories.get("趋势类") or {}
+    momentum = categories.get("动量类") or {}
+    volume = categories.get("量能类") or {}
+    volatility = categories.get("波动类") or {}
+
+    extrema_wrapped = basic.get("局部极值") or {}
+    extrema_list: list[dict[str, Any]] = []
+    if extrema_wrapped.get("ok"):
+        for e in (extrema_wrapped.get("result") or {}).get("extrema") or []:
+            d = str(e.get("date") or "")[:10]
+            if not d:
+                continue
+            extrema_list.append(
+                {
+                    "date": d,
+                    "type": e.get("type"),
+                    "price": e.get("price"),
+                    "layer": e.get("layer"),
+                }
+            )
+
+    return {
+        "ma": _series_rows(
+            basic.get("均线") or {},
+            (
+                "date", "close",
+                "ma3", "ma5", "ma10", "ma20", "ma60",
+                "slope_3", "slope_5", "slope_10", "slope_20", "slope_60",
+                "accel_3", "accel_5", "accel_10", "accel_20", "accel_60",
+                "diff_3", "diff_5", "diff_10", "diff_20", "diff_60",
+                "dir", "spread",
+            ),
+        ),
+        "extrema": extrema_list,
+        "macd": _series_rows(trend.get("MACD") or {}, ("date", "dif", "dea", "macd")),
+        "adx": _series_rows(
+            trend.get("ADX") or {}, ("date", "adx", "plus_di", "minus_di")
+        ),
+        "sar": _series_rows(
+            trend.get("SAR") or {}, ("date", "sar", "trend", "reversal")
+        ),
+        "rsi": _series_rows(momentum.get("RSI") or {}, ("date", "rsi")),
+        "kdj": _series_rows(momentum.get("KDJ") or {}, ("date", "k", "d", "j")),
+        "cci": _series_rows(momentum.get("CCI") or {}, ("date", "cci")),
+        "adl": _series_rows(volume.get("ADL") or {}, ("date", "adl")),
+        "cmf": _series_rows(volume.get("CMF") or {}, ("date", "cmf")),
+        "boll": _series_rows(
+            volatility.get("BOLL") or {},
+            ("date", "upper", "mid", "lower", "pb", "bandwidth"),
+        ),
+        "natr": _series_rows(volatility.get("NATR") or {}, ("date", "atr", "natr")),
+    }
 
 
 def _call(fn: Callable[..., dict], *args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -350,7 +434,13 @@ def build_technical_analysis(
     # ② 五类指标计算结果（全部调用 indicator 下纯函数）
     categories: dict[str, dict[str, Any]] = {
         "基础类": {
-            "均线": _call(compute_ma_alignment, bars, beg_iso, end_iso),
+            "均线": _call(
+                compute_ma_alignment,
+                bars,
+                beg_iso,
+                end_iso,
+                periods=(3, 5, 10, 20, 60),
+            ),
             "局部极值": _call(compute_alternating_extrema, bars, layers=extrema_layers),
         },
         "趋势类": {
@@ -401,8 +491,10 @@ def build_technical_analysis(
                 1 for b in bars if beg_iso <= _bar_date(b) <= end_iso
             ),
             "close": close_now,
+            "view_size_hint": DEFAULT_VIEW_SIZE_HINT,
         },
         "daily": daily,
+        "series": _project_series(categories),
         "categories": categories,
         "evaluation": evaluation,
     }

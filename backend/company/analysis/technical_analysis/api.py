@@ -1,6 +1,6 @@
 """技术面总览 HTTP 路由。
 
-    GET /api/stocks/technical-analysis  日线数据 + 五类指标计算结果 + 简要评估
+    GET /api/stocks/technical-analysis  日线 + series 画图序列 + 五类指标 + 简要评估
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ def stocks_technical_analysis(
     beg: str = Query("", description="起始日 YYYY-MM-DD 或 YYYYMMDD；空=近约120交易日"),
     end: str = Query("", description="结束日；空=最新交易日"),
     adjust: str = Query("qfq", description="qfq/hfq/none，默认前复权"),
-    daily_limit: int = Query(60, description="日线数据展示根数，0=全量"),
+    daily_limit: int = Query(0, description="日线数据展示根数，0=区间全量（画图用）"),
     extrema_layers: int = Query(3, description="局部极值分层，默认 3"),
 ):
     """日线数据 → 五类指标计算结果 → 简要评估。"""
