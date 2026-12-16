@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=20261213-lc-meta-nowrap" />
+  <link rel="stylesheet" href="/css/style.css?v=20261216-metadesc" />
   <link rel="stylesheet" href="/css/ai-page.css?v=20261022-risk-q4" />
 </head>
 <body class="app-shell company-page-root company-charts-on">
@@ -299,48 +299,6 @@
                 </div>
               </article>
             </section>
-            <div class="line-compare-side" aria-label="四价前低与四价波动">
-              <section id="lcExtremumBox" class="line-compare-undulate" aria-label="四价前低">
-                <header class="line-compare-pane-head lc-pv-head">
-                  <div class="lc-pv-title">
-                    <span class="lc-pv-mark-dot" aria-hidden="true"></span>
-                    <h2>四价前低</h2>
-                  </div>
-                  <p id="lcExtremumMeta" class="muted lc-pv-meta">日期 · 价格 · 天数 · 差距 · 总分</p>
-                  <div class="line-compare-pane-tools">
-                    <button id="lcExtremumRefresh" type="button" class="line-compare-undulate-refresh">刷新</button>
-                  </div>
-                </header>
-                <input id="lcBeg" type="hidden" />
-                <input id="lcEnd" type="hidden" />
-                <p id="lcFormMeta" class="muted line-compare-form-meta"></p>
-                <p id="lcFormError" class="error line-compare-form-error hidden"></p>
-                <div id="lcExtremumBody" class="lc-extremum-body" aria-label="谷值日期价格天数差距总分">
-                  <p class="muted lc-undulate-note">等待日K窗口…</p>
-                </div>
-              </section>
-              <section id="lcUndulateBox" class="line-compare-extremum" aria-label="四价波动">
-                <header class="line-compare-pane-head lc-extremum-head">
-                  <div class="lc-extremum-title">
-                    <span class="lc-extremum-mark" aria-hidden="true"></span>
-                    <h2>四价波动</h2>
-                  </div>
-                  <p id="lcUndulateMeta" class="muted lc-extremum-meta">基准 · 起止 · 天数 · 偏离</p>
-                  <div class="line-compare-pane-tools">
-                    <div id="lcUndulateFactor" class="lc-sigma-mode" role="tablist" aria-label="价格因子">
-                      <button type="button" data-factor="close" class="is-active" role="tab" aria-selected="true" title="收盘价">收</button>
-                      <button type="button" data-factor="open" role="tab" aria-selected="false" title="开盘价">开</button>
-                      <button type="button" data-factor="high" role="tab" aria-selected="false" title="最高价">高</button>
-                      <button type="button" data-factor="low" role="tab" aria-selected="false" title="最低价">低</button>
-                    </div>
-                    <button id="lcUndulateRefresh" type="button" class="line-compare-undulate-refresh">刷新</button>
-                  </div>
-                </header>
-                <div id="lcUndulateStats" class="lc-extremum-body lc-undulate-stats" aria-label="稳定区间与四价统计">
-                  <p class="muted lc-undulate-note">等待日K窗口…</p>
-                </div>
-              </section>
-            </div>
             <section class="line-compare-chart" aria-label="日K走势">
               <article id="lineCompareKline" class="chart-card chart-card--kline is-combo" aria-label="走势">
                 <header class="chart-card__head">
@@ -464,8 +422,8 @@
                             </optgroup>
                             <optgroup label="扩展数据">
                               <option value="pe">估值</option>
-                              <option value="margin">融资融券</option>
                               <option value="fundflow">资金流</option>
+                              <option value="margin">融资融券</option>
                             </optgroup>
                           </select>
                         </label>
@@ -654,6 +612,23 @@
                 </footer>
               </article>
             </section>
+            <article id="lcConclusionBox" class="chart-card chart-card--conclusion line-conclusion" aria-label="技术指标">
+              <header class="chart-card__head">
+                <div class="chart-card__head-main">
+                  <div class="chart-card__title">
+                    <span class="chart-card__mark" aria-hidden="true"></span>
+                    <h3>技术指标</h3>
+                  </div>
+                </div>
+                <p id="lcConclusionMeta" class="chart-card__meta muted">区间 · 交易日</p>
+              </header>
+              <p id="lcConclusionError" class="cc-error error hidden" role="alert"></p>
+              <div class="chart-card__stage">
+                <div id="lcConclusionList" class="lc-list" aria-live="polite">
+                  <p class="lc-empty">加载技术指标…</p>
+                </div>
+              </div>
+            </article>
           </div>
         </div>
         <div id="dealAnalysisPage" class="deal-analysis-page" hidden aria-hidden="true">
@@ -1922,6 +1897,6 @@
   <script src="/js/shared/company-analysis.js?v=20261027-deal-analysis"></script>
   <script src="/js/shared/line-compare.js?v=20261129-no-trader"></script>
   <script src="/js/company/ths-auth.js?v=ths-auth-20261117-deal-stats"></script>
-  <script src="/js/company.js?v=20260310-adx"></script>
+  <script src="/js/company.js?v=20261216-metadesc"></script>
 </body>
 </html>

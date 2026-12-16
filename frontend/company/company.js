@@ -19052,6 +19052,12 @@ const lcEls = {
   extremumBox: document.getElementById("lcExtremumBox"),
   extremumBody: document.getElementById("lcExtremumBody"),
   extremumMeta: document.getElementById("lcExtremumMeta"),
+  conclusionBox: document.getElementById("lcConclusionBox"),
+  conclusionList: document.getElementById("lcConclusionList"),
+  conclusionMeta: document.getElementById("lcConclusionMeta"),
+  conclusionError: document.getElementById("lcConclusionError"),
+  conclusionRefresh: document.getElementById("lcConclusionRefresh"),
+  conclusionToggle: document.getElementById("lcConclusionToggle"),
 };
 
 const lcChartState = {
@@ -20745,6 +20751,7 @@ async function refreshLcComparePane({ force = false } = {}) {
 
 /** 研判 K线分析：四价相对基准收盘的波动统计（区间=已点选区间，否则可见窗口） */
 async function refreshLcUndulate({ force = false } = {}) {
+  if (!document.getElementById("lcUndulateBox")) return;
   const sync = window.LineCompare?.syncUndulateWithKline;
   if (typeof sync !== "function" || !code) return;
   const all = lcChartState.allItems || [];
@@ -20822,19 +20829,23 @@ const lcEvaluateState = {
   gen: 0,
 };
 
-/** 视窗变化后延迟同步波动统计，避免拖动/缩放时请求风暴 */
+/** 视窗变化后延迟同步（原波动统计已移除，现刷新技术结论），避免拖动/缩放时请求风暴 */
 function scheduleLcUndulate(delay = 320) {
   if (!lcChartState.visible) return;
-  window.clearTimeout(lcUndulateTimer);
-  lcUndulateTimer = window.setTimeout(() => {
-    void refreshLcUndulate();
-  }, delay);
-  scheduleLcEvaluate(delay);
+  if (document.getElementById("lcUndulateBox")) {
+    window.clearTimeout(lcUndulateTimer);
+    lcUndulateTimer = window.setTimeout(() => {
+      void refreshLcUndulate();
+    }, delay);
+    scheduleLcEvaluate(delay);
+  }
+  scheduleLcConclusion(delay);
 }
 
 /** 视窗/点选变化后延迟刷新四价前低评估 */
 function scheduleLcEvaluate(delay = 320) {
   if (!lcChartState.visible) return;
+  if (!document.getElementById("lcExtremumBox")) return;
   window.clearTimeout(lcEvaluateTimer);
   lcEvaluateTimer = window.setTimeout(() => {
     void refreshLcEvaluate();
@@ -21228,6 +21239,7 @@ function renderLcEvaluate() {
 /** 拉取 /api/stocks/line-evaluate；同时刷新四价波动与四价前低 */
 async function refreshLcEvaluate({ force = false } = {}) {
   if (!lcChartState.visible || !code) return;
+  if (!document.getElementById("lcExtremumBox")) return;
   const range = lcPositionRange();
   const end = String(range?.end || "").slice(0, 10);
   const index =
@@ -23964,6 +23976,7 @@ function setupLcChart() {
     if (lcComboMetricState === "compare") void refreshLcComparePane({ force: true });
     window.LineCompare?.rerunForPaneIndex?.(next)?.catch?.(() => {});
     void ensureLcIndexBars({ force: true });
+    scheduleLcConclusion();
   });
   lcEls.compareFactorSelect?.addEventListener("change", () => {
     const next = String(lcEls.compareFactorSelect.value || "close").trim() || "close";
@@ -24150,6 +24163,704 @@ function syncLcMarginLegendUi() {
   });
 }
 
+/* -------------------- 技术结论面板（/api/stocks/line-conclusion） -------------------- */
+const LC_CONCLUSION_GROUPS = ["基础类", "趋势类", "动量类", "量能类", "波动类", "对比类"];
+let lcConclusionTimer = 0;
+const lcConclusionState = {
+  loading: false,
+  error: "",
+  pack: null,
+  key: "",
+  gen: 0,
+  open: new Set(),   // 已展开的 "类|指标" 键
+  collapsed: false,
+  bound: false,
+  abort: null,
+};
+
+function lcConclusionBoard() {
+  return document.querySelector(".line-compare-board");
+}
+
+function lcConclusionIndex() {
+  const v = String(lcEls.compareIndexSelect?.value || lcIndexState.code || "000300").trim();
+  return v || "000300";
+}
+
+// ---- 数值 / 方向格式化 ----
+function lcFmtNum(v, d = 2) {
+  if (v === null || v === undefined || v === "" || !Number.isFinite(Number(v))) return "—";
+  return Number(v).toFixed(d).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+}
+function lcFmtCompact(v) {
+  if (v === null || v === undefined || v === "" || !Number.isFinite(Number(v))) return "—";
+  const n = Number(v);
+  const abs = Math.abs(n);
+  if (abs >= 1e8) return lcFmtNum(n / 1e8, 2) + "亿";
+  if (abs >= 1e4) return lcFmtNum(n / 1e4, 2) + "万";
+  return lcFmtNum(n, 0);
+}
+function lcSignTone(v) {
+  return v > 0 ? "up" : v < 0 ? "down" : "flat";
+}
+function lcDirArrow(d) {
+  return d === "向上" || d === "上行" ? "↑" : d === "向下" || d === "下行" ? "↓" : "→";
+}
+function lcDirTone(d) {
+  return d === "向上" || d === "上行" ? "up" : d === "向下" || d === "下行" ? "down" : "flat";
+}
+
+// ---- 各指标结构化视图：角标(结论) + 关键要素 ----
+// 每个函数拿到 result，返回 { text, tone } 或要素数组 { label, value?, tone?, bar?, pct? }。
+const LC_METRIC_VIEW = {
+  "均线": {
+    badge(r) {
+      const ds = Object.values(r.direction || {});
+      const up = ds.filter((d) => d === "向上").length;
+      const down = ds.filter((d) => d === "向下").length;
+      if (!ds.length || ds.every((d) => d === "数据不足")) return { text: "数据不足", tone: "flat" };
+      if (up === ds.length) return { text: "多头排列", tone: "up" };
+      if (down === ds.length) return { text: "空头排列", tone: "down" };
+      if (up > down) return { text: "偏多", tone: "up" };
+      if (down > up) return { text: "偏空", tone: "down" };
+      return { text: "交织", tone: "flat" };
+    },
+  },
+  "价格前低": {
+    badge(r) {
+      const p = r.percentile?.["240"] ?? r.percentile?.["60"];
+      if (p == null) return { text: "—", tone: "flat" };
+      if (p >= 0.7) return { text: "近高位", tone: "up" };
+      if (p <= 0.3) return { text: "近低位", tone: "down" };
+      return { text: "中位", tone: "flat" };
+    },
+    facts(r) {
+      const out = [];
+      const near = r.near || {};
+      // 当前股价近峰还是近谷（取更贴近的一侧）
+      if (near.closer_label) {
+        out.push({
+          label: "近峰/近谷",
+          value: near.closer_label,
+          tone: near.closer === "peak" ? "up" : near.closer === "trough" ? "down" : "flat",
+        });
+      }
+      if (near.closer_date || near.closer_price != null) {
+        const d = String(near.closer_date || "").slice(5);
+        const p = near.closer_price != null ? "@" + lcFmtNum(near.closer_price, 2) : "";
+        out.push({ label: "参照", value: `${d} ${p}`.trim(), tone: "flat" });
+      }
+      // 当前股价位于 3/5/10/20/60/120/240/720 日窗口的排名
+      const rank = r.rank || {};
+      for (const w of ["3", "5", "10", "20", "60", "120", "240", "720"]) {
+        const v = rank[w];
+        if (v == null) continue;
+        out.push({ label: w + "日排名", value: `第${lcFmtNum(v, 0)}/${w}`, tone: "flat" });
+      }
+      const pct = r.percentile?.["240"];
+      if (pct != null) out.push({ bar: true, label: "240日分位", pct });
+      return out;
+    },
+  },
+  "MACD": {
+    badge(r) {
+      const s = r.signal || "";
+      return { text: s, tone: /金叉/.test(s) ? "up" : /死叉/.test(s) ? "down" : "flat" };
+    },
+    facts(r) {
+      return [
+        ...(r.date ? [{ label: "开始", value: String(r.date).slice(5), tone: "flat" }] : []),
+        ...(r.days != null ? [{ label: "持续", value: r.days + "日", tone: "flat" }] : []),
+        { label: "DIF", value: lcFmtNum(r.dif, 3), tone: lcSignTone(r.dif) },
+        { label: "DEA", value: lcFmtNum(r.dea, 3), tone: lcSignTone(r.dea) },
+      ];
+    },
+  },
+  "ADX": {
+    badge(r) {
+      const di = r.di_cross?.signal || "";
+      if (/转多/.test(di)) return { text: "转多", tone: "up" };
+      if (/转空/.test(di)) return { text: "转空", tone: "down" };
+      return r.trend_strong ? { text: "趋势强", tone: "up" } : { text: "震荡", tone: "flat" };
+    },
+    facts(r) {
+      const ev = r.di_cross || r.adx_cross || null;
+      return [
+        ...(ev?.date ? [{ label: "开始", value: String(ev.date).slice(5), tone: "flat" }] : []),
+        ...(ev?.days != null ? [{ label: "持续", value: ev.days + "日", tone: "flat" }] : []),
+        { label: "ADX", value: lcFmtNum(r.adx, 1), tone: r.trend_strong ? "up" : "flat" },
+        ...(r.threshold != null ? [{ label: "阈值", value: lcFmtNum(r.threshold, 0), tone: "flat" }] : []),
+      ];
+    },
+  },
+  "SAR": {
+    badge(r) { return { text: r.trend > 0 ? "多头" : "空头", tone: r.trend > 0 ? "up" : "down" }; },
+    facts(r) {
+      return [
+        ...(r.date ? [{ label: "开始", value: String(r.date).slice(5), tone: "flat" }] : []),
+        ...(r.days != null ? [{ label: "持续", value: r.days + "日", tone: "flat" }] : []),
+        ...(r.sar != null ? [{ label: "SAR", value: lcFmtNum(r.sar, 2), tone: "flat" }] : []),
+        ...(r.reversal ? [{ label: "当日", value: "翻转", tone: "warn" }] : []),
+      ];
+    },
+  },
+  "KDJ": {
+    badge(r) {
+      const t = r.zone === "高位区" ? "warn" : r.zone === "低位区" ? "down" : "flat";
+      return { text: (r.zone || "—").replace("区", ""), tone: t };
+    },
+    facts(r) {
+      return [
+        ...(r.cross?.date ? [{ label: "开始", value: String(r.cross.date).slice(5), tone: "flat" }] : []),
+        ...(r.cross?.days != null ? [{ label: "持续", value: r.cross.days + "日", tone: "flat" }] : []),
+        { label: "K", value: lcFmtNum(r.k, 1), tone: r.k > 80 ? "warn" : r.k < 20 ? "down" : "flat" },
+        { label: "D", value: lcFmtNum(r.d, 1), tone: "flat" },
+        { label: "J", value: lcFmtNum(r.j, 1), tone: r.j > 100 ? "warn" : r.j < 0 ? "down" : "flat" },
+        ...(r.cross ? [{ label: "交叉", value: /金叉/.test(r.cross.signal) ? "金叉" : "死叉", tone: /金叉/.test(r.cross.signal) ? "up" : "down" }] : []),
+      ];
+    },
+  },
+  "RSI": {
+    badge(r) {
+      const t = r.divergence?.type;
+      if (t && t !== "none") return { text: t, tone: t === "顶背离" ? "down" : "up" };
+      const p = r.percentile_60;
+      if (p == null) return { text: "—", tone: "flat" };
+      if (p >= 0.7) return { text: "偏高", tone: "warn" };
+      if (p <= 0.3) return { text: "偏低", tone: "down" };
+      return { text: "中性", tone: "flat" };
+    },
+    facts(r) {
+      return [
+        { label: "RSI", value: lcFmtNum(r.rsi, 1), tone: r.rsi > 70 ? "warn" : r.rsi < 30 ? "down" : "flat" },
+        ...(r.event?.signal ? [{
+          label: "触发",
+          value: r.event.signal.replace(/\(.*\)/, "") + (r.event.days != null ? `·${r.event.days}日` : ""),
+          tone: /上穿/.test(r.event.signal) ? "up" : "down",
+        }] : []),
+        ...(r.percentile_60 != null ? [{ bar: true, label: "60日分位", pct: r.percentile_60 }] : []),
+        ...(r.percentile_120 != null ? [{ bar: true, label: "120日分位", pct: r.percentile_120 }] : []),
+      ];
+    },
+  },
+  "CCI": {
+    badge(r) {
+      const t = r.zone === "强势区" ? "up" : r.zone === "弱势区" ? "down" : "flat";
+      return { text: r.zone || "—", tone: t };
+    },
+    facts(r) {
+      return [
+        { label: "CCI", value: lcFmtNum(r.cci, 1), tone: r.cci > 100 ? "up" : r.cci < -100 ? "down" : "flat" },
+        ...(r.event?.signal ? [{
+          label: "触发",
+          value: r.event.signal.replace(/\(.*\)/, "") + (r.event.days != null ? `·${r.event.days}日` : ""),
+          tone: /回升|上穿/.test(r.event.signal) ? "up" : "down",
+        }] : []),
+        ...(r.percentile_60 != null ? [{ bar: true, label: "60日分位", pct: r.percentile_60 }] : []),
+      ];
+    },
+  },
+  "BOLL": {
+    badge(r) {
+      return { text: r.bandwidth_trend || "—", tone: r.bandwidth_trend === "收窄" ? "warn" : "flat" };
+    },
+    facts(r) {
+      return [
+        { label: "PB", value: lcFmtNum(r.pb, 2), tone: r.pb > 1 ? "up" : r.pb < 0 ? "down" : "flat" },
+        { label: "带宽", value: lcFmtNum(r.bandwidth, 4), tone: "flat" },
+        ...(r.bandwidth_percentile_60 != null ? [{ bar: true, label: "60日分位", pct: r.bandwidth_percentile_60 }] : []),
+        ...(r.pb_cross?.signal ? [{
+          label: "轨道",
+          value: r.pb_cross.signal.replace(/\(.*\)/, "") + (r.pb_cross.days != null ? `·${r.pb_cross.days}日` : ""),
+          tone: /上穿|突破|回升/.test(r.pb_cross.signal) ? "up" : "down",
+        }] : []),
+      ];
+    },
+  },
+  "NATR": {
+    badge(r) {
+      const t = r.trend === "放大" ? "warn" : r.trend === "收敛" ? "down" : "flat";
+      return { text: r.trend || "—", tone: t };
+    },
+    facts(r) {
+      return [
+        { label: "NATR", value: lcFmtNum(r.natr, 2), tone: "flat" },
+        ...(r.percentile_120 != null ? [{ bar: true, label: "120日分位", pct: r.percentile_120 }] : []),
+        ...(r.ratio_5_20 != null ? [{ label: "波动比", value: lcFmtNum(r.ratio_5_20, 2), tone: "flat" }] : []),
+      ];
+    },
+  },
+  "ADL": {
+    badge(r) {
+      const t = r.divergence?.type;
+      if (t && t !== "none") return { text: t === "顶背离" ? "价量顶背离" : "价量底背离", tone: t === "顶背离" ? "down" : "up" };
+      const d = r.trend?.direction || "";
+      return { text: d || "—", tone: lcDirTone(d) };
+    },
+    facts(r) {
+      return [
+        { label: "ADL", value: lcFmtCompact(r.adl), tone: "flat" },
+        ...(r.trend?.direction ? [{ label: "20日", value: lcDirArrow(r.trend.direction), tone: lcDirTone(r.trend.direction) }] : []),
+        ...(r.percentile_60 != null ? [{ bar: true, label: "60日分位", pct: r.percentile_60 }] : []),
+      ];
+    },
+  },
+  "CMF": {
+    badge(r) {
+      const m = r.price_match || "";
+      const t = /背离/.test(m) ? "warn"
+        : /价涨资金流入/.test(m) ? "up"
+        : /价跌资金流出/.test(m) ? "down"
+        : "flat";
+      return { text: m.replace(/\(.*\)/, "") || "—", tone: t };
+    },
+    facts(r) {
+      return [
+        { label: "CMF", value: lcFmtNum(r.cmf, 3), tone: lcSignTone(r.cmf) },
+        ...(r.zero_cross?.signal ? [{
+          label: "0轴",
+          value: r.zero_cross.signal.replace(/\(.*\)/, "") + (r.zero_cross.days != null ? `·${r.zero_cross.days}日` : ""),
+          tone: /上穿/.test(r.zero_cross.signal) ? "up" : "down",
+        }] : []),
+        ...(r.mean_20 != null ? [{ label: "20日均", value: lcFmtNum(r.mean_20, 3), tone: lcSignTone(r.mean_20) }] : []),
+      ];
+    },
+  },
+  "股指对比": {
+    badge(r) {
+      const e = r.edge?.["60"];
+      if (e == null) return { text: "—", tone: "flat" };
+      const nm = r.index_name || "";
+      return e > 0 ? { text: "跑赢" + nm, tone: "up" }
+        : e < 0 ? { text: "跑输" + nm, tone: "down" }
+        : { text: "持平", tone: "flat" };
+    },
+    facts(r) {
+      return Object.entries(r.edge || {}).map(([n, v]) => ({
+        label: n + "日", value: (Number(v) > 0 ? "+" : "") + lcFmtNum(v, 2) + "%", tone: lcSignTone(v),
+      }));
+    },
+  },
+};
+
+// ---- 展开详情：字段中文标签 + 非标量分组 ----
+const LC_LABELS = {
+  slope: "斜率", diff: "乖离", direction: "方向", slope_days: "斜率持续(日)", hold: "站稳/跌破",
+  near: "参考峰谷", rank: "排名", percentile: "分位",
+  date: "起始", days: "持续", dif: "DIF", dea: "DEA", underwater: "水下", zone_now: "当前水位",
+  adx: "ADX", trend_strong: "趋势强", threshold: "阈值", di_cross: "DI交叉", adx_cross: "ADX交叉",
+  trend: "趋势", reversal: "当日翻转", k: "K", d: "D", j: "J", zone: "区域", cross: "交叉",
+  j_extreme: "J极值", state: "状态", j_percentile: "J分位", rsi: "RSI", event: "事件",
+  percentile_60: "近60日分位", percentile_120: "近120日分位", divergence: "背离",
+  cci: "CCI", pb: "PB", bandwidth: "带宽", pb_cross: "轨道事件",
+  bandwidth_percentile_60: "带宽分位", bandwidth_trend: "带宽趋势",
+  natr: "NATR", ratio_5_20: "波动比(5/20)", adl: "ADL", cmf: "CMF", zero_cross: "0轴穿越",
+  mean_20: "近20日均值", price_match: "量价关系", index: "指数", index_name: "指数名",
+  edge: "超额(%)", window: "窗口", type: "类型", signal: "结论",
+  closer_label: "贴近", closer_date: "参照日", closer_price: "参照价", gap: "差距", gap_pct: "差距%",
+  peak_price: "峰价", trough_price: "谷价", peak_date: "峰日", trough_date: "谷日",
+  dist_peak: "距峰", dist_trough: "距谷", span: "峰谷差", span_pct: "峰谷差%", closer: "贴近侧",
+};
+
+function lcFmtScalar(v) {
+  if (v === null || v === undefined) return "—";
+  if (typeof v === "boolean") return v ? "是" : "否";
+  if (typeof v === "number") return Number.isInteger(v) ? String(v) : v.toFixed(4).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+  return String(v);
+}
+function lcDepthValue(v) {
+  if (v === null || v === undefined) return "—";
+  if (Array.isArray(v)) return v.length ? v.map(lcDepthValue).join("；") : "—";
+  if (typeof v === "object") return "—";
+  return lcFmtScalar(v);
+}
+function lcRenderFields(result) {
+  const rows = [];
+  const groups = [];
+  for (const [k, v] of Object.entries(result || {})) {
+    if (k === "signal") continue;
+    const label = LC_LABELS[k] || k;
+    if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length) {
+      const sub = Object.entries(v)
+        .filter(([, sv]) => sv !== null && sv !== undefined && typeof sv !== "object")
+        .map(([sk, sv]) => ({ label: LC_LABELS[sk] || sk, value: lcFmtScalar(sv) }));
+      if (sub.length) groups.push({ label, rows: sub });
+    } else {
+      rows.push({ label, value: lcDepthValue(v) });
+    }
+  }
+  let html = result?.signal
+    ? `<dl class="lc-detail-row lc-detail-row--signal"><dt>结论</dt><dd>${escapeHtml(result.signal)}</dd></dl>`
+    : "";
+  for (const r of rows) {
+    html += `<dl class="lc-detail-row"><dt>${escapeHtml(r.label)}</dt><dd>${escapeHtml(r.value)}</dd></dl>`;
+  }
+  for (const g of groups) {
+    html += `<details class="lc-detail-group" open><summary>${escapeHtml(g.label)}</summary>` +
+      g.rows.map((r) => `<dl class="lc-detail-row"><dt>${escapeHtml(r.label)}</dt><dd>${escapeHtml(r.value)}</dd></dl>`).join("") +
+      `</details>`;
+  }
+  return html || `<p class="lc-empty">无结构化字段</p>`;
+}
+
+// ---- 卡片渲染 ----
+function lcFactHtml(f) {
+  if (f.bar) {
+    const pct = Math.max(0, Math.min(1, Number(f.pct) || 0));
+    const tone = pct >= 0.7 ? "warn" : pct <= 0.3 ? "down" : "flat";
+    return `<span class="lc-fact lc-fact--bar"><em>${escapeHtml(f.label)}</em>` +
+      `<span class="lc-bar" data-tone="${tone}"><i style="width:${Math.round(pct * 100)}%"></i></span>` +
+      `<b data-tone="${tone}">${Math.round(pct * 100)}%</b></span>`;
+  }
+  return `<span class="lc-fact"><em>${escapeHtml(f.label)}</em>` +
+    `<b data-tone="${f.tone || "flat"}">${escapeHtml(f.value)}</b></span>`;
+}
+
+function lcMaTableHtml(r) {
+  let periods = Object.keys(r.direction || {});
+  if (!periods.length) periods = Object.keys(r.slope || {});
+  if (!periods.length) periods = ["3", "5", "10", "20", "60"];
+  periods = periods.slice().sort((a, b) => Number(a) - Number(b));
+  const dir = r.direction || {};
+  const days = r.slope_days || {};
+  const hold = r.hold || {};
+  const diffCum = r.diff_cum || {};
+
+  const headCells = periods.map((p) => `<th>MA${escapeHtml(p)}</th>`).join("");
+
+  // 第一行：斜率向上 / 向下（含箭头与方向色）
+  const dirCells = periods.map((p) => {
+    const d = dir[p];
+    const arrow = lcDirArrow(d);
+    const text = d && d !== "数据不足" ? d : "—";
+    return `<td data-tone="${lcDirTone(d)}">${arrow}${escapeHtml(text)}</td>`;
+  }).join("");
+
+  // 第二行：斜率当前方向已持续交易日数
+  const dayCells = periods.map((p) => {
+    const n = Number(days[p]);
+    const v = Number.isFinite(n) && n > 0 ? `${n}日` : "—";
+    return `<td>${escapeHtml(v)}</td>`;
+  }).join("");
+
+  // 「站稳」行：最近 p 个交易日（收盘 − 均线）的累计
+  const diffCells = periods.map((p) => {
+    const v = Number(diffCum[p]);
+    if (!Number.isFinite(v)) return `<td>—</td>`;
+    return `<td data-tone="${lcSignTone(v)}">${(v > 0 ? "+" : "") + lcFmtNum(v, 2)}</td>`;
+  }).join("");
+
+  // 「最新」行：最新交易日收盘是否站在该均线之上
+  const standCells = periods.map((p) => {
+    const h = hold[p] || "";
+    const tone = h === "站稳" ? "up" : h === "跌破" ? "down" : "flat";
+    const text = h === "站稳" ? "✓ 站上" : h === "跌破" ? "✗ 跌破" : "—";
+    return `<td data-tone="${tone}">${escapeHtml(text)}</td>`;
+  }).join("");
+
+  return `<table class="lc-ma-table">` +
+    `<thead><tr><th>均线</th>${headCells}</tr></thead>` +
+    `<tbody>` +
+    `<tr><th>斜率</th>${dirCells}</tr>` +
+    `<tr><th>持续</th>${dayCells}</tr>` +
+    `<tr><th>站稳</th>${diffCells}</tr>` +
+    `<tr><th>最新</th>${standCells}</tr>` +
+    `</tbody></table>`;
+}
+
+function lcPriceCardHtml(r) {
+  const near = r.near || {};
+  const rank = r.rank || {};
+  const pct = r.percentile || {};
+  const windows = ["3", "5", "10", "20", "60", "120", "240", "720"];
+
+  const tags = [];
+  if (near.closer_label) {
+    const tone = near.closer === "peak" ? "up" : near.closer === "trough" ? "down" : "flat";
+    tags.push(`<span class="lc-price-tag" data-tone="${tone}">更接近 ${escapeHtml(near.closer_label)}</span>`);
+  }
+  if (near.closer_date || near.closer_price != null) {
+    const d = String(near.closer_date || "").slice(5);
+    const pr = near.closer_price != null ? " @" + lcFmtNum(near.closer_price, 2) : "";
+    tags.push(`<span class="lc-price-tag">参照 ${escapeHtml(d)}${escapeHtml(pr)}</span>`);
+  }
+  if (near.gap_pct != null && Number.isFinite(Number(near.gap_pct))) {
+    const g = Number(near.gap_pct) * 100;
+    const side = near.closer === "peak" ? "峰" : "谷";
+    tags.push(`<span class="lc-price-tag" data-tone="${lcSignTone(g)}">距${side} ${(g > 0 ? "+" : "") + lcFmtNum(g, 2)}%</span>`);
+  }
+
+  const winHeads = [];
+  const rankCells = [];
+  const pctCells = [];
+  for (const w of windows) {
+    const rk = rank[w];
+    if (rk == null) continue;
+    const pc = Number(pct[w]);
+    winHeads.push(`<th>${w}日</th>`);
+    rankCells.push(`<td>${lcFmtNum(rk, 0)}</td>`);
+    const pcText = Number.isFinite(pc) ? lcFmtNum(pc * 100, 0) + "%" : "—";
+    const pcTone = Number.isFinite(pc) ? (pc >= 0.7 ? "up" : pc <= 0.3 ? "down" : "flat") : "flat";
+    pctCells.push(`<td data-tone="${pcTone}">${escapeHtml(pcText)}</td>`);
+  }
+  const rankHtml = winHeads.length
+    ? `<table class="lc-price-rank">` +
+        `<thead><tr><th class="lc-price-rank__lbl">窗口</th>${winHeads.join("")}</tr></thead>` +
+        `<tbody>` +
+          `<tr><th class="lc-price-rank__lbl">排名</th>${rankCells.join("")}</tr>` +
+          `<tr><th class="lc-price-rank__lbl">分位</th>${pctCells.join("")}</tr>` +
+        `</tbody>` +
+      `</table>`
+    : "";
+
+  const recentList = Array.isArray(r.recent) ? r.recent : [];
+  let recentHtml = "";
+  if (recentList.length) {
+    const chgOf = (v) => {
+      if (v === null || v === undefined || v === "") return { text: "—", tone: "flat" };
+      const n = Number(v);
+      if (!Number.isFinite(n)) return { text: "—", tone: "flat" };
+      return { text: `${n > 0 ? "+" : ""}${lcFmtNum(n * 100, 2)}%`, tone: n > 0 ? "up" : n < 0 ? "down" : "flat" };
+    };
+    const spanOf = (v) => {
+      if (v === null || v === undefined || v === "") return "—";
+      const n = Number(v);
+      return Number.isFinite(n) ? `${lcFmtNum(n, 0)}日` : "—";
+    };
+    const rows = recentList.map((pt) => {
+      const d = String(pt.date || "").slice(5);
+      const typ = pt.type || "";
+      const typTone = typ === "峰" ? "up" : typ === "谷" ? "down" : "flat";
+      const dist = chgOf(pt.dist);
+      const lc = chgOf(pt.left_chg);
+      const rc = chgOf(pt.right_chg);
+      return `<tr>` +
+        `<td class="lc-peaks__type" data-tone="${typTone}">${escapeHtml(typ)}</td>` +
+        `<td class="lc-peaks__date">${escapeHtml(d)}</td>` +
+        `<td>${lcFmtNum(pt.price, 2)}</td>` +
+        `<td>${escapeHtml(spanOf(pt.left_span))}</td>` +
+        `<td data-tone="${lc.tone}">${escapeHtml(lc.text)}</td>` +
+        `<td>${escapeHtml(spanOf(pt.right_span))}</td>` +
+        `<td data-tone="${rc.tone}">${escapeHtml(rc.text)}</td>` +
+        `<td data-tone="${dist.tone}">${escapeHtml(dist.text)}</td>` +
+        `</tr>`;
+    }).join("");
+    recentHtml = `<div class="lc-price-recent">` +
+      `<table class="lc-price-peaks">` +
+        `<thead><tr><th>类型</th><th>日期</th><th>价格</th><th>左跨</th><th>左涨跌</th><th>右跨</th><th>右涨跌</th><th>距现价</th></tr></thead>` +
+        `<tbody>${rows}</tbody>` +
+      `</table>` +
+      `</div>`;
+  }
+
+  return rankHtml +
+    `<div class="lc-price-summary">${tags.join("")}</div>` +
+    recentHtml;
+}
+
+// 各指标「含义 / 怎么看」说明（仅这些分类展示）
+const LC_METRIC_DESC = {
+  "KDJ": {
+    meaning: "随机指标，用 K、D、J 衡量收盘价在近期高低区间中的相对位置。",
+    view: "K 上穿 D 为金叉(偏多)、下穿为死叉(偏空)；K/D>80 超买、<20 超卖；J>100 过度超买、J<0 过度超卖。",
+  },
+  "RSI": {
+    meaning: "相对强弱，0~100，衡量近 N 日上涨与下跌力量的对比。",
+    view: ">70 偏超买、<30 偏超卖；价格新高而 RSI 不创新高为顶背离、反之底背离，提示可能反转。",
+  },
+  "CCI": {
+    meaning: "顺势指标，衡量价格偏离其统计均值的程度，可突破 ±100。",
+    view: "上穿 +100 进入强势、下穿 −100 进入弱势；自 −100 回升常为止跌信号、自 +100 回落为走弱信号。",
+  },
+  "ADL": {
+    meaning: "累积/派发线，用量价配合逐日累积资金净流入或净流出。",
+    view: "上行=资金净流入(偏多)、下行=派发(偏空)；与价格背离(价涨量能不跟)常提示拐点。",
+  },
+  "CMF": {
+    meaning: "资金流量(Chaikin)，−1~+1，用成交量与价格衡量买卖资金强弱。",
+    view: ">0 资金净流入、<0 净流出；上穿 0 轴转流入、下穿转流出；>0.1 明显流入、<−0.1 明显流出。",
+  },
+  "BOLL": {
+    meaning: "布林带，中轨为均线，上下轨为中轨 ± 若干倍标准差，刻画波动区间。",
+    view: "贴下轨偏超卖/弱势、贴上轨偏超买/强势；带宽收窄预示变盘、扩张表示波动加大；%b 越接近 1 越靠上轨。",
+  },
+  "NATR": {
+    meaning: "归一化波幅(ATR ÷ 收盘价)，衡量相对波动率大小。",
+    view: "数值越大波动越剧烈、越小越平稳；看分位知当前波动在历史区间的高低；波动比(短/长)>1 表示波动在放大。",
+  },
+};
+
+function lcCardHtml(cat, name, wrapped, open) {
+  const view = LC_METRIC_VIEW[name] || {};
+  const dataAttrs = `data-cat="${escapeHtml(cat)}" data-name="${escapeHtml(name)}"`;
+  if (!wrapped || !wrapped.ok) {
+    return `<article class="lc-card is-error" ${dataAttrs}>` +
+      `<header class="lc-card__head"><span class="lc-card__name">${escapeHtml(name)}</span>` +
+      `<span class="lc-card__badge" data-tone="flat">失败</span></header>` +
+      `<p class="lc-card__signal">${escapeHtml(wrapped?.error || "计算失败")}</p></article>`;
+  }
+  const r = wrapped.result || {};
+  const badge = (view.badge ? view.badge(r) : { text: "", tone: "flat" }) || {};
+  const STATIC_CATS = ["趋势类", "动量类", "量能类", "波动类", "对比类"];
+  const isStatic = name === "均线" || name === "价格前低" || STATIC_CATS.includes(cat);
+  const facts = (view.facts ? view.facts(r) : []) || [];
+  const factsHtml = facts.map(lcFactHtml).join("");
+  let bodyHtml;
+  if (name === "均线") bodyHtml = lcMaTableHtml(r);
+  else if (name === "价格前低") bodyHtml = lcPriceCardHtml(r);
+  else bodyHtml = factsHtml
+    ? `<div class="lc-card__facts">${factsHtml}</div>`
+    : `<p class="lc-card__signal">${escapeHtml(r.signal || "—")}</p>`;
+  const desc = LC_METRIC_DESC[name];
+  const descHtml = desc
+    ? `<div class="lc-card__desc">` +
+        `<p><b>含义</b>${escapeHtml(desc.meaning)}</p>` +
+        `<p><b>怎么看</b>${escapeHtml(desc.view)}</p>` +
+      `</div>`
+    : "";
+  return `<article class="lc-card${open && !isStatic ? " is-open" : ""}${isStatic ? " lc-card--static" : ""}" data-tone="${badge.tone || "flat"}" ${dataAttrs}>` +
+    `<header class="lc-card__head">` +
+      `<span class="lc-card__name">${escapeHtml(name)}</span>` +
+      (badge.text ? `<span class="lc-card__badge" data-tone="${badge.tone || "flat"}">${escapeHtml(badge.text)}</span>` : "") +
+      (isStatic ? "" : `<span class="lc-card__caret" aria-hidden="true">▾</span>`) +
+    `</header>` +
+    bodyHtml +
+    descHtml +
+    (isStatic ? "" : `<div class="lc-card__more">${lcRenderFields(r)}</div>`) +
+    `</article>`;
+}
+
+function renderLcConclusion() {
+  const list = lcEls.conclusionList;
+  if (!list) return;
+  const pack = lcConclusionState.pack;
+
+  if (lcConclusionState.error) {
+    if (lcEls.conclusionError) {
+      lcEls.conclusionError.textContent = lcConclusionState.error;
+      lcEls.conclusionError.classList.remove("hidden");
+    }
+  } else if (lcEls.conclusionError) {
+    lcEls.conclusionError.textContent = "";
+    lcEls.conclusionError.classList.add("hidden");
+  }
+
+  const meta = pack?.meta || {};
+  if (lcEls.conclusionMeta) {
+    if (lcConclusionState.loading && !pack) {
+      lcEls.conclusionMeta.textContent = "加载中…";
+    } else if (pack) {
+      lcEls.conclusionMeta.textContent = `${meta.beg || "—"} ~ ${meta.end || "—"} · ${meta.trading_days ?? "—"} 交易日`;
+    } else {
+      lcEls.conclusionMeta.textContent = "区间 · 交易日";
+    }
+  }
+
+  if (!pack) {
+    if (lcConclusionState.loading) list.innerHTML = `<p class="lc-empty">加载技术指标…</p>`;
+    else if (lcConclusionState.error) list.innerHTML = "";
+    else list.innerHTML = `<p class="lc-empty">暂无技术指标</p>`;
+    return;
+  }
+
+  const cats = pack.categories || {};
+  const order = LC_CONCLUSION_GROUPS.concat(
+    Object.keys(cats).filter((cat) => !LC_CONCLUSION_GROUPS.includes(cat))
+  );
+  const html = order.map((cat) => {
+    const metrics = cats[cat] || {};
+    const names = Object.keys(metrics);
+    if (!names.length) return "";
+    const cards = names.map((name) =>
+      lcCardHtml(cat, name, metrics[name], lcConclusionState.open.has(`${cat}|${name}`))
+    ).join("");
+    return `<section class="lc-cat">` +
+      `<header class="lc-cat__head"><span class="lc-cat__dot"></span>` +
+      `<h4 class="lc-cat__name">${escapeHtml(cat)}</h4>` +
+      `<span class="lc-cat__count">${names.length}</span></header>` +
+      `<div class="lc-cards">${cards}</div></section>`;
+  }).join("");
+  list.innerHTML = html || `<p class="lc-empty">暂无技术指标</p>`;
+}
+
+async function loadLcConclusion({ force = false } = {}) {
+  if (!lcChartState.visible || !code) return;
+  if (!document.getElementById("lcConclusionBox")) return;
+  if (lcConclusionState.collapsed && !force) return;
+  const range = lcVisibleWindowRange();
+  if (!range) return;
+  const index = lcConclusionIndex();
+  const key = `${code}|${range.beg}|${range.end}|${index}`;
+  if (!force && key === lcConclusionState.key && lcConclusionState.pack) return;
+
+  const gen = ++lcConclusionState.gen;
+  lcConclusionState.loading = true;
+  lcConclusionState.error = "";
+  renderLcConclusion();
+
+  const qs = new URLSearchParams({ code, beg: range.beg, end: range.end, adjust: "qfq", index });
+  try {
+    const resp = await fetch(`/api/stocks/line-conclusion?${qs}`, { signal: lcConclusionState.abort?.signal });
+    const json = await resp.json();
+    if (gen !== lcConclusionState.gen) return;
+    if (!json.ok) throw new Error(json.error || "结论加载失败");
+    lcConclusionState.pack = json.data || null;
+    lcConclusionState.key = key;
+  } catch (err) {
+    if (gen !== lcConclusionState.gen) return;
+    lcConclusionState.error = String(err?.message || err);
+  } finally {
+    if (gen === lcConclusionState.gen) {
+      lcConclusionState.loading = false;
+      renderLcConclusion();
+    }
+  }
+}
+
+function scheduleLcConclusion(delay = 360) {
+  if (!lcChartState.visible || lcConclusionState.collapsed) return;
+  if (!document.getElementById("lcConclusionBox")) return;
+  window.clearTimeout(lcConclusionTimer);
+  lcConclusionTimer = window.setTimeout(() => void loadLcConclusion(), delay);
+}
+
+function bindLcConclusion() {
+  if (!lcEls.conclusionBox || lcConclusionState.bound) return;
+  lcConclusionState.bound = true;
+
+  lcEls.conclusionList?.addEventListener("click", (ev) => {
+    const card = ev.target.closest?.(".lc-card");
+    if (!card || card.classList.contains("is-error") || card.classList.contains("lc-card--static")) return;
+    const key = `${card.getAttribute("data-cat") || ""}|${card.getAttribute("data-name") || ""}`;
+    if (lcConclusionState.open.has(key)) lcConclusionState.open.delete(key);
+    else lcConclusionState.open.add(key);
+    card.classList.toggle("is-open", lcConclusionState.open.has(key));
+  });
+
+  lcEls.conclusionRefresh?.addEventListener("click", () => {
+    void loadLcConclusion({ force: true });
+  });
+
+  lcEls.conclusionToggle?.addEventListener("click", () => {
+    const board = lcConclusionBoard();
+    lcConclusionState.collapsed = !lcConclusionState.collapsed;
+    board?.classList.toggle("is-conclusion-collapsed", lcConclusionState.collapsed);
+    if (lcEls.conclusionToggle) {
+      lcEls.conclusionToggle.textContent = lcConclusionState.collapsed ? "⇥" : "⇔";
+      lcEls.conclusionToggle.title = lcConclusionState.collapsed ? "展开结论面板" : "折叠结论面板";
+    }
+    if (!lcConclusionState.collapsed) void loadLcConclusion();
+  });
+}
+
+function abortLcConclusion() {
+  window.clearTimeout(lcConclusionTimer);
+  try { lcConclusionState.abort?.abort(); } catch { /* ignore */ }
+  lcConclusionState.abort = new AbortController();
+  lcConclusionState.gen += 1;
+  lcConclusionState.loading = false;
+}
+
 function lcVisibleWindowRange() {
   const all = lcChartState.allItems || [];
   if (!all.length) return null;
@@ -24234,6 +24945,8 @@ window.CompanyLcKline = {
         // 这里不再重复触发，避免同一次进入 K线分析时重复渲染多次
         void refreshLcPvAxes();
         void refreshLcEvaluate();
+        bindLcConclusion();
+        void loadLcConclusion();
         scheduleExtremaForVisible();
         scheduleLcSections();
         renderLcIntradayChart();
@@ -24244,6 +24957,7 @@ window.CompanyLcKline = {
     lcChartState.visible = false;
     window.clearTimeout(lcUndulateTimer);
     window.clearTimeout(lcEvaluateTimer);
+    abortLcConclusion();
     abortLcMacd();
     lcMacdState.gen += 1;
     lcMacdState.loading = false;
@@ -24278,7 +24992,10 @@ window.CompanyLcKline = {
     clearLcSections();
     clearLcRangePick({ silent: true });
     lcIntradayState.code = "";
-    return loadLcChart({ force: true });
+    return loadLcChart({ force: true }).then((res) => {
+      void loadLcConclusion({ force: true });
+      return res;
+    });
   },
   render: refreshLcChartIfVisible,
   renderUndulate: renderLcUndulate,
@@ -24286,6 +25003,8 @@ window.CompanyLcKline = {
   refreshExtremum: refreshLcEvaluate,
   refreshEvaluate: refreshLcEvaluate,
   refreshPvAxes: refreshLcPvAxes,
+  refreshConclusion: loadLcConclusion,
+  renderConclusion: renderLcConclusion,
   visibleWindowRange: lcVisibleWindowRange,
   clearRangePick: clearLcRangePick,
 };
