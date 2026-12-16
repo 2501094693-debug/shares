@@ -66,7 +66,6 @@ from company.analysis.line.backtesting.MACD.api import router as line_gene_route
 from company.analysis.line.chip.api import router as line_chip_router
 from company.analysis.line.chip.v2_api import router as line_chip_v2_router
 from company.analysis.line.evaluate.api import router as line_evaluate_router
-from company.analysis.technical_analysis.api import router as technical_analysis_router
 from company.analysis.line.conclusion.api import router as line_conclusion_router
 from company.analysis.deal.fundflow.api import router as deal_stats_router
 from company.analysis.deal.price_levels.api import router as price_levels_router
@@ -262,7 +261,6 @@ app.include_router(line_gene_router)
 app.include_router(line_chip_router)
 app.include_router(line_chip_v2_router)
 app.include_router(line_evaluate_router)
-app.include_router(technical_analysis_router)
 app.include_router(line_conclusion_router)
 app.include_router(deal_stats_router)
 app.include_router(price_levels_router)

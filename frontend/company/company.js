@@ -912,7 +912,6 @@ if (
   || isKlineJudgment(tabParamRaw)
   || isDealJudgment(tabParamRaw)
   || isSpeculationJudgment(tabParamRaw)
-  || isTechnicalJudgment(tabParamRaw)
 ) {
   judgmentSubTab = normalizeJudgmentSubTab(
     tabParamRaw === "analysis" ? "kline" : tabParamRaw
@@ -961,14 +960,9 @@ function isSpeculationJudgment(panelId = "") {
   return SPECULATION_JUDGMENT_VIEWS.has(raw);
 }
 
-function isTechnicalJudgment(panelId = "") {
-  const raw = String(panelId || "").trim().toLowerCase();
-  return raw === "technical" || raw === "技术分析";
-}
-
 function isAnalysisPanel(panelId = "") {
   const raw = String(panelId || "").trim().toLowerCase();
-  if (isKlineJudgment(raw) || isDealJudgment(raw) || isSpeculationJudgment(raw) || isTechnicalJudgment(raw)) return false;
+  if (isKlineJudgment(raw) || isDealJudgment(raw) || isSpeculationJudgment(raw)) return false;
   if (EARNINGS_FAMILY.has(raw)) return true;
   const aliases = window.AI_MODE_ALIASES || {};
   const mapped = aliases[raw] || raw;
@@ -1025,7 +1019,6 @@ function normalizeMainPanel(panelId) {
     || isKlineJudgment(panelId)
     || isDealJudgment(panelId)
     || isSpeculationJudgment(panelId)
-    || isTechnicalJudgment(panelId)
   ) {
     return "judgment";
   }
@@ -1037,7 +1030,6 @@ function normalizeJudgmentSubTab(view) {
   if (isKlineJudgment(raw)) return "kline";
   if (isDealJudgment(raw)) return "deal";
   if (isSpeculationJudgment(raw)) return "sentiment";
-  if (isTechnicalJudgment(raw)) return "technical";
   if (raw === "earnings" || raw === "财报简述") {
     return EARNINGS_VIEWS.has(lastEarningsView) ? lastEarningsView : "zhang-views";
   }
@@ -4754,17 +4746,6 @@ const MA3_LINE = { period: 3, key: "ma3", label: "MA3", color: "#2ad4b8" };
 const MA60_LINE = { period: 60, key: "ma60", label: "MA60", color: "#e07a5f" };
 /** K线分析日K走势的均线组：3 / 5 / 10 / 20 / 60 日 */
 const LC_KLINE_MA_LINES = [MA3_LINE, ...KLINE_MA_LINES, MA60_LINE];
-/** 技术分析均线图的完整均线组：3 / 5 / 10 / 20 / 60 日 */
-const TECH_MA_LINES = [MA3_LINE, ...KLINE_MA_LINES, MA60_LINE];
-const TECH_GRID_H = 160;
-
-function techGridHeight(cat) {
-  return cat === "basic" ? TECH_GRID_H : 0;
-}
-
-function techChartHeight(cat, cssH) {
-  return Math.max(160, cssH - techGridHeight(cat));
-}
 
 function computeSmaSeries(closes, period) {
   const n = closes.length;
@@ -6084,22 +6065,7 @@ function renderMetrics(stock = metricsStock) {
   refreshTicksTapeList();
 }
 
-/* ============================ 技术分析（研判 · 五类日K） ============================ */
-const TECH_CATS = ["basic", "trend", "momentum", "volume", "volatility"];
-const TECH_EVAL_KEYS = {
-  basic: ["均线", "局部极值"],
-  trend: ["MACD", "ADX", "SAR"],
-  momentum: ["RSI", "KDJ", "CCI"],
-  volume: ["ADL", "CMF"],
-  volatility: ["BOLL", "NATR"],
-};
-const TECH_SUBPLOT_DEFAULT = {
-  basic: "volume",
-  trend: "macd",
-  momentum: "kdj",
-  volume: "adl",
-  volatility: "natr",
-};
+/** K线分析指标悬浮卡等处的线条配色（与技术分析图表共用调色）。 */
 const TECH_LINE_COLORS = {
   rsi: "#f0b429",
   k: "#f0b429",
@@ -6113,66 +6079,6 @@ const TECH_LINE_COLORS = {
   cmf: "#2ad4b8",
   natr: "#e07a5f",
 };
-const TECH_TREND_FIELDS = {
-  basic: [
-    { series: "ma", key: "ma5", label: "MA5" },
-    { series: "ma", key: "ma10", label: "MA10" },
-    { series: "ma", key: "ma20", label: "MA20" },
-  ],
-  trend: [
-    { series: "macd", key: "macd", label: "MACD" },
-    { series: "adx", key: "adx", label: "ADX" },
-    { series: "sar", key: "trend", label: "SAR", kind: "side" },
-  ],
-  momentum: [
-    { series: "rsi", key: "rsi", label: "RSI" },
-    { series: "kdj", key: "k", label: "K" },
-    { series: "kdj", key: "j", label: "J" },
-    { series: "cci", key: "cci", label: "CCI" },
-  ],
-  volume: [
-    { series: "adl", key: "adl", label: "ADL" },
-    { series: "cmf", key: "cmf", label: "CMF" },
-  ],
-  volatility: [
-    { series: "boll", key: "bandwidth", label: "带宽" },
-    { series: "natr", key: "natr", label: "NATR" },
-  ],
-};
-
-const technicalState = {
-  loading: false,
-  error: "",
-  data: null,
-  loadedCode: "",
-  allItems: [],
-  series: {},
-  viewStart: 0,
-  viewSize: 90,
-  lock: true,
-  historyLoading: false,
-  historyExhausted: false,
-  hoverDate: null,
-  bound: false,
-  overlays: {
-    basic: new Set(["ma3", "ma5", "ma10", "ma20", "ma60", "extrema"]),
-    trend: new Set(["sar"]),
-    momentum: new Set(),
-    volume: new Set(),
-    volatility: new Set(["boll"]),
-  },
-  subplot: { ...TECH_SUBPLOT_DEFAULT },
-  localView: {},
-};
-
-function technicalEls() {
-  return {
-    page: document.getElementById("technicalAnalysisPage"),
-    error: document.getElementById("technicalAnalysisError"),
-    body: document.getElementById("technicalAnalysisBody"),
-    empty: document.getElementById("technicalAnalysisEmpty"),
-  };
-}
 
 function technicalFmtNum(v) {
   if (v == null) return "—";
@@ -6184,149 +6090,8 @@ function technicalFmtNum(v) {
   return String(Math.round(n * 100) / 100);
 }
 
-function techCard(cat) {
-  return document.querySelector(`.tech-chart-card[data-tech-cat="${cat}"]`);
-}
 
-function techNormalizeDaily(rows) {
-  return (Array.isArray(rows) ? rows : []).map((r) => {
-    const t = String(r.time || r.date || "").slice(0, 10);
-    return {
-      ...r,
-      time: t,
-      date: t,
-      open: Number(r.open),
-      high: Number(r.high),
-      low: Number(r.low),
-      close: Number(r.close),
-      volume: Number(r.volume) || 0,
-    };
-  }).filter((r) => r.time);
-}
-
-function techViewWindow(cat = null) {
-  const all = technicalState.allItems || [];
-  const total = all.length;
-  const useLocal = cat && !technicalState.lock && technicalState.localView[cat];
-  const src = useLocal ? technicalState.localView[cat] : technicalState;
-  let size = Number(src.viewSize) || 90;
-  if (size <= 0 || size > total) size = total || 90;
-  const maxStart = Math.max(0, total - size);
-  const start = Math.min(Math.max(0, Number(src.viewStart) || 0), maxStart);
-  return {
-    all,
-    total,
-    size,
-    maxStart,
-    start,
-    items: total ? all.slice(start, start + size) : [],
-  };
-}
-
-function techSetViewStart(next, { render = true, cat = null } = {}) {
-  const win = techViewWindow(cat);
-  const start = Math.min(Math.max(0, Number(next) || 0), win.maxStart);
-  const prevStart = technicalState.lock || !cat
-    ? technicalState.viewStart
-    : technicalState.localView[cat]?.viewStart ?? technicalState.viewStart;
-  if (technicalState.lock || !cat) {
-    technicalState.viewStart = start;
-  } else {
-    const loc = technicalState.localView[cat] || {
-      viewStart: technicalState.viewStart,
-      viewSize: technicalState.viewSize,
-    };
-    loc.viewStart = start;
-    technicalState.localView[cat] = loc;
-  }
-  if (render) renderAllTechCharts();
-  if (start <= 0 && Number(next) < prevStart && !technicalState.historyExhausted) {
-    void loadOlderTechnicalAnalysis({ mode: "pan" });
-  }
-}
-
-function techZoomViewport(anchorRatio, factor, { render = true, cat = null } = {}) {
-  const win = techViewWindow(cat);
-  if (win.total <= 0) return;
-  const minSize = 20;
-  const maxSize = win.total;
-  const ratioRaw = Number(anchorRatio);
-  const ratio = Math.min(1, Math.max(0, Number.isFinite(ratioRaw) ? ratioRaw : 0.5));
-  // 与 K线分析一致：factor>1 显示更多日K（缩小），factor<1 放大
-  let nextSize = Math.round(win.size * factor);
-  nextSize = Math.min(maxSize, Math.max(minSize, nextSize));
-  const anchorIndex = win.start + ratio * win.size;
-  let nextStart = Math.round(anchorIndex - ratio * nextSize);
-  nextStart = Math.min(Math.max(0, nextStart), Math.max(0, win.total - nextSize));
-  if (technicalState.lock || !cat) {
-    technicalState.viewSize = nextSize;
-    technicalState.viewStart = nextStart;
-  } else {
-    technicalState.localView[cat] = { viewStart: nextStart, viewSize: nextSize };
-  }
-  if (render) renderAllTechCharts(cat && !technicalState.lock ? cat : null);
-  if (factor > 1 && !technicalState.historyExhausted) {
-    const capped = nextSize >= win.total || nextStart <= 15 || nextStart + nextSize >= win.total - 5;
-    if (capped) void loadOlderTechnicalAnalysis({ mode: "zoom" });
-  }
-}
-
-function techPanByPixels(dx, canvasWidth, cat) {
-  const win = techViewWindow(cat);
-  if (win.maxStart <= 0 || win.size <= 0) return false;
-  const useMetric = cat !== "basic";
-  const layout = chartLayout(canvasWidth, techChartHeight(cat, 300), {
-    combo: useMetric,
-    fundflow: useMetric,
-    padLeft: cat === "basic" ? 34 : 52,
-  });
-  const barW = layout.price.w / win.size;
-  if (barW <= 0) return false;
-  const deltaBars = Math.round(-dx / barW);
-  if (!deltaBars) return false;
-  techSetViewStart(win.start + deltaBars, { render: true, cat });
-  return true;
-}
-
-function techSyncScrollBar(cat) {
-  const card = techCard(cat);
-  if (!card) return;
-  const bar = card.querySelector("[data-tech-scroll]");
-  const wrap = card.querySelector("[data-tech-axis]");
-  const win = techViewWindow(cat);
-  const canScroll = win.total > win.size && win.maxStart > 0;
-  if (wrap) wrap.classList.toggle("is-disabled", !canScroll);
-  if (!bar) return;
-  bar.disabled = !canScroll;
-  bar.min = "0";
-  bar.max = String(Math.max(0, win.maxStart));
-  bar.value = String(win.start);
-  const ratio = win.total > 0 ? Math.min(1, win.size / win.total) : 1;
-  bar.style.setProperty("--thumb-w", `${Math.max(28, Math.round(48 + ratio * 72))}px`);
-}
-
-function techMaBundle(cat, start, size) {
-  const bundle = getKlineMaBundle(technicalState.allItems, start, size, TECH_MA_LINES);
-  const visibleSet = technicalState.overlays.basic || new Set();
-  if (cat !== "basic") {
-    return { full: bundle.full, visible: {}, lines: TECH_MA_LINES };
-  }
-  const visible = {};
-  for (const line of TECH_MA_LINES) {
-    visible[line.key] = visibleSet.has(line.key) ? bundle.visible[line.key] || [] : [];
-  }
-  return { full: bundle.full, visible, lines: TECH_MA_LINES };
-}
-
-function techAlignedSeries(key, items) {
-  // series 行只有 date；alignMetricsToKline / itemAxisDate 只读 time
-  const rows = (technicalState.series?.[key] || []).map((r) => ({
-    ...r,
-    time: r.time || r.date,
-  }));
-  return alignMetricsToKline(items, rows);
-}
-
+/* 指标副图折线与均线网格：技术分析停用后仍被 K线分析（研判·K线分析）复用。 */
 /** 通用指标副图：多折线 + 可选参考水平线 */
 function drawTechLinePane(ctx, layout, items, colors, hoverIndex, {
   keys = [],
@@ -6463,215 +6228,6 @@ function drawTechLinePane(ctx, layout, items, colors, hoverIndex, {
   return true;
 }
 
-function techPaintSubplot(ctx, metricPane, items, colors, hoverIndex, subplot) {
-  const metricColors = {
-    accent: cssVar("--accent", "#2ad4b8"),
-    muted: colors.muted,
-    up: colors.up,
-    down: colors.down,
-    grid: colors.grid,
-    cross: colors.cross,
-  };
-  if (subplot === "macd") {
-    return drawMacdPane(
-      ctx,
-      metricPane,
-      techAlignedSeries("macd", items),
-      metricColors,
-      hoverIndex
-    );
-  }
-  if (subplot === "adx") {
-    return drawTechLinePane(ctx, metricPane, techAlignedSeries("adx", items), metricColors, hoverIndex, {
-      keys: ["adx", "plus_di", "minus_di"],
-      levels: [25],
-    });
-  }
-  if (subplot === "rsi") {
-    return drawTechLinePane(ctx, metricPane, techAlignedSeries("rsi", items), metricColors, hoverIndex, {
-      keys: ["rsi"],
-      fixedMin: 0,
-      fixedMax: 100,
-      levels: [30, 70],
-    });
-  }
-  if (subplot === "kdj") {
-    return drawTechLinePane(ctx, metricPane, techAlignedSeries("kdj", items), metricColors, hoverIndex, {
-      keys: ["k", "d", "j"],
-      levels: [20, 80],
-    });
-  }
-  if (subplot === "cci") {
-    return drawTechLinePane(ctx, metricPane, techAlignedSeries("cci", items), metricColors, hoverIndex, {
-      keys: ["cci"],
-      levels: [-100, 100],
-    });
-  }
-  if (subplot === "adl") {
-    return drawTechLinePane(ctx, metricPane, techAlignedSeries("adl", items), metricColors, hoverIndex, {
-      keys: ["adl"],
-    });
-  }
-  if (subplot === "cmf") {
-    return drawTechLinePane(ctx, metricPane, techAlignedSeries("cmf", items), metricColors, hoverIndex, {
-      keys: ["cmf"],
-      centerZero: true,
-      levels: [-0.1, 0.1],
-    });
-  }
-  if (subplot === "natr") {
-    return drawTechLinePane(ctx, metricPane, techAlignedSeries("natr", items), metricColors, hoverIndex, {
-      keys: ["natr"],
-    });
-  }
-  return false;
-}
-
-function techHoverIndexFromDate(items, date) {
-  if (!date || !items.length) return null;
-  const d = String(date).slice(0, 10);
-  const idx = items.findIndex((row) => String(row.time || row.date || "").slice(0, 10) === d);
-  return idx >= 0 ? idx : null;
-}
-
-function techUpdateHoverCard(cat, hoverIndex, evt, { absolute = false } = {}) {
-  const card = techCard(cat);
-  if (!card) return;
-  const hoverEl = card.querySelector("[data-tech-hover]");
-  if (!hoverEl) return;
-  const win = techViewWindow(cat);
-  const all = technicalState.allItems || [];
-  const source = absolute ? all : win.items;
-  if (hoverIndex == null || hoverIndex < 0 || hoverIndex >= source.length) {
-    hoverEl.classList.add("hidden");
-    hoverEl.setAttribute("aria-hidden", "true");
-    hoverEl.innerHTML = "";
-    return;
-  }
-  const d = source[hoverIndex];
-  const absIndex = absolute
-    ? Math.min(hoverIndex, Math.max(0, all.length - 1))
-    : Math.min(Math.max(win.start + hoverIndex, 0), Math.max(0, all.length - 1));
-  const overlays = technicalState.overlays[cat] || new Set();
-  const row = (label, valueHtml, valueCls = "") =>
-    `<span class="chart-hover-item"><span class="k">${escapeHtml(label)}</span><span class="v ${valueCls}">${valueHtml}</span></span>`;
-  const pctText = (pct) => {
-    if (pct == null || !Number.isFinite(Number(pct))) return null;
-    const n = Number(pct);
-    const cls = n > 0 ? "change-up" : n < 0 ? "change-down" : "";
-    const sign = n > 0 ? "+" : "";
-    return { text: `${sign}${n.toFixed(2)}%`, cls: `chart-hover-pct ${cls}` };
-  };
-  let pct = Number(d.pct_chg);
-  if ((!Number.isFinite(pct) || pct === 0) && absIndex > 0) {
-    const prevClose = Number(all[absIndex - 1]?.close);
-    const close = Number(d.close);
-    if (Number.isFinite(prevClose) && prevClose && Number.isFinite(close)) pct = ((close - prevClose) / prevClose) * 100;
-  }
-  const closeCls = Number.isFinite(pct) && pct > 0 ? "change-up" : Number.isFinite(pct) && pct < 0 ? "change-down" : "";
-  const p = pctText(pct);
-  const quoteRows = [
-    row("开盘", escapeHtml(fmtNum(d.open))),
-    row("最低", escapeHtml(fmtNum(d.low))),
-    row("最高", escapeHtml(fmtNum(d.high))),
-    row("收盘", escapeHtml(fmtNum(d.close)), closeCls),
-    p ? row("涨跌幅", escapeHtml(p.text), p.cls) : "",
-    row("成交量", escapeHtml(fmtVol(d.volume))),
-  ].filter(Boolean);
-
-  const { full: maFull } = getKlineMaBundle(all, win.start, win.size, TECH_MA_LINES);
-  const auxRows = TECH_MA_LINES.filter((line) => cat === "basic" && overlays.has(line.key))
-    .map((line) => {
-      const value = maPoint(maFull[line.key] || [], absIndex);
-      if (value == null) return "";
-      return row(line.label, `<span style="color:${line.color}">${escapeHtml(fmtNum(value))}</span>`);
-    })
-    .filter(Boolean);
-  const alignedHit = (seriesKey) => techAlignedSeries(seriesKey, [d])[0] || null;
-  const detailRows = [];
-  if (cat === "basic") {
-    const tone = (value) => (value > 0 ? "change-up" : value < 0 ? "change-down" : "");
-    const close = Number(d.close);
-    const prevClose = Number(all[absIndex - 1]?.close);
-    const mas = TECH_MA_LINES.map((line) => Number((maFull[line.key] || [])[absIndex]))
-      .filter((value) => Number.isFinite(value));
-    if (mas.length >= 2 && close > 0) {
-      const sign = (value) => (value > 0 ? 1 : value < 0 ? -1 : 0);
-      const dir = mas.slice(1).reduce((sum, value, i) => sum + sign(mas[i] - value), 0) / (mas.length - 1);
-      const spread = (Math.max(...mas) - Math.min(...mas)) / close;
-      detailRows.push(row("dir", escapeHtml(technicalFmtNum(dir)), tone(dir)));
-      detailRows.push(row("spread", escapeHtml(technicalFmtNum(spread))));
-    }
-    for (const line of TECH_MA_LINES) {
-      if (!overlays.has(line.key)) continue;
-      const values = maFull[line.key] || [];
-      const curMa = Number(values[absIndex]);
-      const prevMa = Number(values[absIndex - 1]);
-      const prev2Ma = Number(values[absIndex - 2]);
-      const period = String(line.key).replace(/^ma/, "");
-      const slope = Number.isFinite(curMa) && Number.isFinite(prevMa) && close
-        ? (curMa - prevMa) / close
-        : null;
-      const prevSlope = Number.isFinite(prevMa) && Number.isFinite(prev2Ma) && prevClose
-        ? (prevMa - prev2Ma) / prevClose
-        : null;
-      const accel = slope != null && prevSlope != null ? slope - prevSlope : null;
-      const diff = Number.isFinite(curMa) && Number.isFinite(close) ? close - curMa : null;
-      if (slope != null) detailRows.push(row(`斜率${period}`, escapeHtml(technicalFmtNum(slope)), tone(slope)));
-      if (accel != null) detailRows.push(row(`加速${period}`, escapeHtml(technicalFmtNum(accel)), tone(accel)));
-      if (diff != null) detailRows.push(row(`差值${period}`, escapeHtml(technicalFmtNum(diff)), tone(diff)));
-    }
-  }
-  if (cat === "trend" && overlays.has("sar")) {
-    const hit = alignedHit("sar");
-    if (hit) auxRows.push(...sarHoverRows(hit, row));
-  }
-  if (cat === "volatility" && overlays.has("boll")) {
-    const hit = alignedHit("boll");
-    if (hit) auxRows.push(...bollHoverRows(hit, row));
-  }
-  const subplot = technicalState.subplot[cat] || TECH_SUBPLOT_DEFAULT[cat];
-  if (subplot === "macd") {
-    const hit = alignedHit("macd");
-    if (hit) auxRows.push(...macdHoverRows(hit, row, { histLabel: "MACD" }));
-  } else if (subplot === "adx") {
-    const hit = alignedHit("adx");
-    if (hit) auxRows.push(...adxHoverRows(hit, row));
-  } else if (subplot && subplot !== "volume") {
-    const hit = alignedHit(subplot);
-    if (hit) {
-      const labels = {
-        rsi: [["rsi", "RSI"]],
-        kdj: [["k", "K"], ["d", "D"], ["j", "J"]],
-        cci: [["cci", "CCI"]],
-        adl: [["adl", "ADL"]],
-        cmf: [["cmf", "CMF"]],
-        natr: [["natr", "NATR"]],
-      }[subplot] || [];
-      for (const [key, label] of labels) {
-        const value = Number(hit[key]);
-        if (Number.isFinite(value)) auxRows.push(row(label, escapeHtml(technicalFmtNum(value))));
-      }
-    }
-  }
-  const line = (items, withTime = false) =>
-    `<div class="chart-hover-card-rows chart-hover-card-rows--inline">${
-      withTime ? `<span class="chart-hover-card-time">${escapeHtml(String(d.time || "").slice(0, 10))}</span>` : ""
-    }${items.join("")}</div>`;
-  hoverEl.innerHTML = `<div class="chart-hover-card-stack">${line(quoteRows, true)}${
-    auxRows.length ? line(auxRows) : ""
-  }${detailRows.length ? line(detailRows) : ""}</div>`;
-  hoverEl.classList.remove("hidden");
-  hoverEl.setAttribute("aria-hidden", "false");
-}
-
-function techHideHover(cat) {
-  const all = technicalState.allItems || [];
-  // 与 K线分析一致：离开图表后回落到最新一根日K的数据
-  techUpdateHoverCard(cat, all.length ? all.length - 1 : null, null, { absolute: true });
-}
-
-/** 均线下方格子阵列：一列对应一根日K，10 行依次为 3/5/10/20/60 斜率与价差 */
 function drawTechMaGrid(ctx, rect, items, win, maFull, colors, hoverIndex, layout) {
   const { x, y, w, h } = rect;
   if (!items.length || w <= 0 || h <= 0 || !layout?.price) return;
@@ -6717,7 +6273,7 @@ function drawTechMaGrid(ctx, rect, items, win, maFull, colors, hoverIndex, layou
     const close = Number(items[i]?.close);
     const cx = plotX + (i + 0.5) * slot;
     for (let r = 0; r < 10; r += 1) {
-      const line = TECH_MA_LINES[r % 5];
+      const line = LC_KLINE_MA_LINES[r % 5];
       const series = maFull[line.key] || [];
       const ma = Number(series[absIndex]);
       let value = null;
@@ -6739,522 +6295,6 @@ function drawTechMaGrid(ctx, rect, items, win, maFull, colors, hoverIndex, layou
   ctx.fillStyle = "rgba(132, 148, 168, 0.55)";
   ctx.fillRect(plotX, bodyY + rowH * 5 - 1, plotW, 1);
   ctx.restore();
-}
-
-function renderTechChart(cat, hoverIndex = null) {
-  const card = techCard(cat);
-  if (!card || card.hidden) return;
-  const canvas = card.querySelector("[data-tech-canvas]");
-  const wrap = card.querySelector("[data-tech-wrap]");
-  const empty = card.querySelector("[data-tech-empty]");
-  if (!canvas || !wrap) return;
-
-  const win = techViewWindow(cat);
-  const items = win.items;
-  techSyncScrollBar(cat);
-
-  if (!items.length) {
-    if (empty) empty.classList.remove("hidden");
-    techUpdateHoverCard(cat, null);
-    return;
-  }
-  if (empty) empty.classList.add("hidden");
-
-  let hi = hoverIndex;
-  if (hi == null && technicalState.hoverDate) {
-    hi = techHoverIndexFromDate(items, technicalState.hoverDate);
-  }
-  if (hi == null) {
-    const all = technicalState.allItems || [];
-    if (all.length) techUpdateHoverCard(cat, all.length - 1, null, { absolute: true });
-  }
-
-  const dpr = window.devicePixelRatio || 1;
-  const cssW = Math.max(320, wrap.clientWidth || 640);
-  const cssH = Math.max(240, wrap.clientHeight || 280);
-  canvas.width = Math.floor(cssW * dpr);
-  canvas.height = Math.floor(cssH * dpr);
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-  const colors = chartColors();
-  paintChartFrame(ctx, cssW, cssH, colors);
-  const subplot = technicalState.subplot[cat] || TECH_SUBPLOT_DEFAULT[cat];
-  // 基础类副图仅成交量 → combo=false；其余四类 = 价+量+指标区
-  const useMetric = subplot !== "volume";
-  const chartH = techChartHeight(cat, cssH);
-  const layout = chartLayout(cssW, chartH, {
-    combo: useMetric,
-    fundflow: useMetric,
-    padLeft: cat === "basic" ? 34 : 52,
-  });
-
-  const overlays = technicalState.overlays[cat] || new Set();
-  const maBundle = techMaBundle(cat, win.start, win.size);
-  const extrema = cat === "basic" && overlays.has("extrema")
-    ? (technicalState.series.extrema || [])
-    : null;
-  const sarAligned = cat === "trend" && overlays.has("sar")
-    ? techAlignedSeries("sar", items)
-    : null;
-  const bollAligned = cat === "volatility" && overlays.has("boll")
-    ? techAlignedSeries("boll", items)
-    : null;
-
-  drawKlineChart(
-    ctx,
-    layout,
-    items,
-    "day",
-    colors,
-    hi,
-    maBundle,
-    extrema,
-    null,
-    sarAligned,
-    bollAligned
-  );
-
-  if (cat === "basic") {
-    drawTechMaGrid(
-      ctx,
-      { x: 0, y: chartH, w: cssW, h: cssH - chartH },
-      items,
-      win,
-      maBundle.full,
-      colors,
-      hi,
-      layout
-    );
-  }
-
-  if (useMetric && layout.pe) {
-    const metricPane = {
-      price: layout.pe,
-      volume: { x: layout.pe.x, y: layout.pe.y + layout.pe.h, w: layout.pe.w, h: 0 },
-    };
-    const painted = techPaintSubplot(ctx, metricPane, items, colors, hi, subplot);
-    if (!painted) {
-      drawPaneCenterLabel(ctx, layout.pe, `暂无 ${String(subplot).toUpperCase()}`, {
-        muted: colors.muted,
-      });
-    }
-  }
-}
-
-function renderAllTechCharts(onlyCat = null) {
-  const cats = onlyCat ? [onlyCat] : TECH_CATS;
-  for (const cat of cats) renderTechChart(cat);
-}
-
-function techLastSeriesPoint(seriesKey, key) {
-  const rows = technicalState.series?.[seriesKey] || [];
-  for (let i = rows.length - 1; i >= 0; i -= 1) {
-    const value = Number(rows[i]?.[key]);
-    if (Number.isFinite(value)) return { value, index: i, rows };
-  }
-  return null;
-}
-
-function techDirection(cur, prev) {
-  if (!Number.isFinite(cur) || !Number.isFinite(prev)) {
-    return { arrow: "→", tone: "flat" };
-  }
-  const diff = cur - prev;
-  const eps = Math.max(1e-4, Math.abs(prev) * 0.001);
-  if (diff > eps) return { arrow: "↑", tone: "up" };
-  if (diff < -eps) return { arrow: "↓", tone: "down" };
-  return { arrow: "→", tone: "flat" };
-}
-
-function techIndicatorTrend({ series, key, kind }) {
-  const last = techLastSeriesPoint(series, key);
-  if (!last) return { arrow: "→", tone: "flat", text: "—" };
-  if (kind === "side") {
-    if (last.value > 0) return { arrow: "↑", tone: "up", text: "多头" };
-    if (last.value < 0) return { arrow: "↓", tone: "down", text: "空头" };
-    return { arrow: "→", tone: "flat", text: "未定" };
-  }
-  if (!last.index) return { arrow: "→", tone: "flat", text: technicalFmtNum(last.value) };
-  const prev = Number(last.rows[last.index - 1]?.[key]);
-  return { ...techDirection(last.value, prev), text: technicalFmtNum(last.value) };
-}
-
-function techCategoryTrend(cat) {
-  const evals = technicalState.data?.evaluation || {};
-  const text = (TECH_EVAL_KEYS[cat] || [])
-    .map((key) => `${key} ${evals[key] || ""}`)
-    .join(" ");
-  if (/偏空|空头|流出|下行|弱势区|超卖|跌破下轨|绿柱|背离/.test(text)) {
-    return { arrow: "↓", tone: "down", label: "偏弱" };
-  }
-  if (/偏多|多头|流入|上行|强势区|超买|突破上轨|沿上轨|红柱|趋势强|走强/.test(text)) {
-    return { arrow: "↑", tone: "up", label: "偏强" };
-  }
-  return { arrow: "→", tone: "flat", label: "震荡" };
-}
-
-function techTrendMeta(cat) {
-  const summary = techCategoryTrend(cat);
-  const indicators = (TECH_TREND_FIELDS[cat] || []).map((field) => {
-    const trend = techIndicatorTrend(field);
-    return `${field.label} ${trend.text}${trend.arrow}`;
-  });
-  return `${summary.arrow} ${summary.label}${indicators.length ? ` · ${indicators.join(" ")}` : ""}`;
-}
-
-function techApplyEvalTexts() {
-  const evals = technicalState.data?.evaluation || {};
-  for (const cat of TECH_CATS) {
-    const card = techCard(cat);
-    const el = card?.querySelector("[data-tech-eval]");
-    if (!el) continue;
-    const keys = TECH_EVAL_KEYS[cat] || [];
-    const text = keys
-      .map((k) => {
-        const raw = evals[k];
-        if (!raw) return "";
-        // 卡头只留一句短评，去掉冗长数值尾巴
-        const short = String(raw).split("（")[0].trim();
-        return `${k} ${short}`;
-      })
-      .filter(Boolean)
-      .join(" · ");
-    el.textContent = [techTrendMeta(cat), text].filter(Boolean).join("｜");
-  }
-}
-
-function techShowCards(show) {
-  const box = technicalEls();
-  if (box.empty) {
-    box.empty.hidden = Boolean(show);
-    box.empty.classList.toggle("hidden", Boolean(show));
-  }
-  for (const cat of TECH_CATS) {
-    const card = techCard(cat);
-    if (!card) continue;
-    // 同时用 hidden + class：.chart-card 的 display:flex 会盖掉原生 [hidden]
-    card.hidden = !show;
-    card.classList.toggle("is-tech-pending", !show);
-  }
-}
-
-/** 以 K线分析「走势」日K画布为基准，同步五张技术分析图的宽高 */
-function syncTechChartSizeFromLc() {
-  const body = technicalEls().body;
-  const lcWrap = document.getElementById("lcChartWrap");
-  if (!body || !lcWrap) return false;
-  const rect = lcWrap.getBoundingClientRect();
-  const width = Math.round(rect.width);
-  const height = Math.round(rect.height);
-  if (width < 320 || height < 200) return false;
-  body.style.setProperty("--tech-chart-w", `${width}px`);
-  body.style.setProperty("--tech-chart-h", `${height}px`);
-  return true;
-}
-
-function techSchedulePaint() {
-  window.requestAnimationFrame(() => {
-    syncTechChartSizeFromLc();
-    renderAllTechCharts();
-    window.requestAnimationFrame(() => {
-      syncTechChartSizeFromLc();
-      renderAllTechCharts();
-    });
-  });
-}
-
-function renderTechnicalAnalysis() {
-  const box = technicalEls();
-  if (!box.body) return;
-  if (technicalState.error) {
-    if (box.error) {
-      box.error.textContent = technicalState.error;
-      box.error.classList.remove("hidden");
-    }
-    techShowCards(false);
-    if (box.empty) {
-      box.empty.hidden = false;
-      box.empty.classList.remove("hidden");
-      box.empty.textContent = "加载失败";
-    }
-    return;
-  }
-  if (box.error) box.error.classList.add("hidden");
-
-  const data = technicalState.data;
-  if (!data) {
-    techShowCards(false);
-    if (box.empty) {
-      box.empty.hidden = false;
-      box.empty.classList.remove("hidden");
-      box.empty.textContent = "打开本页后加载日线与五类指标…";
-    }
-    return;
-  }
-
-  techShowCards(true);
-  syncTechChartSizeFromLc();
-  techApplyEvalTexts();
-  setupTechnicalCharts();
-  // 解除 hidden 后需等布局完成再画，否则 canvas 空白
-  techSchedulePaint();
-}
-
-function techPointerIndex(cat, evt) {
-  const card = techCard(cat);
-  const canvas = card?.querySelector("[data-tech-canvas]");
-  const wrap = card?.querySelector("[data-tech-wrap]");
-  const items = techViewWindow(cat).items;
-  if (!canvas || !wrap || !items.length) return null;
-  const rect = canvas.getBoundingClientRect();
-  const x = evt.clientX - rect.left;
-  const y = evt.clientY - rect.top;
-  const chartH = techChartHeight(cat, rect.height);
-  if (y > chartH) return null;
-  const subplot = technicalState.subplot[cat] || TECH_SUBPLOT_DEFAULT[cat];
-  const useMetric = subplot !== "volume";
-  const layout = chartLayout(rect.width, chartH, {
-    combo: useMetric,
-    fundflow: useMetric,
-    padLeft: cat === "basic" ? 34 : 52,
-  });
-  if (x < layout.price.x || x > layout.price.x + layout.price.w) return null;
-  const t = (x - layout.price.x) / layout.price.w;
-  return Math.min(items.length - 1, Math.max(0, Math.floor(t * items.length)));
-}
-
-function setupTechnicalCharts() {
-  if (technicalState.bound) return;
-  const box = technicalEls();
-  if (!box.body) return;
-  technicalState.bound = true;
-
-  for (const cat of TECH_CATS) {
-    const card = techCard(cat);
-    if (!card) continue;
-    const canvas = card.querySelector("[data-tech-canvas]");
-    const wrap = card.querySelector("[data-tech-wrap]");
-    const scrollBar = card.querySelector("[data-tech-scroll]");
-    const subplotSel = card.querySelector("[data-tech-subplot]");
-    const overlayWrap = card.querySelector("[data-tech-overlays]");
-
-    if (subplotSel) {
-      subplotSel.value = technicalState.subplot[cat] || TECH_SUBPLOT_DEFAULT[cat];
-      subplotSel.addEventListener("change", () => {
-        technicalState.subplot[cat] = subplotSel.value;
-        renderTechChart(cat);
-      });
-    }
-
-    overlayWrap?.querySelectorAll(".fundflow-legend-item input[type=checkbox]").forEach((input) => {
-      input.addEventListener("change", () => {
-        const key = input.closest(".fundflow-legend-item")?.getAttribute("data-series");
-        if (!key) return;
-        const set = technicalState.overlays[cat] || new Set();
-        if (input.checked) set.add(key);
-        else set.delete(key);
-        technicalState.overlays[cat] = set;
-        renderTechChart(cat);
-      });
-    });
-
-    bindChartPaneInteractions({
-      canvas,
-      wrap,
-      scrollBar,
-      hideHover: () => {
-        technicalState.hoverDate = null;
-        techHideHover(cat);
-      },
-      updateHover: (idx, evt) => {
-        const items = techViewWindow(cat).items;
-        const d = items[idx];
-        technicalState.hoverDate = d ? String(d.time || "").slice(0, 10) : null;
-        techUpdateHoverCard(cat, idx, evt);
-        if (technicalState.lock) {
-          for (const other of TECH_CATS) {
-            if (other === cat) continue;
-            renderTechChart(other, techHoverIndexFromDate(techViewWindow(other).items, technicalState.hoverDate));
-            techUpdateHoverCard(other, techHoverIndexFromDate(techViewWindow(other).items, technicalState.hoverDate), null);
-          }
-        }
-      },
-      render: (idx) => {
-        if (technicalState.lock) renderAllTechCharts();
-        else renderTechChart(cat, idx);
-      },
-      pointerIndexAt: (evt) => techPointerIndex(cat, evt),
-      panByPixels: (dx, width) => techPanByPixels(dx, width, cat),
-      viewWindow: () => {
-        const w = techViewWindow(cat);
-        return { ...w, full: false, span: 0 };
-      },
-      setViewStart: (next, opts) => techSetViewStart(next, { ...opts, cat }),
-      zoomViewport: (anchor, factor, opts) => techZoomViewport(anchor, factor, { ...opts, cat }),
-      syncScrollBar: () => {
-        if (technicalState.lock) TECH_CATS.forEach(techSyncScrollBar);
-        else techSyncScrollBar(cat);
-      },
-      layoutPctAxis: () => false,
-      layoutCompact: false,
-      chartHeightFor: (rect) => techChartHeight(cat, rect.height),
-      padLeftFor: () => (cat === "basic" ? 34 : 52),
-    });
-  }
-
-  // K线分析画布尺寸随窗口变化，五张技术分析图同步跟随
-  const lcWrap = document.getElementById("lcChartWrap");
-  if (typeof ResizeObserver !== "undefined" && lcWrap) {
-    let sizeFrame = 0;
-    const sizeObserver = new ResizeObserver(() => {
-      window.cancelAnimationFrame(sizeFrame);
-      sizeFrame = window.requestAnimationFrame(() => {
-        if (syncTechChartSizeFromLc()) renderAllTechCharts();
-      });
-    });
-    sizeObserver.observe(lcWrap);
-  } else {
-    window.addEventListener("resize", () => {
-      if (syncTechChartSizeFromLc()) renderAllTechCharts();
-    });
-  }
-}
-
-async function loadOlderTechnicalAnalysis({ mode = "zoom" } = {}) {
-  if (!code || technicalState.loading || technicalState.historyLoading || technicalState.historyExhausted) return;
-  const current = technicalState.allItems || [];
-  if (!current.length) return;
-  const first = String(current[0]?.time || "").slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(first)) {
-    technicalState.historyExhausted = true;
-    return;
-  }
-  technicalState.historyLoading = true;
-  try {
-    const endDay = shiftIsoDate(first, -1);
-    const qs = new URLSearchParams();
-    qs.set("code", code);
-    qs.set("adjust", "qfq");
-    qs.set("end", endDay || first);
-    qs.set("daily_limit", "0");
-    qs.set("extrema_layers", "3");
-    const json = await api(`/api/stocks/technical-analysis?${qs.toString()}`);
-    const existingDates = new Set(current.map((row) => String(row.time || row.date || "").slice(0, 10)));
-    const seen = new Set();
-    const fresh = techNormalizeDaily(json?.data?.daily)
-      .filter((row) => row.time < first)
-      .filter((row) => {
-        if (seen.has(row.time) || existingDates.has(row.time)) return false;
-        seen.add(row.time);
-        return true;
-      });
-    if (!fresh.length) {
-      technicalState.historyExhausted = true;
-      return;
-    }
-
-    const incomingSeries = json?.data?.series || {};
-    const mergedSeries = {};
-    const keys = new Set([
-      ...Object.keys(technicalState.series || {}),
-      ...Object.keys(incomingSeries),
-    ]);
-    const rowKey = (key, row) => {
-      const date = String(row?.date || row?.time || "").slice(0, 10);
-      return key === "extrema" ? `${date}|${row?.type}|${row?.layer}` : date;
-    };
-    for (const key of keys) {
-      const map = new Map();
-      for (const row of technicalState.series?.[key] || []) {
-        const k = rowKey(key, row);
-        if (k && !String(k).startsWith("|")) map.set(k, row);
-      }
-      for (const row of incomingSeries[key] || []) {
-        const date = String(row?.date || row?.time || "").slice(0, 10);
-        if (date >= first) continue;
-        const k = rowKey(key, row);
-        if (k && !String(k).startsWith("|") && !map.has(k)) map.set(k, row);
-      }
-      mergedSeries[key] = [...map.values()].sort((a, b) =>
-        String(a.date || a.time || "").localeCompare(String(b.date || b.time || ""))
-      );
-    }
-
-    const prevStart = technicalState.viewStart;
-    const prevSize = technicalState.viewSize;
-    technicalState.allItems = [...fresh, ...current];
-    technicalState.series = mergedSeries;
-    if (mode === "zoom") {
-      technicalState.viewSize = Math.min(technicalState.allItems.length, prevSize + fresh.length);
-      technicalState.viewStart = Math.min(
-        Math.max(0, prevStart + fresh.length),
-        Math.max(0, technicalState.allItems.length - technicalState.viewSize)
-      );
-    } else {
-      technicalState.viewStart = Math.min(
-        Math.max(0, prevStart + fresh.length - 1),
-        Math.max(0, technicalState.allItems.length - prevSize)
-      );
-    }
-  } catch {
-    /* 保留当前数据，允许下次手势重试 */
-  } finally {
-    technicalState.historyLoading = false;
-    renderAllTechCharts();
-  }
-}
-
-async function loadTechnicalAnalysis({ refresh = false } = {}) {
-  const box = technicalEls();
-  if (!box.body) return;
-  if (technicalState.loading) return;
-  if (!refresh && technicalState.data && technicalState.loadedCode === code) {
-    renderTechnicalAnalysis();
-    return;
-  }
-  technicalState.loading = true;
-  technicalState.error = "";
-  if (box.error) box.error.classList.add("hidden");
-  techShowCards(false);
-  if (box.empty) {
-    box.empty.hidden = false;
-    box.empty.classList.remove("hidden");
-    box.empty.textContent = "加载中…";
-  }
-  try {
-    const qs = new URLSearchParams();
-    if (code) qs.set("code", code);
-    // 与 K线分析「走势」一致：先取近端日K + 前复权，历史在缩放/平移到边界时再补
-    qs.set("adjust", "qfq");
-    qs.set("daily_limit", "0");
-    qs.set("extrema_layers", "3");
-    const json = await api(`/api/stocks/technical-analysis?${qs.toString()}`);
-    const data = json.data || null;
-    technicalState.data = data;
-    technicalState.loadedCode = code;
-    technicalState.allItems = techNormalizeDaily(data?.daily);
-    technicalState.series = data?.series || {};
-    const hint = Number(data?.meta?.view_size_hint) || 90;
-    const total = technicalState.allItems.length;
-    technicalState.viewSize = Math.min(hint, total || hint);
-    technicalState.viewStart = Math.max(0, total - technicalState.viewSize);
-    technicalState.localView = {};
-    technicalState.hoverDate = null;
-    technicalState.historyLoading = false;
-    technicalState.historyExhausted = false;
-  } catch (err) {
-    technicalState.error = err && err.message ? err.message : "加载失败";
-    technicalState.data = null;
-    technicalState.loadedCode = "";
-    technicalState.allItems = [];
-    technicalState.series = {};
-    technicalState.historyLoading = false;
-    technicalState.historyExhausted = false;
-  } finally {
-    technicalState.loading = false;
-    renderTechnicalAnalysis();
-  }
 }
 
 function applyStock(stock, industryMeta = {}) {
@@ -7282,7 +6322,6 @@ function applyStock(stock, industryMeta = {}) {
   renderMetrics(stock);
   notifyAnalysisIdentity(stock, { ready: true });
   syncAddGroupBtn();
-  if (judgmentSubTab === "technical") loadTechnicalAnalysis({ refresh: true });
 }
 
 function cninfoWhy(item) {
@@ -7666,7 +6705,6 @@ function judgmentFamilyOf(view) {
   if (view === "kline") return "kline";
   if (view === "deal") return "deal";
   if (view === "sentiment") return "sentiment";
-  if (view === "technical") return "technical";
   return view;
 }
 
@@ -7674,13 +6712,11 @@ function syncJudgmentToolPages(view = judgmentSubTab) {
   const isKline = view === "kline";
   const isDeal = view === "deal";
   const isSpec = view === "sentiment";
-  const isTech = view === "technical";
-  const toolOnly = isKline || isDeal || isSpec || isTech;
+  const toolOnly = isKline || isDeal || isSpec;
   const aiPage = document.querySelector("#panel-judgment .company-analysis-page");
   const lcPage = document.getElementById("lineComparePage");
   const dealPage = document.getElementById("dealAnalysisPage");
   const specPage = document.getElementById("speculationPage");
-  const techPage = document.getElementById("technicalAnalysisPage");
   if (aiPage) {
     aiPage.hidden = toolOnly;
     aiPage.setAttribute("aria-hidden", toolOnly ? "true" : "false");
@@ -7697,10 +6733,6 @@ function syncJudgmentToolPages(view = judgmentSubTab) {
   if (specPage) {
     specPage.hidden = !toolOnly;
     specPage.setAttribute("aria-hidden", isSpec ? "false" : "true");
-  }
-  if (techPage) {
-    techPage.hidden = !toolOnly;
-    techPage.setAttribute("aria-hidden", isTech ? "false" : "true");
   }
   syncDealQuotesMount();
 }
@@ -7766,10 +6798,6 @@ function bootstrapJudgmentSubTab(view = judgmentSubTab) {
   }
   if (view === "sentiment") {
     loadSpeculation({ refresh: false });
-    return;
-  }
-  if (view === "technical") {
-    loadTechnicalAnalysis({ refresh: false });
     return;
   }
   window.CompanyAnalysis?.onPanel?.(view);
@@ -14614,7 +13642,7 @@ function switchMainPanel(panelId) {
   if (next === activeMainPanel) {
     if (
       next === "judgment"
-      && (isAnalysisPanel(rawPanel) || isKlineJudgment(rawPanel) || isDealJudgment(rawPanel) || isSpeculationJudgment(rawPanel) || isTechnicalJudgment(rawPanel))
+      && (isAnalysisPanel(rawPanel) || isKlineJudgment(rawPanel) || isDealJudgment(rawPanel) || isSpeculationJudgment(rawPanel))
     ) {
       setJudgmentSubTab(rawPanel);
     }

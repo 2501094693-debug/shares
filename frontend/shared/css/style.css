@@ -15855,7 +15855,11 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 }
 
 .chart-card--conclusion .chart-card__head {
-  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 10px;
 }
 
 .chart-card--conclusion .chart-card__head-main {
@@ -19204,122 +19208,3 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   }
 }
 
-/* ============================ 研判 · 技术分析页 ============================ */
-.company-panel[data-panel="judgment"] .judgment-view > .technical-analysis-page,
-html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .technical-analysis-page {
-  flex: 1 1 0%;
-  min-height: 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.company-panel[data-panel="judgment"] .judgment-view > .technical-analysis-page[hidden] {
-  display: none !important;
-}
-
-/* 当前 family 为 technical：激活显示 */
-.company-panel[data-panel="judgment"][data-judgment-family="technical"] .technical-analysis-page {
-  display: flex !important;
-  position: relative;
-  z-index: 1;
-  visibility: visible;
-  pointer-events: auto;
-  content-visibility: visible;
-}
-
-/* 其它工具页 family 下：停泊技术分析页（保留布局，不显示） */
-.company-panel[data-panel="judgment"][data-judgment-family="kline"] .technical-analysis-page,
-.company-panel[data-panel="judgment"][data-judgment-family="deal"] .technical-analysis-page,
-.company-panel[data-panel="judgment"][data-judgment-family="sentiment"] .technical-analysis-page {
-  display: flex !important;
-  position: absolute !important;
-  inset: 0;
-  visibility: hidden !important;
-  pointer-events: none !important;
-  z-index: 0;
-  content-visibility: hidden;
-  flex: none !important;
-  height: 100% !important;
-  min-height: 0;
-  overflow: hidden;
-}
-
-/* family=technical 时停泊其它工具页 & 隐藏 AI 分析页 */
-.company-panel[data-panel="judgment"][data-judgment-family="technical"] .line-compare-page,
-.company-panel[data-panel="judgment"][data-judgment-family="technical"] .deal-analysis-page,
-.company-panel[data-panel="judgment"][data-judgment-family="technical"] .speculation-page {
-  display: flex !important;
-  position: absolute !important;
-  inset: 0;
-  visibility: hidden !important;
-  pointer-events: none !important;
-  z-index: 0;
-  content-visibility: hidden;
-  flex: none !important;
-  height: 100% !important;
-  min-height: 0;
-}
-
-.company-panel[data-panel="judgment"][data-judgment-family="technical"] .company-analysis-page {
-  display: none !important;
-}
-
-.technical-analysis-page { min-width: 0; }
-
-.technical-analysis-error { margin: 8px 14px; }
-
-.technical-analysis-body {
-  flex: 1 1 0%;
-  min-height: 0;
-  overflow: auto;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-}
-
-.technical-empty,
-.technical-analysis-error { align-self: stretch; }
-.technical-empty { margin: 0; }
-
-.technical-charts {
-  gap: 12px;
-}
-
-/* .chart-card { display:flex } 会盖掉原生 [hidden]，加载中空白壳必须强藏 */
-.tech-chart-card[hidden],
-.tech-chart-card.is-tech-pending {
-  display: none !important;
-}
-
-/* 覆盖 .chart-card { height:100% }，五图纵排可滚动，单卡画布与 K线分析走势图同尺寸 */
-.tech-chart-card.chart-card {
-  flex: 0 0 auto;
-  width: var(--tech-chart-w, min(100%, 860px));
-  max-width: 100%;
-  height: auto;
-  min-height: 0;
-  overflow: visible;
-}
-
-/* 宽高由 JS 从 #lcChartWrap 实测后写入，保证比例完全一致 */
-.tech-chart-card .chart-card__stage {
-  flex: 0 0 auto;
-  height: var(--tech-chart-h, clamp(320px, 42vh, 460px));
-  min-height: var(--tech-chart-h, 320px);
-}
-
-
-.tech-chart-card .chart-card__stage .chart-canvas-wrap {
-  flex: none;
-  height: 100%;
-  min-height: 0;
-}
-
-/* 与 K线分析主图一致：不显示底部时间轴占位 */
-.tech-chart-card .chart-card__foot {
-  display: none;
-}
