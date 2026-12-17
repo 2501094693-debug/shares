@@ -53,7 +53,6 @@ def main() -> int:
                 labels = {
                     "init": "解析公司",
                     "fetch": "采集官方披露",
-                    "search": "联网补充",
                     "explain": "生成简述",
                     "save": "保存报告",
                 }

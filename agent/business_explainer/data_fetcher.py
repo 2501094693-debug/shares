@@ -1,7 +1,6 @@
 """业务简述数据采集。
 
-主线来源：交易所（沪深北）、巨潮资讯、七家指定披露媒体官网。
-补充来源：联网搜索最新财报解读、行业报告等公开网页（不得覆盖主线事实）。
+来源：交易所（沪深北）、巨潮资讯、七家指定披露媒体官网及公告 PDF 正文。
 """
 
 from __future__ import annotations
@@ -408,75 +407,5 @@ def fetch_business_explainer_data(
         "sources_used": sources,
         "errors": errors,
         "data_available": bool(sections),
-    }
-
-
-def fetch_web_supplement(
-    company: str,
-    stock: dict[str, str] | None = None,
-    *,
-    progress_node: str = "be_search",
-) -> dict[str, Any]:
-    """联网搜索补充：最新财报、行业报告、护城河与客户价值公开信息。"""
-    from agent.tools.progress import report
-    from agent.tools.web_search import search_for_business, web_search_status
-
-    resolved = stock or resolve_company(company)
-    code = resolved["code"]
-    name = resolved["name"]
-    available, engine_hint = web_search_status()
-    if not available:
-        report(progress_node, engine_hint, phase="web_search_skip", status="done")
-        return {
-            "text": "",
-            "engines": [],
-            "used": False,
-            "sources_used": [],
-        }
-
-    report(
-        progress_node,
-        f"联网补充检索（{engine_hint}）…",
-        phase="web_search",
-        status="running",
-    )
-
-    def _on_query(query: str) -> None:
-        report(progress_node, f"检索：{query}", phase="web_search")
-
-    text, engines = search_for_business(
-        name,
-        stock_code=code,
-        progress_cb=_on_query,
-    )
-    used = bool(text)
-    if used:
-        engine_label = "+".join(engines) if engines else engine_hint
-        sources = [f"联网搜索（{engine_label}）"]
-        report(
-            progress_node,
-            f"联网补充完成（{engine_label}）",
-            phase="web_search_done",
-            status="running",
-        )
-    else:
-        report(
-            progress_node,
-            "联网搜索未返回有效结果，将仅依据官方披露撰写",
-            phase="web_search_done",
-            status="running",
-            level="warn",
-        )
-        sources = []
-
-    header = (
-        f"> **补充范围**：{name}（{code}）的公开网页检索；"
-        "数字与事实若与交易所/巨潮冲突，以官方披露为准。\n\n"
-    )
-    return {
-        "text": (header + text) if text else "",
-        "engines": engines,
-        "used": used,
-        "sources_used": sources,
     }
 

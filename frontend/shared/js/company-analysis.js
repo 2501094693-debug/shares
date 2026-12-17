@@ -144,8 +144,17 @@
     html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
     html = html.replace(/〔来源：(.+?)〕/g, '<cite class="ai-source" title="$1">〔来源：$1〕</cite>');
     html = html.replace(/^&gt; (.+)$/gm, "<blockquote>$1</blockquote>");
+    // 水平分割线（如段永平视角上下的 ---），须在段落合并前处理
+    html = html.replace(/^[ \t]*-{3,}[ \t]*$/gm, "<hr>");
     html = html.replace(/^[ \t]*- (.+)$/gm, "<li>$1</li>");
     html = html.replace(/(<li>.*<\/li>\n?)+/g, (m) => `<ul>${m}</ul>`);
+    // 有序列表（如参考资料索引的 1. 2. 3.）：按连续块生成 <ol>，保留原始起始编号
+    html = html.replace(/((?:^[ \t]*\d+\. [^\n]*\n?)+)/gm, (block) => {
+      const lines = block.replace(/\n$/, "").split("\n");
+      const start = Number((block.match(/^[ \t]*(\d+)\. /m) || [])[1] || 1);
+      const items = lines.map((line) => `<li>${line.replace(/^[ \t]*\d+\. /, "")}</li>`).join("");
+      return `<ol start="${start}">${items}</ol>`;
+    });
     html = html.replace(/\|(.+)\|\n\|[-| :]+\|\n((?:\|.*\|\n?)+)/g, (_, head, body) => {
       const ths = head.split("|").filter(Boolean).map((c) => `<th>${c.trim()}</th>`).join("");
       const rows = body.trim().split("\n").map((line) => {

@@ -12,7 +12,6 @@ _job: dict[str, Any] | None = None
 AGENT_LABELS: dict[str, str] = {
     "be_init": "解析公司",
     "be_fetch": "采集资料",
-    "be_search": "联网补充",
     "be_explain": "生成简述",
     "be_save": "保存报告",
 }
@@ -24,9 +23,6 @@ PHASE_LABELS: dict[str, str] = {
     "fetch_section": "采集数据",
     "fetch_pdf": "抽取公告 PDF",
     "fetch_data_done": "数据采集完成",
-    "web_search": "联网补充",
-    "web_search_done": "联网补充完成",
-    "web_search_skip": "跳过联网",
     "llm": "LLM 生成",
     "llm_done": "生成完成",
     "analyze": "规则分析",
@@ -36,7 +32,7 @@ PHASE_LABELS: dict[str, str] = {
     "failed": "失败",
 }
 
-ALL_AGENTS = ["be_init", "be_fetch", "be_search", "be_explain", "be_save"]
+ALL_AGENTS = ["be_init", "be_fetch", "be_explain", "be_save"]
 
 
 def normalize_node(node: str) -> str:

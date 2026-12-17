@@ -12,7 +12,6 @@ from agent.business_explainer.state import BusinessExplainerState
 from agent.config import REPORTS_DIR
 from agent.business_explainer.data_fetcher import (
     fetch_business_explainer_data,
-    fetch_web_supplement,
     resolve_company,
 )
 from agent.tools.llm import get_llm
@@ -68,49 +67,6 @@ def fetch_data(state: BusinessExplainerState) -> dict:
     }
 
 
-def search_web_supplement(state: BusinessExplainerState) -> dict:
-    """联网搜索补充最新财报与行业公开信息。失败不阻断主线。"""
-    company = state["company"]
-    stock = {
-        "code": state.get("stock_code", ""),
-        "name": state.get("stock_name", ""),
-        "market": state.get("stock_market", ""),
-    }
-
-    emit_progress("be_search", "开始联网补充检索…", phase="web_search", status="running")
-    pack = fetch_web_supplement(company, stock, progress_node="be_search")
-
-    extra = pack.get("sources_used") or []
-    sources = list(state.get("sources_used") or [])
-    for item in extra:
-        if item not in sources:
-            sources.append(item)
-
-    used = bool(pack.get("used"))
-    engines = pack.get("engines") or []
-    if used:
-        emit_progress(
-            "be_search",
-            f"联网补充完成（{'+'.join(engines) or '已检索'}）",
-            phase="web_search_done",
-            status="done",
-        )
-    else:
-        emit_progress(
-            "be_search",
-            "未获得联网补充，将仅依据官方披露撰写",
-            phase="web_search_done",
-            status="done",
-        )
-
-    return {
-        "web_context": pack.get("text") or "",
-        "web_engines": engines,
-        "web_search_used": used,
-        "sources_used": sources,
-    }
-
-
 def generate_explanation(state: BusinessExplainerState) -> dict:
     """调用 LLM 生成通俗、全面的业务解读，并以段永平视角收尾。"""
     company = state["company"]
@@ -124,7 +80,6 @@ def generate_explanation(state: BusinessExplainerState) -> dict:
         data_cutoff_date=state.get("data_cutoff_date", ""),
         data_context=state.get("data_context", ""),
         sources=state.get("sources_used", []),
-        web_context=state.get("web_context", ""),
     )
 
     llm = get_llm()
@@ -133,15 +88,12 @@ def generate_explanation(state: BusinessExplainerState) -> dict:
     )
     content = response.content or ""
 
-    engines = state.get("web_engines") or []
-    supplement = f"联网搜索（{'+'.join(engines)}）" if state.get("web_search_used") else "联网未启用或无结果"
     header = (
         f"# {state.get('stock_name') or company} 业务简述\n\n"
         f"> 代码: {state.get('stock_code', '')} | "
         f"数据截止: {state.get('data_cutoff_date', '')} | "
         f"范围: 仅该公司 · 商业模式 / 护城河 / 用户价值 / 近一年经营 | "
         f"主线: 交易所 · 巨潮 · 七网 · 公告PDF正文 | "
-        f"补充: {supplement} | "
         f"视角: 段永平好生意标准\n\n"
     )
     brief = header + content

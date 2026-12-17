@@ -1754,9 +1754,20 @@ button.ai-brief-mode.is-active {
   color: var(--muted);
 }
 
-.ai-report-body ul {
+.ai-report-body ul,
+.ai-report-body ol {
   margin: 0.4rem 0;
   padding-left: 1.1rem;
+}
+
+.ai-report-body ol li {
+  margin: 0.15rem 0;
+}
+
+.ai-report-body hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0.9rem 0;
 }
 
 .ai-report-body p {

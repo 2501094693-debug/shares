@@ -19,6 +19,7 @@ backend/account.session
 # App caches
 backend/cache/
 agent/cache/
+agent/reports/
 cache/thsdk/*.bak*
 
 # Large binaries / captures (do not commit)

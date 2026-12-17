@@ -5,7 +5,7 @@ window.AI_MODES = {
     label: "业务简述",
     pageTitle: "ORBIT · 智能分析",
     heading: "业务简述 · AI视角",
-    subtitle: "主线：交易所 / 巨潮 / 七网 / 公告 PDF 正文 · 联网补充 · 段永平视角",
+    subtitle: "主线：交易所 / 巨潮 / 七网 / 公告 PDF 正文 · 段永平视角",
     startBtn: "生成简述",
     historyHead: "历史报告",
     reportTitle: "业务简述",
@@ -20,7 +20,6 @@ window.AI_MODES = {
     agentDefs: [
       { id: "be_init", name: "解析公司", subtitle: "识别代码与名称" },
       { id: "be_fetch", name: "采集资料", subtitle: "交易所 / 巨潮 / 七网 / PDF正文" },
-      { id: "be_search", name: "联网补充", subtitle: "最新财报 / 行业公开信息" },
       { id: "be_explain", name: "生成简述", subtitle: "商业模式 · 护城河 · 段永平视角" },
       { id: "be_save", name: "保存报告", subtitle: "写入 Markdown" },
     ],
@@ -28,7 +27,7 @@ window.AI_MODES = {
       <div class="ai-empty-state">
         <div class="ai-empty-icon" aria-hidden="true">◉</div>
         <h3>先看生意，再听段永平</h3>
-        <p>以交易所、巨潮、七网披露为主线，下载年报等公告 PDF 抽取经营正文，联网补充最新公开信息，逐段标注来源，最后用段永平的标准评价这是不是一门好生意。</p>
+        <p>以交易所、巨潮、七网披露为主线，下载年报等公告 PDF 抽取经营正文，逐段标注来源，最后用段永平的标准评价这是不是一门好生意。</p>
         <ul class="ai-empty-tips">
           <li>商业模式、收入结构、飞轮</li>
           <li>护城河五项逐一验证</li>
