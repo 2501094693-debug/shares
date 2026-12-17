@@ -1,0 +1,40 @@
+=== theme_key_points ===
+[200] https://basic.10jqka.com.cn/fuyao/f10_stock_index/concept/v1/theme_key_points?subject=17-600519
+    {"status_code":0,"data":[{"title":"要点一：茅台酒及系列酒的生产与销售","content":"贵州茅台公司在报告期内主要从事茅台酒及系列酒的生产与销售。其主导产品“贵州茅台酒”是大曲酱香型白酒的代表，具有国家地理标志产品、有机食品和国家非物质文化遗产的多重身份。公司的营销网络覆盖国内市场及全球64个国家和地区。生产过程中，公司采取“公司+地方政府+供应商+合作社或农户”的模式采购高粱，采用“公司+供应商+合作社或农场”的模式采购小麦，其他原辅料及包装材料则通过集中采购方式获取。产品的生产工艺包括制曲、制酒、贮存、勾兑和包装。销售方面，公司通过直销和批发代理渠道进行销售，其中直销渠道包括自营和“i茅台”等数字营销平台，批发代理渠道则涵盖社会经销商、商超和电商等。","update_date":"2025-02-08"},{"title":"要点二：具有极高的市场认可度和品牌价值","content":"贵州茅台酒是公司的主导产品，作为我国大曲酱香型白酒的鼻祖，集国家地理标志产品、有机食品和国家非物质文化遗产于一身，具有极高的市场认可度和品牌价值。公司拥有“品质、品牌、工艺、环境、文化”五大核心竞争力。","update_date":"2026-08-15"},{"title":"要点三：生产工艺","content":"公司采用传统工艺进行生产，工艺流程为制曲—制酒—贮存—勾兑—包装。公司始终坚持“质量是生命之魂”，深入践行“崇本守道、坚守工艺、贮足陈酿、不卖新酒”质量观。上半年茅台酒、系列酒分别实现基酒产量4.1万吨、3.1万吨，持续保持优质稳产。","update_date":"2026-08-15"},{"title":"要点四：直销和批发代理渠道","content":"公司产品通过直销和批发代理渠道进行销售。直销渠道指线下自营门店、i茅台平台、代售等，批发代理渠道指社会经销商、商超、电商等。公司构建了批发、线下零售、线上零售、餐饮等渠道并行的渠道布局，形成“自售+经销+代售”多维协同的营销体系。","update_date":"2026-08-15"},{"title":"要点五：品牌推广","content":"公司聚焦“卖酒”向“卖生活方式”转变，打造多元化文化体验场景；支持“东方传统色彩计划”，发布应用2026年度主题色“齐紫色”；参与2026世界品牌莫干山大会、达沃斯世界经济论坛等国内外重大活动，传递茅台价值主张，品牌知名度、美誉度持续攀升。","update_date":"2026-08-15"},{"title":"要点六：全球酒类品牌价值榜首","content":"贵州茅台公司主要从事茅台酒及系列酒的生产与销售。作为我国大曲酱香型白酒的鼻祖和典型代表，贵州茅台酒集国家地理标志产品、有机食品和国家非物质文化遗产于一身，彰显其在行业中的独特地位。公司营销网络覆盖国内市场及全球五大洲66个国家和地区，品牌价值在全球范围内得到广泛认可。茅台以583.80亿美元的品牌价值，在《BrandFinance2025年中国品牌价值500强》榜单中位列烈酒板块首位，品牌强度评级达到最高的AAA+级，显示其在市场中的强大影响力。","update_date":"2026-04-17"}],"status_msg":"success"}
+[200] https://basic.10jqka.com.cn/fuyao/f10_stock_index/concept/v1/theme_key_points?subject=33-000001
+    {"status_code":0,"data":[{"title":"要点一：卓越领先的智能化零售银行","content":"本行坚持以“中国最卓越、全球领先的智能化零售银行”为战略目标，坚持“零售做强、对公做精、同业做专”战略方针，持续升级零售、对公、资金同业业务经营策略，持续强化风险管理，持续深化数字化转型，整体业务经营保持稳健。","update_date":"2025-02-10"},{"title":"要点二：科技金融","content":"本行利用领先数字技术为战略转型注入动力，不断提升科技对金融服务的赋能水平。科技赋能零售业务，全面深化零售数字化工程，通过拓展数字营销渠道、加强数字化经营、优化数字化服务，将数字化平台打造为客户经营的线上阵地；科技赋能对公业务，建立以客户需求为导向、数据驱动的客户分层经营体系，通过生态经营、综合金融服务和人工智能（AI）赋能，持续夯实客户基础；科技赋能资金同业业务，投资交易将科技创新与细分场景深度结合，提升交易效率、风控和投研能力，客户业务运用领先的iDeal平台、“行e通”平台等提供综合服务。","update_date":"2026-08-15"},{"title":"要点三：零售银行","content":"本行坚持零售战略定位不动摇，以客户为中心，打造特色零售银行，围绕“效益优先、兼顾规模”的经营目标，持续强化核心业务能力。大财富管理业务推进结构优化，升级财富管理服务，将银保业务打造为重要增长引擎；贷款业务促进“量、价、险”平衡，优化业务结构，持续提升优质客群占比，抵押类贷款占个人贷款的比例为62.2%；数字化平台持续深化赋能，推进全渠道获客一体化布局，依托平安集团生态资源，拓展场景化获客模式。","update_date":"2026-08-15"},{"title":"要点四：汽车金融","content":"平安银行聚焦新能源汽车市场，深化品牌企业合作，优化线上化产品与服务。2024年1-9月，个人新能源汽车贷款新发放额同比增长54.8%，显示出强劲的市场拓展能力。","update_date":"2025-02-10"},{"title":"要点五：财富管理","content":"本行大财富管理业务推进结构持续优化、业务高质量发展。提升场景化经营能力，重点拓宽公私联动、平台引流、交易结算等场景，加强账户数字化能力建设；升级财富管理服务，将银保业务打造为大财富业务增长的重要引擎，提升财富队伍的综合资产配置能力，打造针对不同客户的优势产品，并围绕重点客群升级权益服务。","update_date":"2026-08-15"},{"title":"要点六：跨境金融","content":"本行紧跟国家发展战略，在对公业务方面重点发力跨境金融，充分发挥平安集团综合金融优势，通过“商行+投行+投资”的综合性解决方案，为客户提供一站式金融服务，助力企业产业转型升级。","update_date":"2026-08-15"},{"title":"要点七：智能化零售银行先锋","content":"平安银行是中国内地首家公开上市的全国性股份制商业银行，在科技赋能、零售业务、综合金融等领域形成了较为鲜明的经营特色。公司坚持以“中国最卓越、全球领先的智能化零售银行”为战略目标，坚持“零售做强、对公做精、同业做专”战略方针。据年报披露，2026年6月末，本集团资产总额60,287.85亿元，发放贷款和垫款本金总额34,522.74亿元，吸收存款本金余额36,605.87亿元。本行持续加大实体经济支持力
+[200] https://basic.10jqka.com.cn/fuyao/f10_stock_index/concept/v1/theme_key_points?subject=17-000001
+    {"status_code":-1,"data":null,"succeed":false,"status_msg":"subjects not matched share"}
+
+=== SZ stock concept page (000001 平安银行) ===
+[200] https://basic.10jqka.com.cn/000001/concept.html bytes=51781
+    <input id="stockCode" type="hidden" value="000001">
+    <input id="F002" type="hidden" value="����֤ȯ������">
+    <input id="stockName" type="hidden" value="ƽ������">
+    <input id="marketId" type="hidden" value="33">
+   count[常规概念]=0
+   count[新兴概念]=0
+   count[其他概念]=0
+   count[题材要点]=0
+   count[概念对比]=0
+   count[gnContent]=1
+   count[gnStockList]=0
+   count[emerging]=2
+
+=== q.10jqka.com.cn concept detail ===
+[200] https://q.10jqka.com.cn/gn/detail/code/885761/ bytes=63446
+    '<!DOCTYPE html>\r\n<html>\r\n<head>\r\n    <meta charset="gbk">\r\n    <title>��������_ͬ��˳��������_ͬ��˳�ƾ���</title>\r\n    <meta name="keywords" content="����,������,���ڷ���,������վ,������Ϣ,������Ѷ,������Ϣ����,Ͷ��,����Ͷ��,Ͷ������,��Ʊ"/>\r\n    <meta name="description" content="����ͬ��˳������Ϣ�ɷ����\u07b9�˾��ͬ��˳��'
+[401] https://q.10jqka.com.cn/gn/detail/field/264648/order/desc/page/1/ajax/1/code/885761 bytes=416
+    '<html><body>\n    <script type="text/javascript" src="//s.thsi.cn/js/chameleon/chameleon.1.7.min.1797522.js"></script> <script src="//s.thsi.cn/js/chameleon/chameleon.1.7.min.1797522.js" type="text/javascript"></script>\n    <script language="javascript" type="text/javascript">\n    window.location.hre'
+
+=== concept_v9.js ===
+[200] https://s.thsi.cn/js/basic/stockph_v2/stock/concept_v9-2cd17f.js bytes=30464
+paths in js:
+    //basic.10jqka.com.cn/ajax/stock/conceptlist.php
+    //i.thsi.cn/images/basic/stock/column.png
+    //i.thsi.cn/images/stockpage/new/column.png
+    //news.10jqka.com.cn/app/concept_v2/pc/history
+    /16/
+    /48/
+    /concept.html
+    /quote/concept/single/

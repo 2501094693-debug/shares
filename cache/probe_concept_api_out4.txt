@@ -1,0 +1,18 @@
+=== theme_key_points BJ ===
+[200] 145-832566 -> '{"status_code":10001,"data":[],"status_msg":"data is empty"}'
+[200] 151-920002 -> '{"status_code":0,"data":[{"title":"要点一：国内最早一批从事叉车轴承专业生产的企业","content":"万达轴承公司是一家专注于通用设备制造业的轴承生产企业，主要从事叉车轴承及回转支承的研发、生产和销售。作为全国首批专精特新“小巨人”企业和国家级制造业单项冠军企业，公司在国内叉车专用轴承行业中处于领先地位。公司产品主要包括叉车门架轴承和回转支承，其中叉车门架轴'
+
+=== q.10jqka.com.cn/gn/detail/code/885761 (超级品牌) ===
+[200] bytes=62143
+title: 概念详情_同花顺行情中心_同花顺财经网
+  count[概念解析]=0
+  count[成分股]=1
+  count[概念资讯]=0
+  count[board-hq]=0
+  count[m-table]=1
+  count[板块龙头]=0
+  count[gnContent]=0
+  table heads: ['序号', '代码', '名称', '现价&nbsp;', '涨跌幅(%)&nbsp;', '涨跌&nbsp;', '涨速(%)&nbsp;', '换手(%)&nbsp;', '量比&nbsp;', '振幅(%)&nbsp;', '成交额&nbsp;', '流通股&nbsp;', '流通市值&nbsp;', '市盈率&nbsp;']
+  rows=2
+   row: ['暂无成份股数据']
+  board-detail: n/a

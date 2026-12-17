@@ -1,0 +1,211 @@
+status=200 bytes=45680
+--- all urls/paths in page ---
+  //basic.10jqka.com.cn/api/stockph/mobilepubinfo/
+  //s.thsi.cn/css/basic/stockph/conceptn-4d9696.css
+--- script blocks mentioning concept ---
+
+	//rem2px
+			(function(doc,win){
+			//rem 支持限制最大宽度
+			var htmlDom = document.querySelector('html');
+            var remIsMaxLimit = htmlDom.getAttribute('rem-is-max-limit') || false,
+                remMaxClient = htmlDom.getAttribute('rem-max-client') || 375;
+
+			var docElm = doc.documentElement,
+			resizeEvt = 'orientationchange' in win ? 'orientationchange':'resize'
+			recalc = function(){
+				var clientWidth = remIsMaxLimit? Math.min(docElm.clientWidth,remMaxClient):docElm.clientWidth;
+				if(!clientWidth){
+					return
+				};
+				docElm.style.fontSize = clientWidth/7.5 + 'px';
+			};
+			recalc();
+			if(!doc.addEventListener){
+				return;
+			}
+			win.addEventListener(resizeEvt,recalc,false);
+			doc.addEventListener('DOMContentLoaded',recalc,false);
+		})(document,window)
+	
+	function addClass(dom,str){
+		var oriClassStr = dom.getAttribute("class"),classStr="";
+		if(oriClassStr){
+			(-1 == oriClassStr.indexOf(str)) && (classStr = oriClassStr+" "+str);
+		}else{
+			classStr = str;
+		}
+
+		classStr && dom.setAttribute("class",classStr);
+	}
+	//动态添加link-异步-不会阻塞
+	function addCssByLink(url) {
+		var link = document.createElement("link");
+		link.setAttribute("rel", "stylesheet");
+		link.setAttribute("type", "text/css");
+		link.setAttribute("href", url);
+		var heads = document.getElementsByTagName("head");
+		if(heads.length) {
+			heads[0].appendChild(link);
+		} else {
+			document.documentElement.appendChild(link);
+		}
+	}
+	var getTheme	= function() {
+		var themeInfo   = [];
+		 if (themeInfo = navigator.userAgent.match(/(hxtheme|pastheme)\/(\S*)/)) {
+			return themeInfo[2] == 1 ? "night" : "day";
+		}
+		return "day";
+	}
+	var theme = getTheme();
+	var getPhoneType	= function() {
+		 var ua	= navigator.userAgent;
+		 match   = /(?:\S*) (\S*)\/(\S*) \(Royal Flush(?:; (\S*))?\)/.exec(ua);
+		 if (match && match[1]) {
+			return match[1] == 'Hexin_Gphone' ? 'Hexin_Gphone' : "IHexin";
+		}
+		return "Hexin_Gphone";
+	}
+	var phoneType = getPhoneType();
+	addClass(document.documentElement,phoneType);
+    var system = {};
+	system.mobilePubMore = '/ajax/stockph/mobilePubMore.php';
+	system.mobilePubInfo = 'client.html?action=ymtz^webid=2265^url='+location.protocol+'//basic.10jqka.com.cn/api/stockph/mobilepubinfo/';
+	system.pathname		 = window.location.pathname;
+  
+
+           // Vue初始化数据
+          var initData = {
+              dataList: [],
+              tabIndex: '0',
+              conceptIndex: 0,
+              notShow: false,
+              keyList: [],
+              anotherDataList: [],
+              zanArr: [],
+              dataArr: {},
+              loading: false,
+              ajaxCode: [],
+              nameArr: [],
+              usefulArr: [],
+              uselessArr: [],
+              tabLong: '',
+              tabShort: '',
+              time: true
+          };
+        
+
+// var iframeFlag = window.parent.location.pathname.indexOf('companytn') > 0 //iframe判断
+function UAinit(){
+    var sid = 'f10_m_concept';
+    var fid = 'F10,F10master,F10move,f10_m_all,f10_m_an';
+    var hash =window.location.hash.substring(1);
+    hashArray = hash.split('=');
+    var F10cate = 'conceptn'; 
+
+    switch(F10cate){
+        case 'financen':
+            F10cate = 'finance';
+            break;
+        case 'companyn':
+            F10cate = 'companyInfo';  
+            break;
+        case 'pubn':
+            F10cate = 'announcem';  
+            break;
+    }
+    var ua = navigator.userAgent;
+    var uaInfo = {
+        'appname': '',
+        'appversion': ''
+    },
+    match = /(?:\S*) (\S*)\/(\S*) \(Royal Flush(?:; (\S*))?\)/.exec(ua);
+    if (!match) {
+        match = /(?:\S*) (\S*)\/(\S*) \(Royal Flush;yz(?:; (\S*))?\)/.exec(ua);
+        window.isyz = 1;
+    }
+    if (match) {
+        uaInfo = {
+            'appname': match[1],
+            'appversion': match[2],
+            'brokerid': match[3]
+        }
+    }
+}
+
+function iframHeight(){
+    if(window.location.href.indexOf('jumpaction=iframe') >= 0){   
+        document.domain = "10jqka.com.cn";
+        /*iframe高度改变*/
+        var domName = 'if_'+ window.parent.location.href.substr(window.parent.location.href.indexOf('atab')+5);
+        var MutationObserver = window.MutationObserver || window.WebKitMutationObserver  || window.MozMutationObserver
+        var target = document.querySelector('.wrap');
+        var observer = new MutationObserver(function(mutations){
+            mutations.forEach(function(mutation){
+                if(mutation.attributeName=='style'){
+                    var obj = window.parent.document.getElementById(''+domName)
+                    obj.style.height = getComputedStyle(target,null).height
+                }
+            })
+        });
+        var config={attributes:true,subtree:true}
+        observer.observe(target,config);
+        window.onload = function() {
+            if(window.location.href.indexOf('financen') >= 0){
+                changeInfo()
+            }
+            // post our message to the parent
+            window.parent.postMessage(
+            // get height of the content
+            {'scrollHeight':document.body.scrollHeight,'url':'','tab': 'conceptn'}
+            // set target domain
+            ,"*"
+            )
+        };
+    }
+
+}
+
+    $(document).ready(function(){
+        UAinit();
+        iframHeight();
+    })
+   
+
+
+    $(function(){
+        function  renderRzrqLink(){
+            //将融资融券跳转链接还原旧链接
+            $('[url^="//eq.10jqka.com.cn/rzrqEnhance/index.html?code="]').each(function(){
+                    $(this).attr('url','//data.hexin.cn/market/rzrqgg/code/'+$(this).attr('url').split('=')[1]+'/');
+                });
+                $('[linksrc^="//eq.10jqka.com.cn/rzrqEnhance/index.html?code="]').each(function(){
+                    $(this).attr('linksrc','//data.hexin.cn/market/rzrqgg/code/'+$(this).attr('linksrc').split('=')[1]+'/');
+                });
+        }
+        function  getMarket(){
+			var marketId = $("#stockMarketId").val();
+            $('[url^="//eq.10jqka.com.cn/rzrqEnhance/index.html?code="]').each(function(){
+                var code = $(this).attr('url').split('=')[1];
+                $(this).attr('url',$(this).attr('url')+'&market='+marketId);
+            });
+            $('[linksrc^="//eq.10jqka.com.cn/rzrqEnhance/index.html?code="]').each(function(){
+                var code = $(this).attr('linksrc').split('=')[1];
+                $(this).attr('linksrc',$(this).attr('linksrc')+'&market='+marketId);
+            });
+        }
+		if(getApp&&getApp()!== 'ths'){
+			renderRzrqLink();
+		}else{
+			if(window.navigator.userAgent.toLocaleLowerCase().indexOf('royal flush; qs') > -1){
+			renderRzrqLink();
+			}else{
+				getMarket();
+			}
+		}
+
+        //打开操盘必读概念解析
+        $('.short-div').show();
+        
+    })

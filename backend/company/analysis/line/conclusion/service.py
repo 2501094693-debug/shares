@@ -1,4 +1,7 @@
-"""单股技术面结论总览：一次取数 → 12 指标 → 六类结论 → 一句话评估。
+"""单股技术面结论总览：一次取数 → 指标结论 → 一句话评估。
+
+支持 ``parts=core|compare|all`` 分批返回：core 跳过指数取数（快），
+compare 仅对比类，all 六类全量。
 
 本模块输出结构化结论字段（事件/分位/背离），
 不作为画图数据源；单个指标失败以 {"ok": false, "error": ...} 降级，不影响整体。
@@ -128,121 +131,32 @@ def _signal(conclusion: dict[str, Any]) -> str:
     return str((conclusion.get("result") or {}).get("signal") or "")
 
 
-def build_conclusion(
-    code: str,
-    beg: str = "",
-    end: str = "",
+def _normalize_parts(parts: str) -> str:
+    key = str(parts or "all").strip().lower()
+    if key in ("", "all", "*"):
+        return "all"
+    if key in ("core", "base", "main"):
+        return "core"
+    if key in ("compare", "index", "相对", "对比"):
+        return "compare"
+    raise ValueError("parts 须为 all|core|compare")
+
+
+def _build_compare_category(
     *,
-    adjust: str = "qfq",
-    index: str = "000300",
-    extrema_layers: int = 3,
-    warm_days: int = DEFAULT_WARM_DAYS,
-    div_window: int = 20,
-    percentile_window: int = 60,
-    long_percentile_window: int = 120,
-    bandwidth_window: int = 60,
-    adx_threshold: float = 25.0,
-    compare_windows: tuple[int, ...] = COMPARE_WINDOWS,
-) -> dict[str, Any]:
-    """汇总单股六类技术面结论。"""
-    norm = normalize_code(code)
-    if not norm:
-        raise ValueError("无效股票代码")
-    beg_iso, end_iso = _resolve_range(beg, end)
-
-    hist = _fetch_hist(norm, beg_iso, end_iso, adjust, warm_days)
-    bars = hist["items"]
-    if not bars:
-        raise ValueError("无日线数据")
-
-    in_range = [b for b in bars if beg_iso <= _bar_date(b) <= end_iso]
-    if not in_range:
-        raise ValueError("区间内无交易日")
-    close_now = _num(in_range[-1].get("close"))
-    date_now = _bar_date(in_range[-1])
-
-    # 一次取数，共享计算
-    ma = _call(compute_ma_alignment, bars, beg_iso, end_iso, periods=MA_PERIODS)
-    extrema = _call(compute_alternating_extrema, bars, layers=extrema_layers)
-    macd = _call(compute_macd, bars, beg_iso, end_iso)
-    adx = _call(compute_adx, bars, beg_iso, end_iso)
-    sar = _call(compute_sar, bars, beg_iso, end_iso)
-    kdj = _call(compute_kdj, bars, beg_iso, end_iso)
-    rsi = _call(compute_rsi, bars, beg_iso, end_iso)
-    cci = _call(compute_cci, bars, beg_iso, end_iso)
-    adl = _call(compute_adl, bars, beg_iso, end_iso)
-    cmf = _call(compute_cmf, bars, beg_iso, end_iso)
-    boll = _call(compute_boll, bars, beg_iso, end_iso)
-    natr = _call(compute_natr, bars, beg_iso, end_iso)
-
-    categories: dict[str, dict[str, Any]] = {
-        "基础类": {
-            "均线": _conclude(ma, lambda r: c.ma_conclusion(r, periods=MA_PERIODS[:5])),
-            "价格前低": _conclude(
-                extrema,
-                # 排名用全量历史（含暖机）计算，保证 120/240/720 日窗口有足够样本；
-                # close_now / date_now 取分析区间末根，与全量末根一致。
-                lambda r: c.price_position_conclusion(
-                    {"ok": True, "result": r}, close_now, date_now, bars,
-                    rank_windows=RANK_WINDOWS,
-                ),
-            ),
-        },
-        "趋势类": {
-            "MACD": _conclude(macd, c.macd_conclusion),
-            "ADX": _conclude(adx, lambda r: c.adx_conclusion(r, threshold=adx_threshold)),
-            "SAR": _conclude(sar, c.sar_conclusion),
-        },
-        "动量类": {
-            "KDJ": _conclude(
-                kdj,
-                lambda r: c.kdj_conclusion(
-                    r, div_window=div_window, percentile_window=percentile_window,
-                ),
-            ),
-            "RSI": _conclude(
-                rsi,
-                lambda r: c.rsi_conclusion(
-                    r,
-                    div_window=div_window,
-                    percentile_window=percentile_window,
-                    long_percentile_window=long_percentile_window,
-                ),
-            ),
-            "CCI": _conclude(
-                cci, lambda r: c.cci_conclusion(r, percentile_window=percentile_window)
-            ),
-        },
-        "量能类": {
-            "ADL": _conclude(
-                adl,
-                lambda r: c.adl_conclusion(
-                    r, div_window=div_window, percentile_window=percentile_window,
-                ),
-            ),
-            "CMF": _conclude(cmf, lambda r: c.cmf_conclusion(r, window=div_window)),
-        },
-        "波动类": {
-            "BOLL": _conclude(
-                boll,
-                lambda r: c.boll_conclusion(r, bandwidth_window=bandwidth_window),
-            ),
-            "NATR": _conclude(
-                natr,
-                lambda r: c.natr_conclusion(
-                    r,
-                    percentile_window=percentile_window,
-                    long_percentile_window=long_percentile_window,
-                ),
-            ),
-        },
-    }
-
-    # 对比类：指数单独取数，失败时降级但不影响其他类别
+    norm: str,
+    index: str,
+    beg_iso: str,
+    end_iso: str,
+    bars: list[dict[str, Any]],
+    compare_windows: tuple[int, ...],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """股指对比类；返回 ``(category_dict, idx_hist)``。指数失败时降级。"""
     idx_hist = _fetch_index_hist(index, beg_iso, end_iso)
     idx_bars = idx_hist["items"]
     if idx_bars:
         from company.analysis.line.indicator.compare.service import compare_from_bars
+
         compare = _call(
             compare_from_bars,
             norm,
@@ -266,7 +180,142 @@ def build_conclusion(
                 {}, windows=compare_windows, index=index, index_name="",
             ),
         }
-    categories["对比类"] = {"股指对比": idx_conclusion}
+    return {"股指对比": idx_conclusion}, idx_hist
+
+
+def build_conclusion(
+    code: str,
+    beg: str = "",
+    end: str = "",
+    *,
+    adjust: str = "qfq",
+    index: str = "000300",
+    extrema_layers: int = 3,
+    warm_days: int = DEFAULT_WARM_DAYS,
+    div_window: int = 20,
+    percentile_window: int = 60,
+    long_percentile_window: int = 120,
+    bandwidth_window: int = 60,
+    adx_threshold: float = 25.0,
+    compare_windows: tuple[int, ...] = COMPARE_WINDOWS,
+    parts: str = "all",
+) -> dict[str, Any]:
+    """汇总单股技术面结论。
+
+    ``parts``：
+    - ``all``：六类全量（默认，兼容旧调用）
+    - ``core``：基础/趋势/动量/量能/波动，跳过指数取数（快）
+    - ``compare``：仅对比类（可单独二次请求）
+    """
+    part = _normalize_parts(parts)
+    norm = normalize_code(code)
+    if not norm:
+        raise ValueError("无效股票代码")
+    beg_iso, end_iso = _resolve_range(beg, end)
+
+    hist = _fetch_hist(norm, beg_iso, end_iso, adjust, warm_days)
+    bars = hist["items"]
+    if not bars:
+        raise ValueError("无日线数据")
+
+    in_range = [b for b in bars if beg_iso <= _bar_date(b) <= end_iso]
+    if not in_range:
+        raise ValueError("区间内无交易日")
+    close_now = _num(in_range[-1].get("close"))
+    date_now = _bar_date(in_range[-1])
+
+    categories: dict[str, dict[str, Any]] = {}
+
+    if part in ("all", "core"):
+        # 一次取数，共享计算
+        ma = _call(compute_ma_alignment, bars, beg_iso, end_iso, periods=MA_PERIODS)
+        extrema = _call(compute_alternating_extrema, bars, layers=extrema_layers)
+        macd = _call(compute_macd, bars, beg_iso, end_iso)
+        adx = _call(compute_adx, bars, beg_iso, end_iso)
+        sar = _call(compute_sar, bars, beg_iso, end_iso)
+        kdj = _call(compute_kdj, bars, beg_iso, end_iso)
+        rsi = _call(compute_rsi, bars, beg_iso, end_iso)
+        cci = _call(compute_cci, bars, beg_iso, end_iso)
+        adl = _call(compute_adl, bars, beg_iso, end_iso)
+        cmf = _call(compute_cmf, bars, beg_iso, end_iso)
+        boll = _call(compute_boll, bars, beg_iso, end_iso)
+        natr = _call(compute_natr, bars, beg_iso, end_iso)
+
+        categories.update({
+            "基础类": {
+                "均线": _conclude(ma, lambda r: c.ma_conclusion(r, periods=MA_PERIODS[:5])),
+                "价格前低": _conclude(
+                    extrema,
+                    # 排名用全量历史（含暖机）计算，保证 120/240/720 日窗口有足够样本；
+                    # close_now / date_now 取分析区间末根，与全量末根一致。
+                    lambda r: c.price_position_conclusion(
+                        {"ok": True, "result": r}, close_now, date_now, bars,
+                        rank_windows=RANK_WINDOWS,
+                    ),
+                ),
+            },
+            "趋势类": {
+                "MACD": _conclude(macd, c.macd_conclusion),
+                "ADX": _conclude(adx, lambda r: c.adx_conclusion(r, threshold=adx_threshold)),
+                "SAR": _conclude(sar, c.sar_conclusion),
+            },
+            "动量类": {
+                "KDJ": _conclude(
+                    kdj,
+                    lambda r: c.kdj_conclusion(
+                        r, div_window=div_window, percentile_window=percentile_window,
+                    ),
+                ),
+                "RSI": _conclude(
+                    rsi,
+                    lambda r: c.rsi_conclusion(
+                        r,
+                        div_window=div_window,
+                        percentile_window=percentile_window,
+                        long_percentile_window=long_percentile_window,
+                    ),
+                ),
+                "CCI": _conclude(
+                    cci, lambda r: c.cci_conclusion(r, percentile_window=percentile_window)
+                ),
+            },
+            "量能类": {
+                "ADL": _conclude(
+                    adl,
+                    lambda r: c.adl_conclusion(
+                        r, div_window=div_window, percentile_window=percentile_window,
+                    ),
+                ),
+                "CMF": _conclude(cmf, lambda r: c.cmf_conclusion(r, window=div_window)),
+            },
+            "波动类": {
+                "BOLL": _conclude(
+                    boll,
+                    lambda r: c.boll_conclusion(r, bandwidth_window=bandwidth_window),
+                ),
+                "NATR": _conclude(
+                    natr,
+                    lambda r: c.natr_conclusion(
+                        r,
+                        percentile_window=percentile_window,
+                        long_percentile_window=long_percentile_window,
+                    ),
+                ),
+            },
+        })
+
+    idx_hist: dict[str, Any] = {"code": index, "name": "", "source": "", "items": []}
+    if part in ("all", "compare"):
+        # 对比类：指数单独取数，失败时降级但不影响其他类别
+        compare_cat, idx_hist = _build_compare_category(
+            norm=norm,
+            index=index,
+            beg_iso=beg_iso,
+            end_iso=end_iso,
+            bars=bars,
+            compare_windows=compare_windows,
+        )
+        categories["对比类"] = compare_cat
 
     evaluation: dict[str, str] = {}
     for cat in categories.values():
@@ -284,7 +333,8 @@ def build_conclusion(
             "trading_days": len(in_range),
             "close": close_now,
             "index": index,
-            "index_name": idx_hist["name"],
+            "index_name": idx_hist.get("name") or "",
+            "parts": part,
             "windows": {
                 "div": div_window,
                 "percentile": percentile_window,

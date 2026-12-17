@@ -1,0 +1,21 @@
+[200] https://basic.10jqka.com.cn/mobile/603296/concept.html bytes=41618
+   title: 华勤技术(603296)-公司概念详细
+   count[消费电子]=2
+[200] https://basic.10jqka.com.cn/mobile/603296/index.html bytes=2138
+   title: F10_同花顺金融服务网
+[200] https://basic.10jqka.com.cn/603296/concept.html bytes=111699
+   title: 华勤技术(603296) 概念题材_F10_同花顺金融服务网
+   count[概念题材]=3
+   count[消费电子]=4
+[404] https://m.10jqka.com.cn/f10/603296/concept.html bytes=552
+[200] https://basic.10jqka.com.cn/app/603296/concept.html bytes=0
+
+=== fuyao related concept guesses ===
+[404] https://basic.10jqka.com.cn/fuyao/f10_stock_index/concept/v1/related_concept?subject=17-603296 -> '<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=utf-8"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/concept/v1/related_concept</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not F'
+[404] https://basic.10jqka.com.cn/fuyao/f10_stock_index/concept/v1/concept_list?subject=17-603296 -> '<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=utf-8"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/concept/v1/concept_list</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Foun'
+[404] https://basic.10jqka.com.cn/fuyao/f10_stock_index/concept/v1/related_concepts?subject=17-603296 -> '<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=utf-8"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/concept/v1/related_concepts</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not '
+[404] https://basic.10jqka.com.cn/fuyao/f10_stock_index/concept/v1/concept_plate?subject=17-603296 -> '<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=utf-8"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/concept/v1/concept_plate</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><td>Not Fou'
+[404] https://basic.10jqka.com.cn/fuyao/f10_stock_index/mobile/concept/v1/related_concept?subject=17-603296 -> '<html>\n<head>\n<meta http-equiv="Content-Type" content="text/html;charset=utf-8"/>\n<title>Error 404 Not Found</title>\n</head>\n<body><h2>HTTP ERROR 404 Not Found</h2>\n<table>\n<tr><th>URI:</th><td>/mobile/concept/v1/related_concept</td></tr>\n<tr><th>STATUS:</th><td>404</td></tr>\n<tr><th>MESSAGE:</th><t'
+[404] https://basic.10jqka.com.cn/basicapi/concept/related/?code=603296&market=17 -> '{"status_code":404,"status_msg":"/basicapi/concept/related/ not exists"}'
+[404] https://basic.10jqka.com.cn/basicapi/stock/concept/?code=603296&market=17 -> '{"status_code":404,"status_msg":"url不存在"}'
+[404] https://basic.10jqka.com.cn/basicapi/concept/v1/related/?code=603296&market=17 -> '{"status_code":404,"status_msg":"/basicapi/concept/v1/related/ not exists"}'

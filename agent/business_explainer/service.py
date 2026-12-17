@@ -15,6 +15,7 @@ from agent.config import REPORTS_DIR
 logger = logging.getLogger(__name__)
 
 _BRIEF_REPORT_RE = ("业务简述", "近一年业务", "业务解读")
+_REPORT_TAGS = (*_BRIEF_REPORT_RE, "影响因素", "影响公司", "相关新闻", "新闻收集", "核心因素", "核心驱动")
 
 _jobs: dict[str, dict[str, Any]] = {}
 _lock = threading.Lock()
@@ -206,7 +207,7 @@ def list_reports() -> list[dict[str, Any]]:
         return []
     rows = []
     for path in sorted(REPORTS_DIR.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True):
-        if not any(tag in path.name for tag in _BRIEF_REPORT_RE):
+        if not any(tag in path.name for tag in _REPORT_TAGS):
             continue
         stat = path.stat()
         rows.append(

@@ -320,7 +320,6 @@ const els = {
   companyTabStack: document.getElementById("companyTabStack"),
   panelJudgment: document.getElementById("panel-judgment"),
   judgmentSourceBar: document.getElementById("judgmentSourceBar"),
-  bizViewBar: document.getElementById("bizViewBar"),
   exchangeForm: document.getElementById("exchangeForm"),
   exchangeTabs: document.getElementById("exchangeTabs"),
   exchangeTitle: document.getElementById("exchangeTitle"),
@@ -727,7 +726,7 @@ const xqEmotionState = {
 let newsGroup = normalizeNewsGroup(params.get("news") || "");
 let newsBootstrapped = { official: false, other: false, reports: false, financials: false };
 let emotionBootstrapped = { eastmoney: false, tonghuashun: false, xueqiu: false };
-const ANALYSIS_PANELS = new Set(["business", "bizprofile", "zhang-views", "peers", "risk", "valuation"]);
+const ANALYSIS_PANELS = new Set(["business", "core-factors", "news-collector", "bizprofile", "zhang-views", "peers", "risk", "valuation"]);
 const KLINE_JUDGMENT_VIEWS = new Set(["kline", "line-compare", "linecompare", "k线分析", "k线"]);
 const DEAL_JUDGMENT_VIEWS = new Set(["deal", "成交分析", "成交"]);
 const SPECULATION_JUDGMENT_VIEWS = new Set([
@@ -740,7 +739,6 @@ const SPECULATION_JUDGMENT_VIEWS = new Set([
   "情绪分析",
   "散户情绪",
 ]);
-const BUSINESS_FAMILY_VIEWS = new Set(["business", "bizprofile"]);
 const EARNINGS_VIEWS = new Set(["zhang-views"]);
 const EARNINGS_FAMILY = new Set(["earnings", "财报简述", ...EARNINGS_VIEWS]);
 let lastEarningsView = "zhang-views";
@@ -917,7 +915,6 @@ if (
     tabParamRaw === "analysis" ? "kline" : tabParamRaw
   );
 }
-let lastBusinessView = BUSINESS_FAMILY_VIEWS.has(judgmentSubTab) ? judgmentSubTab : "bizprofile";
 let stockDisplayName = nameHint || code;
 
 function normalizeEmotionSource(source) {
@@ -6700,7 +6697,6 @@ function setOthersSubTab(nextView, { reload = true } = {}) {
 }
 
 function judgmentFamilyOf(view) {
-  if (BUSINESS_FAMILY_VIEWS.has(view)) return "business";
   if (EARNINGS_VIEWS.has(view)) return "earnings";
   if (view === "kline") return "kline";
   if (view === "deal") return "deal";
@@ -6763,14 +6759,6 @@ function syncJudgmentSubTabUi() {
       btn.setAttribute("aria-selected", active ? "true" : "false");
     });
   }
-  if (els.bizViewBar) {
-    els.bizViewBar.hidden = family !== "business";
-    els.bizViewBar.querySelectorAll("[data-biz-view]").forEach((btn) => {
-      const active = btn.getAttribute("data-biz-view") === view;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-selected", active ? "true" : "false");
-    });
-  }
   if (els.refreshQuotesBtn) {
     els.refreshQuotesBtn.hidden = !isTicksSurfaceActive();
   }
@@ -6805,7 +6793,6 @@ function bootstrapJudgmentSubTab(view = judgmentSubTab) {
 
 function setJudgmentSubTab(nextView, { reload = true } = {}) {
   const view = normalizeJudgmentSubTab(nextView);
-  if (BUSINESS_FAMILY_VIEWS.has(view)) lastBusinessView = view;
   if (view === judgmentSubTab) {
     // AI syncIdentity/applyChrome 可能改坏源栏 DOM，即使 view 未变也重同步
     syncJudgmentSubTabUi();
@@ -6829,23 +6816,15 @@ const speculationState = {
   error: "",
   data: null,
   bootstrapped: false,
-  gene: null,
-  geneLoading: false,
-  geneError: "",
+  theme: null,
+  themeLoading: false,
+  themeError: "",
 };
-
-const SPECULATION_GENE_CHARTS = [
-  { key: "水下金叉", title: "水下金叉" },
-  { key: "即将水下金叉", title: "即将水下金叉" },
-  { key: "水上金叉", title: "水上金叉" },
-  { key: "即将水上金叉", title: "即将水上金叉" },
-];
-
-const SPECULATION_GENE_LOOKBACK_YEARS = 3;
 
 function speculationEls() {
   return {
     page: document.getElementById("speculationPage"),
+    title: document.getElementById("speculationTitle"),
     meta: document.getElementById("speculationMeta"),
     error: document.getElementById("speculationError"),
     body: document.getElementById("speculationBody"),
@@ -6853,83 +6832,128 @@ function speculationEls() {
   };
 }
 
-function speculationGeneBegIso() {
-  const listRaw = String(metricsStock?.list_date || "").trim();
-  const digits = listRaw.replace(/\D/g, "");
-  let listIso = "";
-  if (digits.length >= 8) {
-    listIso = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
+function speculationThemeChangeClass(change) {
+  if (change == null || !Number.isFinite(Number(change))) return "";
+  const n = Number(change);
+  if (n > 0) return "is-up";
+  if (n < 0) return "is-down";
+  return "";
+}
+
+function speculationThemeZdfText(item) {
+  const raw = String(item?.zdf || "").trim();
+  if (!raw) return "";
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return raw;
+  return `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
+}
+
+function speculationThemeLeaderRows(leaders) {
+  const rows = (Array.isArray(leaders) ? leaders : [])
+    .map((row) => {
+      const name = String(row?.name || row?.code || "").trim();
+      if (!name) return "";
+      const change = row?.change == null || !Number.isFinite(Number(row.change))
+        ? null
+        : Number(row.change);
+      const cls = change == null ? "" : change > 0 ? "is-up" : change < 0 ? "is-down" : "";
+      const zdf = change == null ? "" : `${change > 0 ? "+" : ""}${change.toFixed(2)}%`;
+      return `<li class="speculation-theme-leader ${cls}">
+        <span class="speculation-theme-leader-name">${escapeHtml(name)}</span>
+        <b class="speculation-theme-leader-zdf">${escapeHtml(zdf)}</b>
+      </li>`;
+    })
+    .filter(Boolean);
+  return rows.length
+    ? `<ul class="speculation-theme-leaders">${rows.join("")}</ul>`
+    : "";
+}
+
+function speculationThemeChipHtml(item) {
+  const labels = (Array.isArray(item?.labels) ? item.labels : [])
+    .map((label) => `<span class="speculation-theme-label">${escapeHtml(label)}</span>`)
+    .join("");
+  const zdf = speculationThemeZdfText(item);
+  const leaders = speculationThemeLeaderRows(item?.leaders);
+  const desc = String(item?.long || item?.short || "").trim();
+  return `<article class="speculation-theme-chip ${speculationThemeChangeClass(item?.change)}">
+    <div class="speculation-theme-chip-top">
+      <span class="speculation-theme-name">${escapeHtml(item?.name || "-")}</span>
+      ${zdf ? `<span class="speculation-theme-zdf">${escapeHtml(zdf)}</span>` : ""}
+    </div>
+    ${labels ? `<div class="speculation-theme-labels">${labels}</div>` : ""}
+    ${leaders}
+    ${
+      desc
+        ? `<details class="speculation-theme-detail">
+      <summary>题材解析</summary>
+      <p>${escapeHtml(desc)}</p>
+    </details>`
+        : ""
+    }
+  </article>`;
+}
+
+function speculationThemePointHtml(row) {
+  return `<details class="speculation-point">
+    <summary>
+      <span class="speculation-point-title">${escapeHtml(row?.title || "-")}</span>
+      <time>${escapeHtml(row?.update_date || "")}</time>
+    </summary>
+    <p>${escapeHtml(row?.content || row?.summary || "")}</p>
+  </details>`;
+}
+
+function speculationThemeSectionHtml() {
+  return `<section class="speculation-section" aria-label="相关题材">
+      <header class="speculation-section-head">
+        <h3>相关题材</h3>
+        <p class="muted" id="speculationThemeMeta">同花顺概念题材 · 含板块涨幅与龙头</p>
+      </header>
+      <div class="speculation-card-body">
+        <div id="speculationThemeChips" class="speculation-theme-grid"></div>
+      </div>
+    </section>
+    <section class="speculation-section" aria-label="题材要点">
+      <header class="speculation-section-head">
+        <h3>题材要点</h3>
+        <p class="muted" id="speculationPointsMeta">同花顺 F10 题材要点 · 点开看全文</p>
+      </header>
+      <div class="speculation-card-body">
+        <div id="speculationThemePoints" class="speculation-point-list"></div>
+      </div>
+    </section>`;
+}
+
+function paintSpeculationTheme() {
+  const st = speculationState;
+  const chipsEl = document.getElementById("speculationThemeChips");
+  const pointsEl = document.getElementById("speculationThemePoints");
+  const metaEl = document.getElementById("speculationThemeMeta");
+  const pointsMetaEl = document.getElementById("speculationPointsMeta");
+  const pack = st.theme;
+  if (metaEl) {
+    if (st.themeLoading && !pack) metaEl.textContent = "正在加载相关题材…";
+    else if (st.themeError && !pack) metaEl.textContent = `相关题材加载失败：${st.themeError}`;
+    else if (pack) {
+      metaEl.textContent = `${pack.name || ""} ${pack.code || ""} · 概念 ${pack.count ?? 0} 个`;
+    }
   }
-  const now = new Date();
-  const floor = new Date(now.getFullYear() - SPECULATION_GENE_LOOKBACK_YEARS, now.getMonth(), now.getDate());
-  const floorIso = `${floor.getFullYear()}-${String(floor.getMonth() + 1).padStart(2, "0")}-${String(floor.getDate()).padStart(2, "0")}`;
-  if (listIso && listIso > floorIso) return listIso;
-  return floorIso;
-}
-
-function speculationGenePct(v, digits = 2) {
-  if (v == null || !Number.isFinite(Number(v))) return "—";
-  return `${(Number(v) * 100).toFixed(digits)}%`;
-}
-
-function speculationGeneAbsGapText(pt) {
-  if (!pt || pt.closer == null) return "—";
-  if (pt.absGapPct != null && Number.isFinite(pt.absGapPct)) {
-    return speculationGenePct(pt.absGapPct, 1);
+  if (pointsMetaEl) {
+    if (pack) pointsMetaEl.textContent = `同花顺 F10 题材要点 · ${pack.point_count ?? (pack.key_points || []).length} 条 · 点开看全文`;
   }
-  if (pt.absGap != null && Number.isFinite(pt.absGap)) {
-    return String(Number(pt.absGap).toFixed(2));
+  if (chipsEl) {
+    const items = Array.isArray(pack?.items) ? pack.items : [];
+    chipsEl.innerHTML = items.length
+      ? items.map(speculationThemeChipHtml).join("")
+      : `<p class="muted speculation-empty">${st.themeLoading ? "加载中…" : "暂无相关题材"}</p>`;
   }
-  return "—";
-}
-
-function speculationGeneCloserLabel(closer) {
-  if (closer === "peak") return "近峰";
-  if (closer === "trough") return "近谷";
-  return "—";
-}
-
-function speculationGeneEventsBySignal(pack, signal) {
-  const events = Array.isArray(pack?.events) ? pack.events : [];
-  return events.filter((ev) => String(ev?.signal || "") === signal);
-}
-
-function speculationGenePointFromEvent(ev) {
-  const pe = ev?.prior_extrema || {};
-  const closer = pe.closer === "peak" || pe.closer === "trough" ? pe.closer : null;
-  const absGap = pe.abs_gap == null || !Number.isFinite(Number(pe.abs_gap))
-    ? null
-    : Number(pe.abs_gap);
-  const absGapPct = pe.abs_gap_pct == null || !Number.isFinite(Number(pe.abs_gap_pct))
-    ? null
-    : Number(pe.abs_gap_pct);
-  const breakChg = ev?.break_close_chg == null || !Number.isFinite(Number(ev.break_close_chg))
-    ? null
-    : Number(ev.break_close_chg);
-  return {
-    date: String(ev?.date || ""),
-    gain: ev?.max_close_gain == null || !Number.isFinite(Number(ev.max_close_gain))
-      ? null
-      : Number(ev.max_close_gain),
-    drop: ev?.max_close_drop == null || !Number.isFinite(Number(ev.max_close_drop))
-      ? null
-      : Number(ev.max_close_drop),
-    baseClose: ev?.base_close,
-    failed: Boolean(ev?.judgment_failed),
-    breakDate: ev?.break_date || null,
-    breakClose: ev?.break_close == null ? null : Number(ev.break_close),
-    breakChg,
-    openEnded: Boolean(ev?.dif_above_open_ended),
-    closer,
-    closerLabel: pe.closer_label || speculationGeneCloserLabel(closer),
-    closerDate: pe.closer_date || null,
-    closerPrice: pe.closer_price == null ? null : Number(pe.closer_price),
-    absGap,
-    absGapPct,
-    gapPct: pe.gap_pct == null || !Number.isFinite(Number(pe.gap_pct))
-      ? null
-      : Number(pe.gap_pct),
-  };
+  if (pointsEl) {
+    const points = Array.isArray(pack?.key_points) ? pack.key_points : [];
+    pointsEl.innerHTML = points.length
+      ? points.map(speculationThemePointHtml).join("")
+      : `<p class="muted speculation-empty">${st.themeLoading ? "加载中…" : "暂无题材要点"}</p>`;
+  }
 }
 
 function speculationHolderRows(items) {
@@ -7054,10 +7078,12 @@ function renderSpeculation(data) {
         <h3>筹码与坐庄门槛</h3>
         <p class="muted">${escapeHtml(chip.note || "自由流通口径 · 规则阈值")}</p>
       </header>
-      <div class="speculation-chip-grid">${chipRows}</div>
-      <div class="speculation-sit-grid">
-        <div class="speculation-sit-head"><span>档位</span><span>股数</span><span>市值</span></div>
-        ${sitRows}
+      <div class="speculation-card-body">
+        <div class="speculation-chip-grid">${chipRows}</div>
+        <div class="speculation-sit-grid">
+          <div class="speculation-sit-head"><span>档位</span><span>股数</span><span>市值</span></div>
+          ${sitRows}
+        </div>
       </div>
     </section>
 
@@ -7066,34 +7092,36 @@ function renderSpeculation(data) {
         <h3>股东结构</h3>
         <p class="muted">基金占比分母=总股本 · 已剔除前十大（含流通前十）</p>
       </header>
-      <div class="speculation-fund-summary">
-        <div class="speculation-kpi"><span>持股基金</span><strong>${escapeHtml(String(funds.count ?? "—"))} 只</strong></div>
-        <div class="speculation-kpi"><span>基金持股</span><strong>${escapeHtml(displayValue(funds.shares_fmt))}</strong></div>
-        <div class="speculation-kpi"><span>占总股本</span><strong>${escapeHtml(displayValue(funds.ratio_fmt))}</strong></div>
-        <div class="speculation-kpi"><span>剔重条数</span><strong>${escapeHtml(String(funds.excluded_in_top10 ?? 0))}</strong></div>
-      </div>
-      <div class="speculation-holders-grid">
-        <div class="speculation-table-wrap">
-          <h4>${escapeHtml(holders.label || "前十大股东")} · ${escapeHtml(holders.report_date || "")}</h4>
-          <table class="speculation-table">
-            <thead><tr><th>名次</th><th>股东</th><th>持股</th><th>占比</th><th>变动</th><th>类型</th><th>市值</th></tr></thead>
-            <tbody>${speculationHolderRows(holders.items)}</tbody>
-          </table>
+      <div class="speculation-card-body">
+        <div class="speculation-fund-summary">
+          <div class="speculation-kpi"><span>持股基金</span><strong>${escapeHtml(String(funds.count ?? "—"))} 只</strong></div>
+          <div class="speculation-kpi"><span>基金持股</span><strong>${escapeHtml(displayValue(funds.shares_fmt))}</strong></div>
+          <div class="speculation-kpi"><span>占总股本</span><strong>${escapeHtml(displayValue(funds.ratio_fmt))}</strong></div>
+          <div class="speculation-kpi"><span>剔重条数</span><strong>${escapeHtml(String(funds.excluded_in_top10 ?? 0))}</strong></div>
+        </div>
+        <div class="speculation-holders-grid">
+          <div class="speculation-table-wrap">
+            <h4>${escapeHtml(holders.label || "前十大股东")} · ${escapeHtml(holders.report_date || "")}</h4>
+            <table class="speculation-table">
+              <thead><tr><th>名次</th><th>股东</th><th class="num">持股</th><th class="num">占比</th><th class="num">变动</th><th>类型</th><th class="num">市值</th></tr></thead>
+              <tbody>${speculationHolderRows(holders.items)}</tbody>
+            </table>
+          </div>
+          <div class="speculation-table-wrap">
+            <h4>${escapeHtml(freeHolders.label || "前十大流通股东")} · ${escapeHtml(freeHolders.report_date || "")}</h4>
+            <table class="speculation-table">
+              <thead><tr><th>名次</th><th>股东</th><th class="num">持股</th><th class="num">占比</th><th class="num">变动</th><th>类型</th><th class="num">市值</th></tr></thead>
+              <tbody>${speculationHolderRows(freeHolders.items)}</tbody>
+            </table>
+          </div>
         </div>
         <div class="speculation-table-wrap">
-          <h4>${escapeHtml(freeHolders.label || "前十大流通股东")} · ${escapeHtml(freeHolders.report_date || "")}</h4>
+          <h4>剔重后基金持股 · ${escapeHtml(funds.report_date || "")}</h4>
           <table class="speculation-table">
-            <thead><tr><th>名次</th><th>股东</th><th>持股</th><th>占比</th><th>变动</th><th>类型</th><th>市值</th></tr></thead>
-            <tbody>${speculationHolderRows(freeHolders.items)}</tbody>
+            <thead><tr><th>基金</th><th>类型</th><th class="num">持股</th><th class="num">占总股本</th><th class="num">市值</th></tr></thead>
+            <tbody>${speculationFundRows(funds.items)}</tbody>
           </table>
         </div>
-      </div>
-      <div class="speculation-table-wrap">
-        <h4>剔重后基金持股 · ${escapeHtml(funds.report_date || "")}</h4>
-        <table class="speculation-table">
-          <thead><tr><th>基金</th><th>类型</th><th>持股</th><th>占总股本</th><th>市值</th></tr></thead>
-          <tbody>${speculationFundRows(funds.items)}</tbody>
-        </table>
       </div>
     </section>
 
@@ -7102,387 +7130,43 @@ function renderSpeculation(data) {
         <h3>社区热度</h3>
         <p class="muted">${escapeHtml(heat.note || "东财十日 + 同花顺/雪球今日")}</p>
       </header>
-      <div class="speculation-heat-grid">
-        ${speculationHeatColumn("eastmoney", heat.eastmoney)}
-        ${speculationHeatColumn("tonghuashun", heat.tonghuashun)}
-        ${speculationHeatColumn("xueqiu", heat.xueqiu)}
+      <div class="speculation-card-body">
+        <div class="speculation-heat-grid">
+          ${speculationHeatColumn("eastmoney", heat.eastmoney)}
+          ${speculationHeatColumn("tonghuashun", heat.tonghuashun)}
+          ${speculationHeatColumn("xueqiu", heat.xueqiu)}
+        </div>
       </div>
     </section>
 
-    ${speculationGeneSectionHtml()}`;
-  paintSpeculationGene();
-}
-
-function speculationGeneSectionHtml() {
-  const cards = SPECULATION_GENE_CHARTS.map(
-    (cfg) => `<article class="speculation-gene-card" data-signal="${escapeHtml(cfg.key)}">
-      <header class="speculation-gene-card-head">
-        <h4>${escapeHtml(cfg.title)}</h4>
-        <p class="muted" data-gene-count>—</p>
-      </header>
-      <div class="speculation-gene-legend">
-        <span><i style="background:var(--up,#ff5d6c)"></i>最大涨幅</span>
-        <span><i style="background:var(--down,#3dd68c)"></i>最大跌幅</span>
-        <span class="speculation-gene-legend-mark is-peak">▲近峰</span>
-        <span class="speculation-gene-legend-mark is-trough">▼近谷</span>
-      </div>
-      <div class="speculation-gene-chart-wrap">
-        <canvas data-gene-canvas="${escapeHtml(cfg.key)}" role="img" aria-label="${escapeHtml(cfg.title)}：横轴金叉日期，纵轴最大涨跌幅，标注近峰/近谷与绝对差距"></canvas>
-        <div class="speculation-gene-tip" hidden></div>
-      </div>
-    </article>`
-  ).join("");
-  return `<section class="speculation-section" aria-label="MACD 金叉股性">
-      <header class="speculation-section-head">
-        <h3>MACD 金叉股性</h3>
-        <p class="muted" id="speculationGeneMeta">横轴=金叉日 · 纵轴=后续 DIF≥DEA 段最大涨/跌幅 · 默认近 ${SPECULATION_GENE_LOOKBACK_YEARS} 年</p>
-      </header>
-      <div id="speculationGeneSummary" class="speculation-gene-summary"></div>
-      <div id="speculationGeneBody" class="speculation-gene-grid">${cards}</div>
-    </section>`;
-}
-
-function speculationGeneTipEl(wrap) {
-  let tip = wrap?.querySelector(":scope > .speculation-gene-tip");
-  if (!tip && wrap) {
-    tip = document.createElement("div");
-    tip.className = "speculation-gene-tip";
-    tip.hidden = true;
-    wrap.appendChild(tip);
-  }
-  return tip;
-}
-
-function bindSpeculationGeneCanvas(canvas) {
-  if (!canvas || canvas.dataset.geneBound === "1") return;
-  canvas.dataset.geneBound = "1";
-  const wrap = canvas.parentElement;
-  const onMove = (ev) => {
-    const geom = canvas._geneGeom;
-    const points = canvas._genePoints;
-    if (!geom || !points?.length) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = ev.clientX - rect.left;
-    const idx = Math.round((x - geom.padL) / geom.step);
-    if (idx < 0 || idx >= points.length) {
-      const tip = speculationGeneTipEl(wrap);
-      if (tip) tip.hidden = true;
-      canvas._geneHover = -1;
-      drawSpeculationGeneChart(canvas, points, canvas._geneTitle || "");
-      return;
-    }
-    canvas._geneHover = idx;
-    drawSpeculationGeneChart(canvas, points, canvas._geneTitle || "");
-    const tip = speculationGeneTipEl(wrap);
-    if (!tip) return;
-    const pt = points[idx];
-    const colors = chartColors();
-    const closerTxt = pt.closer
-      ? `${speculationGeneCloserLabel(pt.closer)} · 绝对差距 ${speculationGeneAbsGapText(pt)}`
-      : "无此前峰谷";
-    const closerDetail = pt.closer
-      ? `${pt.closerDate || "—"} @ ${pt.closerPrice == null ? "—" : pt.closerPrice}`
-      : "—";
-    const breakTxt = pt.breakDate
-      ? `${pt.breakDate} · ${speculationGenePct(pt.breakChg)}`
-      : pt.openEnded
-        ? "未跌破（区间未结束）"
-        : "—";
-    tip.innerHTML = `<div class="speculation-gene-tip-date">${escapeHtml(pt.date)}</div>
-      <div class="speculation-gene-tip-row"><span><i style="background:${colors.up}"></i>最大涨</span><b>${escapeHtml(speculationGenePct(pt.gain))}</b></div>
-      <div class="speculation-gene-tip-row"><span><i style="background:${colors.down}"></i>最大跌</span><b>${escapeHtml(speculationGenePct(pt.drop))}</b></div>
-      <div class="speculation-gene-tip-row"><span>收盘</span><b>${escapeHtml(pt.baseClose == null ? "—" : String(pt.baseClose))}</b></div>
-      <div class="speculation-gene-tip-row"><span>跌破日</span><b>${escapeHtml(breakTxt)}</b></div>
-      <div class="speculation-gene-tip-row"><span>峰谷</span><b>${escapeHtml(closerTxt)}</b></div>
-      <div class="speculation-gene-tip-row"><span>参照</span><b>${escapeHtml(closerDetail)}</b></div>`;
-    tip.hidden = false;
-    const tipW = tip.offsetWidth || 150;
-    const tipH = tip.offsetHeight || 70;
-    let left = ev.clientX - rect.left + 12;
-    let top = ev.clientY - rect.top + 12;
-    if (left + tipW > rect.width - 4) left = Math.max(4, rect.width - tipW - 4);
-    if (top + tipH > rect.height - 4) top = Math.max(4, ev.clientY - rect.top - tipH - 8);
-    tip.style.left = `${left}px`;
-    tip.style.top = `${top}px`;
-  };
-  const onLeave = () => {
-    canvas._geneHover = -1;
-    const tip = speculationGeneTipEl(wrap);
-    if (tip) tip.hidden = true;
-    drawSpeculationGeneChart(canvas, canvas._genePoints || [], canvas._geneTitle || "");
-  };
-  canvas.addEventListener("mousemove", onMove);
-  canvas.addEventListener("mouseleave", onLeave);
-}
-
-function drawSpeculationGenePeakMark(ctx, x, y, color) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(x, y - 5);
-  ctx.lineTo(x + 4.5, y + 3.5);
-  ctx.lineTo(x - 4.5, y + 3.5);
-  ctx.closePath();
-  ctx.fill();
-}
-
-function drawSpeculationGeneTroughMark(ctx, x, y, color) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(x, y + 5);
-  ctx.lineTo(x + 4.5, y - 3.5);
-  ctx.lineTo(x - 4.5, y - 3.5);
-  ctx.closePath();
-  ctx.fill();
-}
-
-function drawSpeculationGeneChart(canvas, points, title) {
-  if (!canvas) return;
-  const wrap = canvas.parentElement;
-  const colors = chartColors();
-  const peakColor = colors.avg || "#f0b429";
-  const troughColor = "#6ea8fe";
-  const dpr = window.devicePixelRatio || 1;
-  const cssW = Math.max(240, wrap?.clientWidth || canvas.clientWidth || 320);
-  const cssH = Math.max(210, wrap?.clientHeight || 240);
-  canvas.style.width = "100%";
-  canvas.style.height = `${cssH}px`;
-  canvas.width = Math.floor(cssW * dpr);
-  canvas.height = Math.floor(cssH * dpr);
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, cssW, cssH);
-
-  canvas._genePoints = points;
-  canvas._geneTitle = title;
-
-  if (!points.length) {
-    ctx.fillStyle = colors.muted;
-    ctx.font = "12px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("区间内无此类信号", cssW / 2, cssH / 2);
-    canvas._geneGeom = null;
-    return;
-  }
-
-  const pad = { l: 44, r: 12, t: 28, b: 28 };
-  const W = cssW - pad.l - pad.r;
-  const H = cssH - pad.t - pad.b;
-  const vals = [];
-  for (const pt of points) {
-    if (pt.gain != null) vals.push(pt.gain);
-    if (pt.drop != null) vals.push(pt.drop);
-  }
-  let lo = vals.length ? Math.min(...vals, 0) : -0.05;
-  let hi = vals.length ? Math.max(...vals, 0) : 0.05;
-  if (lo === hi) {
-    lo -= 0.05;
-    hi += 0.05;
-  }
-  const span = hi - lo || 0.1;
-  lo -= span * 0.08;
-  hi += span * 0.1;
-  const yAt = (v) => pad.t + ((hi - v) / (hi - lo)) * H;
-  const step = points.length <= 1 ? W : W / (points.length - 1);
-  const xAt = (i) => pad.l + i * step;
-  canvas._geneGeom = { padL: pad.l, step, cssW: W };
-
-  ctx.strokeStyle = colors.grid;
-  ctx.lineWidth = 1;
-  ctx.fillStyle = colors.muted;
-  ctx.font = "10px sans-serif";
-  ctx.textAlign = "right";
-  ctx.textBaseline = "middle";
-  for (let g = 0; g <= 4; g += 1) {
-    const v = hi - ((hi - lo) * g) / 4;
-    const y = pad.t + (H * g) / 4;
-    ctx.beginPath();
-    ctx.moveTo(pad.l, y);
-    ctx.lineTo(pad.l + W, y);
-    ctx.stroke();
-    ctx.fillText(`${(v * 100).toFixed(0)}%`, pad.l - 6, y);
-  }
-
-  const yZero = yAt(0);
-  ctx.save();
-  ctx.strokeStyle = colors.ref;
-  ctx.setLineDash([4, 3]);
-  ctx.beginPath();
-  ctx.moveTo(pad.l, yZero);
-  ctx.lineTo(pad.l + W, yZero);
-  ctx.stroke();
-  ctx.restore();
-
-  const drawSeries = (key, color) => {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    let started = false;
-    points.forEach((pt, i) => {
-      const v = pt[key];
-      if (v == null) {
-        started = false;
-        return;
-      }
-      const x = xAt(i);
-      const y = yAt(v);
-      if (!started) {
-        ctx.moveTo(x, y);
-        started = true;
-      } else {
-        ctx.lineTo(x, y);
-      }
-    });
-    ctx.stroke();
-    points.forEach((pt, i) => {
-      const v = pt[key];
-      if (v == null) return;
-      const x = xAt(i);
-      const y = yAt(v);
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(x, y, 2.4, 0, Math.PI * 2);
-      ctx.fill();
-    });
-  };
-  drawSeries("gain", colors.up);
-  drawSeries("drop", colors.down);
-
-  const hover = typeof canvas._geneHover === "number" ? canvas._geneHover : -1;
-  if (hover >= 0 && hover < points.length) {
-    const x = xAt(hover);
-    ctx.save();
-    ctx.strokeStyle = colors.cross;
-    ctx.beginPath();
-    ctx.moveTo(x, pad.t);
-    ctx.lineTo(x, pad.t + H);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // 近峰/近谷标记 + 绝对差距标注
-  const annotateStep = points.length <= 10
-    ? 1
-    : Math.max(1, Math.ceil(points.length / 10));
-  points.forEach((pt, i) => {
-    if (!pt.closer) return;
-    const x = xAt(i);
-    const markY = pad.t - 10;
-    const markColor = pt.closer === "peak" ? peakColor : troughColor;
-    if (pt.closer === "peak") drawSpeculationGenePeakMark(ctx, x, markY, markColor);
-    else drawSpeculationGeneTroughMark(ctx, x, markY, markColor);
-
-    const showLabel = i % annotateStep === 0 || i === points.length - 1 || i === hover;
-    if (!showLabel) return;
-    const gapTxt = speculationGeneAbsGapText(pt);
-    if (gapTxt === "—") return;
-    const tag = pt.closer === "peak" ? "峰" : "谷";
-    ctx.fillStyle = markColor;
-    ctx.font = i === hover ? "bold 10px sans-serif" : "9px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "bottom";
-    const yLabel = markY - 6;
-    // 交错避免重叠：奇数点略高
-    const yOff = points.length > 8 && i % 2 === 1 ? -8 : 0;
-    ctx.fillText(`${tag}${gapTxt}`, x, yLabel + yOff);
-  });
-
-  ctx.fillStyle = colors.muted;
-  ctx.font = "10px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  const labelStep = Math.max(1, Math.ceil(points.length / 6));
-  points.forEach((pt, i) => {
-    if (i % labelStep !== 0 && i !== points.length - 1) return;
-    const d = String(pt.date || "");
-    const label = d.length >= 10 ? d.slice(5) : d;
-    ctx.fillText(label, xAt(i), pad.t + H + 8);
-  });
-}
-
-function paintSpeculationGene() {
-  const metaEl = document.getElementById("speculationGeneMeta");
-  const summaryEl = document.getElementById("speculationGeneSummary");
-  const st = speculationState;
-  const pack = st.gene;
-
-  if (metaEl) {
-    if (st.geneLoading && !pack) metaEl.textContent = "正在加载 MACD 金叉股性…";
-    else if (st.geneError && !pack) metaEl.textContent = `金叉股性加载失败：${st.geneError}`;
-    else if (pack) {
-      metaEl.textContent =
-        `MACD ${pack.preset || "10,20,7"} · ${pack.beg || ""} → ${pack.end || ""} · ` +
-        `事件 ${pack.event_count ?? 0} 条 · 标注近峰/近谷与绝对差距`;
-    } else {
-      metaEl.textContent =
-        `横轴=金叉日 · 纵轴=最大涨跌幅 · ▲近峰 / ▼近谷 + 绝对差距 · 默认近 ${SPECULATION_GENE_LOOKBACK_YEARS} 年`;
-    }
-  }
-
-  if (summaryEl) {
-    if (!pack) {
-      summaryEl.innerHTML = st.geneLoading
-        ? `<span>加载中…</span>`
-        : st.geneError
-          ? `<span>${escapeHtml(st.geneError)}</span>`
-          : "";
-    } else {
-      const by = pack.summary?.by_signal || {};
-      const priorAll = pack.summary?.prior_extrema || {};
-      const head = priorAll.closer_peak_count != null
-        ? `<span>近峰 <strong>${Number(priorAll.closer_peak_count || 0)}</strong> · 近谷 <strong>${Number(
-            priorAll.closer_trough_count || 0
-          )}</strong> · 均绝对差距 ${escapeHtml(
-            speculationGenePct(priorAll.avg_abs_gap_pct)
-          )}</span>`
-        : "";
-      const rows = SPECULATION_GENE_CHARTS.map((cfg) => {
-        const bucket = by[cfg.key] || {};
-        const n = Number(bucket.count || speculationGeneEventsBySignal(pack, cfg.key).length || 0);
-        return `<span>${escapeHtml(cfg.title)} <strong>${n}</strong> 次 · 均涨 ${escapeHtml(
-          speculationGenePct(bucket.avg_max_close_gain)
-        )} · 均跌 ${escapeHtml(speculationGenePct(bucket.avg_max_close_drop))} · 近峰 ${Number(
-          bucket.closer_peak_count || 0
-        )} / 近谷 ${Number(bucket.closer_trough_count || 0)}</span>`;
-      }).join("");
-      summaryEl.innerHTML = `${head}${rows}`;
-    }
-  }
-
-  SPECULATION_GENE_CHARTS.forEach((cfg) => {
-    const card = document.querySelector(`.speculation-gene-card[data-signal="${cfg.key}"]`);
-    const canvas = document.querySelector(`canvas[data-gene-canvas="${cfg.key}"]`);
-    const countEl = card?.querySelector("[data-gene-count]");
-    const events = pack ? speculationGeneEventsBySignal(pack, cfg.key) : [];
-    if (countEl) countEl.textContent = pack ? `${events.length} 次` : st.geneLoading ? "…" : "—";
-    if (!canvas) return;
-    const points = events.map(speculationGenePointFromEvent);
-    bindSpeculationGeneCanvas(canvas);
-    drawSpeculationGeneChart(canvas, points, cfg.title);
-  });
+    ${speculationThemeSectionHtml()}`;
+  paintSpeculationTheme();
 }
 
 function paintSpeculation() {
   const ui = speculationEls();
   const st = speculationState;
+  if (ui.title) {
+    ui.title.textContent = st.data?.name ? `${st.data.name} 炒作分析` : "炒作分析";
+  }
   if (ui.meta) {
     if (st.loading && !st.data) ui.meta.textContent = "正在加载…";
-    else if (st.loading || st.geneLoading) ui.meta.textContent = `刷新中… · ${st.data?.as_of || ""}`;
+    else if (st.loading || st.themeLoading) ui.meta.textContent = `刷新中… · ${st.data?.as_of || ""}`;
     else if (st.error && !st.data) ui.meta.textContent = "加载失败";
     else {
-      const bits = [st.data?.name || "", st.data?.code || "", st.data?.as_of ? `截至 ${st.data.as_of}` : ""]
+      const bits = [st.data?.code || "", st.data?.as_of ? `截至 ${st.data.as_of}` : ""]
         .filter(Boolean);
-      ui.meta.textContent = bits.join(" · ") || "筹码门槛 · 十大股东 · 三源热度 · MACD 金叉股性";
+      ui.meta.textContent = bits.join(" · ") || "筹码门槛 · 十大股东 · 三源热度 · 相关题材 · 题材要点";
     }
   }
   if (ui.error) {
-    const msg = [st.error, st.geneError && !st.gene ? `金叉股性：${st.geneError}` : ""]
+    const msg = [st.error, st.themeError && !st.theme ? `相关题材：${st.themeError}` : ""]
       .filter(Boolean)
       .join(" · ");
     ui.error.textContent = msg;
     ui.error.classList.toggle("hidden", !msg);
   }
-  if (ui.refresh) ui.refresh.disabled = st.loading || st.geneLoading;
+  if (ui.refresh) ui.refresh.disabled = st.loading || st.themeLoading;
   if (st.loading && !st.data) {
     if (ui.body) ui.body.innerHTML = `<p class="muted speculation-empty">正在加载炒作分析…</p>`;
     return;
@@ -7493,34 +7177,30 @@ function paintSpeculation() {
   }
 }
 
-async function loadSpeculationGene({ refresh = false } = {}) {
+async function loadSpeculationTheme({ refresh = false } = {}) {
   if (!code) return;
-  if (speculationState.geneLoading) return;
-  if (speculationState.gene && !refresh) {
-    paintSpeculationGene();
+  if (speculationState.themeLoading) return;
+  if (speculationState.theme && !refresh) {
+    paintSpeculationTheme();
     return;
   }
-  speculationState.geneLoading = true;
-  speculationState.geneError = "";
+  speculationState.themeLoading = true;
+  speculationState.themeError = "";
   paintSpeculation();
   try {
-    const qs = new URLSearchParams({
-      code,
-      beg: speculationGeneBegIso(),
-      preset: "10,20,7",
-    });
-    const json = await api(`/api/stocks/line-gene?${qs.toString()}`, {
+    const qs = new URLSearchParams({ code, percent: "1", points: "1" });
+    const json = await api(`/api/stocks/theme?${qs.toString()}`, {
       bypassCache: refresh,
       writeCache: true,
     });
     if (json && json.ok === false) {
-      throw new Error(json.error || json.message || "金叉股性失败");
+      throw new Error(json.error || json.message || "相关题材失败");
     }
-    speculationState.gene = json.data || null;
+    speculationState.theme = json.data || null;
   } catch (err) {
-    speculationState.geneError = err?.message || String(err);
+    speculationState.themeError = err?.message || String(err);
   } finally {
-    speculationState.geneLoading = false;
+    speculationState.themeLoading = false;
     paintSpeculation();
   }
 }
@@ -7530,8 +7210,8 @@ async function loadSpeculation({ refresh = false } = {}) {
   if (speculationState.loading) return;
   if (speculationState.bootstrapped && speculationState.data && !refresh) {
     paintSpeculation();
-    if (!speculationState.gene) loadSpeculationGene({ refresh: false });
-    else paintSpeculationGene();
+    if (!speculationState.theme) loadSpeculationTheme({ refresh: false });
+    else paintSpeculationTheme();
     return;
   }
   speculationState.loading = true;
@@ -7553,7 +7233,7 @@ async function loadSpeculation({ refresh = false } = {}) {
   } finally {
     speculationState.loading = false;
     paintSpeculation();
-    loadSpeculationGene({ refresh });
+    loadSpeculationTheme({ refresh });
   }
 }
 
@@ -13553,19 +13233,7 @@ function setupJudgmentSubTabs() {
         setJudgmentSubTab(lastEarningsView || "zhang-views");
         return;
       }
-      if (source === "business") {
-        setJudgmentSubTab(BUSINESS_FAMILY_VIEWS.has(judgmentSubTab) ? judgmentSubTab : lastBusinessView || "bizprofile");
-        return;
-      }
       setJudgmentSubTab(source);
-    });
-  }
-  if (els.bizViewBar && els.bizViewBar.dataset.bound !== "1") {
-    els.bizViewBar.dataset.bound = "1";
-    els.bizViewBar.addEventListener("click", (event) => {
-      const btn = event.target.closest("[data-biz-view]");
-      if (!btn || !els.bizViewBar.contains(btn)) return;
-      setJudgmentSubTab(btn.getAttribute("data-biz-view") || "bizprofile");
     });
   }
   const specRefresh = document.getElementById("speculationRefreshBtn");
@@ -23196,6 +22864,7 @@ const LC_CONCLUSION_GROUPS = ["基础类", "趋势类", "动量类", "量能类"
 let lcConclusionTimer = 0;
 const lcConclusionState = {
   loading: false,
+  compareLoading: false,
   error: "",
   pack: null,
   key: "",
@@ -23721,6 +23390,12 @@ const LC_METRIC_DESC = {
 function lcCardHtml(cat, name, wrapped, open) {
   const view = LC_METRIC_VIEW[name] || {};
   const dataAttrs = `data-cat="${escapeHtml(cat)}" data-name="${escapeHtml(name)}"`;
+  if (wrapped?.pending) {
+    return `<article class="lc-card lc-card--static is-pending" ${dataAttrs}>` +
+      `<header class="lc-card__head"><span class="lc-card__name">${escapeHtml(name)}</span>` +
+      `<span class="lc-card__badge" data-tone="flat">加载中</span></header>` +
+      `<p class="lc-card__signal">${escapeHtml(wrapped.error || "加载中…")}</p></article>`;
+  }
   if (!wrapped || !wrapped.ok) {
     return `<article class="lc-card is-error" ${dataAttrs}>` +
       `<header class="lc-card__head"><span class="lc-card__name">${escapeHtml(name)}</span>` +
@@ -23778,7 +23453,10 @@ function renderLcConclusion() {
     if (lcConclusionState.loading && !pack) {
       lcEls.conclusionMeta.textContent = "加载中…";
     } else if (pack) {
-      lcEls.conclusionMeta.textContent = `${meta.beg || "—"} ~ ${meta.end || "—"} · ${meta.trading_days ?? "—"} 交易日`;
+      const rangeText = `${meta.beg || "—"} ~ ${meta.end || "—"} · ${meta.trading_days ?? "—"} 交易日`;
+      lcEls.conclusionMeta.textContent = lcConclusionState.compareLoading
+        ? `${rangeText} · 对比加载中`
+        : rangeText;
     } else {
       lcEls.conclusionMeta.textContent = "区间 · 交易日";
     }
@@ -23819,27 +23497,83 @@ async function loadLcConclusion({ force = false } = {}) {
   if (!range) return;
   const index = lcConclusionIndex();
   const key = `${code}|${range.beg}|${range.end}|${index}`;
-  if (!force && key === lcConclusionState.key && lcConclusionState.pack) return;
+  if (!force && key === lcConclusionState.key && lcConclusionState.pack && !lcConclusionState.compareLoading) {
+    return;
+  }
 
   const gen = ++lcConclusionState.gen;
+  try { lcConclusionState.abort?.abort(); } catch { /* ignore */ }
+  lcConclusionState.abort = new AbortController();
   lcConclusionState.loading = true;
+  lcConclusionState.compareLoading = false;
   lcConclusionState.error = "";
+  if (force || key !== lcConclusionState.key) lcConclusionState.pack = null;
   renderLcConclusion();
 
-  const qs = new URLSearchParams({ code, beg: range.beg, end: range.end, adjust: "qfq", index });
+  const baseQs = { code, beg: range.beg, end: range.end, adjust: "qfq", index };
+  const signal = lcConclusionState.abort.signal;
   try {
-    const resp = await fetch(`/api/stocks/line-conclusion?${qs}`, { signal: lcConclusionState.abort?.signal });
-    const json = await resp.json();
+    // 先拉 core（不含股指对比，通常 <1s），再补 compare，避免指数超时拖死整块面板
+    const coreResp = await fetch(
+      `/api/stocks/line-conclusion?${new URLSearchParams({ ...baseQs, parts: "core" })}`,
+      { signal }
+    );
+    const coreJson = await coreResp.json();
     if (gen !== lcConclusionState.gen) return;
-    if (!json.ok) throw new Error(json.error || "结论加载失败");
-    lcConclusionState.pack = json.data || null;
+    if (!coreJson.ok) throw new Error(coreJson.error || "结论加载失败");
+
+    const pack = coreJson.data || { categories: {}, evaluation: {}, meta: {} };
+    if (!pack.categories) pack.categories = {};
+    pack.categories["对比类"] = {
+      "股指对比": { ok: false, pending: true, error: "对比指数加载中…" },
+    };
+    lcConclusionState.pack = pack;
     lcConclusionState.key = key;
+    lcConclusionState.loading = false;
+    lcConclusionState.compareLoading = true;
+    renderLcConclusion();
+
+    try {
+      const cmpResp = await fetch(
+        `/api/stocks/line-conclusion?${new URLSearchParams({ ...baseQs, parts: "compare" })}`,
+        { signal }
+      );
+      const cmpJson = await cmpResp.json();
+      if (gen !== lcConclusionState.gen) return;
+      if (cmpJson.ok && cmpJson.data) {
+        const cmpCats = cmpJson.data.categories || {};
+        const cmpEval = cmpJson.data.evaluation || {};
+        const cmpMeta = cmpJson.data.meta || {};
+        if (!lcConclusionState.pack.categories) lcConclusionState.pack.categories = {};
+        if (!lcConclusionState.pack.evaluation) lcConclusionState.pack.evaluation = {};
+        Object.assign(lcConclusionState.pack.categories, cmpCats);
+        Object.assign(lcConclusionState.pack.evaluation, cmpEval);
+        if (lcConclusionState.pack.meta) {
+          if (cmpMeta.index_name) lcConclusionState.pack.meta.index_name = cmpMeta.index_name;
+          lcConclusionState.pack.meta.parts = "all";
+        }
+      } else {
+        lcConclusionState.pack.categories["对比类"] = {
+          "股指对比": { ok: false, error: cmpJson.error || "对比类加载失败" },
+        };
+      }
+    } catch (cmpErr) {
+      if (gen !== lcConclusionState.gen) return;
+      if (cmpErr?.name === "AbortError") return;
+      if (lcConclusionState.pack?.categories) {
+        lcConclusionState.pack.categories["对比类"] = {
+          "股指对比": { ok: false, error: String(cmpErr?.message || cmpErr || "对比类加载失败") },
+        };
+      }
+    }
   } catch (err) {
     if (gen !== lcConclusionState.gen) return;
+    if (err?.name === "AbortError") return;
     lcConclusionState.error = String(err?.message || err);
   } finally {
     if (gen === lcConclusionState.gen) {
       lcConclusionState.loading = false;
+      lcConclusionState.compareLoading = false;
       renderLcConclusion();
     }
   }
@@ -23887,6 +23621,7 @@ function abortLcConclusion() {
   lcConclusionState.abort = new AbortController();
   lcConclusionState.gen += 1;
   lcConclusionState.loading = false;
+  lcConclusionState.compareLoading = false;
 }
 
 function lcVisibleWindowRange() {

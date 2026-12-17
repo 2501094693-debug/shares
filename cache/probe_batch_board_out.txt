@@ -1,0 +1,4 @@
+[200] https://d.10jqka.com.cn/multimarketreal/bk/886071_886070/10_199112 -> 'multimarketreal({"bk":{"886071":{"10":"1894.149","199112":"1.285","name":"AI PC"},"886070":{"10":"1558.213","199112":"0.850","name":"AI\\u624b\\u673a"}}})'
+[200] https://d.10jqka.com.cn/multimarketreal/bk/886071/10_199112 -> 'multimarketreal({"bk":{"886071":{"10":"1894.149","199112":"1.285","name":"AI PC"}}})'
+[200] https://d.10jqka.com.cn/multimarketreal/bk/886071,886070/10_199112 -> 'multimarketreal({"bk":{"886071":{"10":"1894.149","199112":"1.285","name":"AI PC"}}})'
+[200] https://d.10jqka.com.cn/multimarketreal/bk/886071_886070_886048/10_199112 -> 'multimarketreal({"bk":{"886071":{"10":"1894.149","199112":"1.285","name":"AI PC"},"886070":{"10":"1558.213","199112":"0.850","name":"AI\\u624b\\u673a"},"886048":{"10":"1490.482","199112":"0.644","name":"\\u82f1\\u4f1f\\u8fbe\\u6982\\u5ff5"}}})'

@@ -18418,15 +18418,16 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   }
 }
 
-/* ???? ?????????????? ?? sentiment?? ???? */
+/* ===== 炒作分析（情绪工具页，复用业务概述同款卡片语言） ===== */
 .speculation-page {
   display: none;
   flex-direction: column;
   flex: 1 1 0%;
   min-height: 0;
-  gap: 12px;
-  padding: 12px 16px 20px;
-  overflow: auto;
+  gap: 14px;
+  padding: 14px 16px 24px;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .speculation-head {
@@ -18439,156 +18440,317 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 
 .speculation-title-block h2 {
   margin: 0;
-  font-size: 1.15rem;
+  font-size: 1.12rem;
   font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--ink);
 }
 
-.speculation-title-block .muted,
-.speculation-meta {
-  margin: 4px 0 0;
-  font-size: 0.85rem;
+.speculation-title-block .muted {
+  margin: 5px 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.speculation-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .speculation-error:not(.hidden) {
   margin: 0;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 93, 108, 0.32);
+  border-radius: 10px;
+  background: rgba(255, 93, 108, 0.08);
+  font-size: 0.82rem;
 }
 
 .speculation-body {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
+  min-width: 0;
 }
 
 .speculation-section {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 0 14px;
+  border: 1px solid rgba(70, 210, 190, 0.18);
+  border-radius: 12px;
+  background: linear-gradient(165deg, rgba(42, 212, 184, 0.055), rgba(9, 14, 24, 0.42));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.16);
+}
+
+.speculation-section-head {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  margin-bottom: 12px;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid rgba(70, 210, 190, 0.1);
 }
 
 .speculation-section-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  font-size: 1rem;
-  font-weight: 650;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+
+.speculation-section-head h3::before {
+  content: "";
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(42, 212, 184, 0.55);
 }
 
 .speculation-section-head .muted {
-  margin: 2px 0 0;
-  font-size: 0.82rem;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.74rem;
+  color: var(--muted);
+  text-align: right;
 }
 
-.speculation-chip-grid,
-.speculation-sit-grid {
+.speculation-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 16px;
+}
+
+.speculation-card-body > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* 筹码 */
+
+.speculation-chip-grid {
+  display: flex;
+  flex-direction: column;
+}
+
+.speculation-chip-row {
   display: grid;
-  gap: 6px;
+  grid-template-columns: 92px minmax(0, 1fr) 92px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px dashed rgba(70, 210, 190, 0.12);
+  font-size: 0.86rem;
 }
 
-.speculation-chip-row,
-.speculation-sit-row,
-.speculation-sit-head {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr 1.2fr 1fr;
-  gap: 8px 12px;
-  align-items: baseline;
-  padding: 8px 10px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-  font-size: 0.9rem;
+.speculation-chip-row:first-child {
+  padding-top: 0;
+  border-top: none;
 }
 
-.speculation-sit-head,
-.speculation-sit-row {
-  grid-template-columns: 1.4fr 1fr 1fr;
+.speculation-chip-row span {
+  color: var(--muted);
+  font-size: 0.78rem;
+  letter-spacing: 0.05em;
 }
 
-.speculation-chip-row span,
-.speculation-sit-head span {
-  color: var(--muted, #6b7280);
-}
-
-.speculation-chip-row strong,
-.speculation-sit-row strong {
+.speculation-chip-row strong {
+  color: var(--ink);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
+.speculation-sit-grid {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(70, 210, 190, 0.14);
+  border-radius: 10px;
+  background: rgba(7, 11, 18, 0.35);
+}
+
+.speculation-sit-head,
+.speculation-sit-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(70, 210, 190, 0.07);
+  font-size: 0.84rem;
+}
+
+.speculation-sit-head {
+  background: rgba(12, 20, 32, 0.92);
+  color: var(--muted);
+  font-size: 0.71rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.speculation-sit-row:last-child {
+  border-bottom: none;
+}
+
+.speculation-sit-row span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.speculation-sit-head span:not(:first-child),
+.speculation-sit-row strong {
+  text-align: right;
+}
+
+.speculation-sit-row strong {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 股东 · KPI */
+
 .speculation-fund-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 
 .speculation-kpi {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  background: rgba(0, 0, 0, 0.03);
-  border-radius: 8px;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid rgba(70, 210, 190, 0.16);
+  border-radius: 10px;
+  background: rgba(7, 11, 18, 0.5);
 }
 
 .speculation-kpi span {
-  font-size: 0.78rem;
-  color: var(--muted, #6b7280);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  color: var(--muted);
 }
 
 .speculation-kpi strong {
-  font-size: 1rem;
+  font-size: 1.02rem;
   font-weight: 650;
+  color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
 
 .speculation-holders-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
+
+/* 表格 */
 
 .speculation-table-wrap {
   overflow: auto;
-  max-height: 360px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 8px;
+  max-height: 380px;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  border: 1px solid rgba(70, 210, 190, 0.14);
+  border-radius: 10px;
+  background: rgba(7, 11, 18, 0.35);
 }
 
 .speculation-table-wrap h4 {
-  margin: 0;
-  padding: 8px 10px;
-  font-size: 0.88rem;
-  font-weight: 600;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-  background: rgba(0, 0, 0, 0.02);
+  display: flex;
+  align-items: center;
+  gap: 6px;
   position: sticky;
   top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 9px 12px;
+  border-bottom: 1px solid rgba(70, 210, 190, 0.18);
+  background: rgba(12, 20, 32, 0.96);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.speculation-table-wrap h4::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .speculation-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.82rem;
-}
-
-.speculation-table th,
-.speculation-table td {
-  padding: 6px 8px;
-  text-align: left;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
-  white-space: nowrap;
+  font-size: 0.8rem;
 }
 
 .speculation-table th {
+  padding: 8px 12px;
+  text-align: left;
+  border-bottom: 1px solid rgba(70, 210, 190, 0.14);
+  background: rgba(12, 20, 32, 0.6);
+  color: var(--muted);
+  font-size: 0.7rem;
   font-weight: 600;
-  color: var(--muted, #6b7280);
+  letter-spacing: 0.05em;
+  white-space: nowrap;
 }
 
-.speculation-table td.num {
+.speculation-table td {
+  padding: 7px 12px;
+  border-bottom: 1px solid rgba(70, 210, 190, 0.07);
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+
+.speculation-table th.num,
+.speculation-table td.num {
   text-align: right;
 }
 
-.speculation-table tr.is-empty td {
-  text-align: center;
-  color: var(--muted, #6b7280);
-  padding: 16px 8px;
+.speculation-table td.num {
+  font-family: var(--mono);
+  font-size: 0.77rem;
 }
+
+.speculation-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.speculation-table tbody tr:nth-child(even) td {
+  background: rgba(255, 255, 255, 0.012);
+}
+
+.speculation-table tbody tr:hover td {
+  background: rgba(42, 212, 184, 0.06);
+}
+
+.speculation-table tr.is-empty td {
+  padding: 18px 8px;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* 社区热度 */
 
 .speculation-heat-grid {
   display: grid;
@@ -18599,35 +18761,50 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 .speculation-heat-col {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
-  padding: 10px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(70, 210, 190, 0.16);
+  border-radius: 10px;
+  background: rgba(7, 11, 18, 0.5);
 }
 
 .speculation-heat-head h4 {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .speculation-heat-head .muted {
-  margin: 2px 0 0;
-  font-size: 0.78rem;
+  margin: 3px 0 0;
+  font-size: 0.72rem;
+  color: var(--muted);
 }
 
 .speculation-heat-block h5 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0 0 6px;
-  font-size: 0.8rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  color: var(--muted, #6b7280);
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.speculation-heat-block h5::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .speculation-heat-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 220px;
+  max-height: 210px;
   overflow: auto;
 }
 
@@ -18635,166 +18812,335 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 0.8rem;
+  padding: 4px 0;
+  border-bottom: 1px dashed rgba(70, 210, 190, 0.08);
+  font-size: 0.78rem;
   font-variant-numeric: tabular-nums;
-  padding: 2px 0;
+}
+
+.speculation-heat-row:last-child {
+  border-bottom: none;
 }
 
 .speculation-heat-row time {
-  color: var(--muted, #6b7280);
+  color: var(--muted);
+}
+
+.speculation-heat-empty {
+  margin: 4px 0;
+  font-size: 0.78rem;
 }
 
 .speculation-empty {
-  margin: 24px 0;
+  margin: 18px 0;
   text-align: center;
+  font-size: 0.84rem;
 }
 
-.speculation-gene-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  font-size: 0.82rem;
-  color: var(--muted, #6b7280);
-}
+/* 相关题材 */
 
-.speculation-gene-summary strong {
-  color: inherit;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-}
-
-.speculation-gene-grid {
+.speculation-theme-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(224px, 1fr));
+  gap: 10px;
 }
 
-.speculation-gene-card {
+.speculation-theme-chip {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
-  padding: 10px 10px 8px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.015);
+  padding: 10px 12px;
+  border: 1px solid rgba(70, 210, 190, 0.16);
+  border-radius: 10px;
+  background: rgba(7, 11, 18, 0.5);
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
 
-.speculation-gene-card-head {
+.speculation-theme-chip:hover {
+  border-color: rgba(42, 212, 184, 0.4);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.22);
+}
+
+.speculation-theme-chip.is-up {
+  border-color: rgba(255, 93, 108, 0.32);
+  background: linear-gradient(160deg, rgba(255, 93, 108, 0.1), rgba(7, 11, 18, 0.5));
+}
+
+.speculation-theme-chip.is-down {
+  border-color: rgba(61, 214, 140, 0.32);
+  background: linear-gradient(160deg, rgba(61, 214, 140, 0.1), rgba(7, 11, 18, 0.5));
+}
+
+.speculation-theme-chip-top {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
 }
 
-.speculation-gene-card-head h4 {
-  margin: 0;
-  font-size: 0.9rem;
-  font-weight: 650;
+.speculation-theme-name {
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: break-word;
 }
 
-.speculation-gene-card-head .muted {
-  margin: 0;
-  font-size: 0.75rem;
+.speculation-theme-zdf {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--muted);
 }
 
-.speculation-gene-legend {
+.speculation-theme-chip.is-up .speculation-theme-zdf {
+  color: var(--up);
+}
+
+.speculation-theme-chip.is-down .speculation-theme-zdf {
+  color: var(--down);
+}
+
+.speculation-theme-labels {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 12px;
-  font-size: 0.72rem;
-  color: var(--muted, #6b7280);
+  gap: 4px;
 }
 
-.speculation-gene-legend i {
-  display: inline-block;
-  width: 10px;
-  height: 2px;
-  margin-right: 4px;
-  vertical-align: middle;
-  border-radius: 1px;
+.speculation-theme-label {
+  padding: 1px 7px;
+  border: 1px solid rgba(255, 93, 108, 0.35);
+  border-radius: 999px;
+  background: rgba(255, 93, 108, 0.1);
+  color: #ff9aa4;
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
 }
 
-.speculation-gene-legend-mark.is-peak {
-  color: var(--accent-hot, #f0b429);
+.speculation-theme-leaders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 12px;
+  margin: 0;
+  padding: 7px 0 0;
+  list-style: none;
+  border-top: 1px dashed rgba(70, 210, 190, 0.12);
 }
 
-.speculation-gene-legend-mark.is-trough {
-  color: #6ea8fe;
-}
-
-.speculation-gene-chart-wrap {
-  position: relative;
-  width: 100%;
-  height: 240px;
-}
-
-.speculation-gene-chart-wrap canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  cursor: crosshair;
-}
-
-.speculation-gene-tip {
-  position: absolute;
-  z-index: 3;
-  pointer-events: none;
-  min-width: 140px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(18, 24, 34, 0.92);
-  color: #e8eef7;
-  font-size: 0.75rem;
-  line-height: 1.45;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-}
-
-.speculation-gene-tip[hidden] {
-  display: none;
-}
-
-.speculation-gene-tip-date {
-  margin-bottom: 4px;
-  font-weight: 600;
-}
-
-.speculation-gene-tip-row {
+.speculation-theme-leader {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.74rem;
+  line-height: 1.6;
 }
 
-.speculation-gene-tip-row i {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-right: 4px;
+.speculation-theme-leader-name {
+  min-width: 0;
+  color: #c7d3e2;
+  word-break: break-word;
 }
 
-.speculation-gene-tip-row b {
+.speculation-theme-leader-zdf {
+  flex: 0 0 auto;
+  min-width: 52px;
+  text-align: right;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.speculation-gene-empty {
+.speculation-theme-leader.is-up .speculation-theme-leader-zdf {
+  color: var(--up);
+}
+
+.speculation-theme-leader.is-down .speculation-theme-leader-zdf {
+  color: var(--down);
+}
+
+.speculation-theme-detail {
+  padding-top: 7px;
+  border-top: 1px dashed rgba(70, 210, 190, 0.12);
+}
+
+.speculation-theme-detail > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+}
+
+.speculation-theme-detail > summary::-webkit-details-marker {
+  display: none;
+}
+
+.speculation-theme-detail > summary::before {
+  content: "▸";
+  color: var(--muted);
+  font-size: 0.7rem;
+  transition: color 0.15s ease;
+}
+
+.speculation-theme-detail[open] > summary {
+  color: var(--accent);
+}
+
+.speculation-theme-detail[open] > summary::before {
+  content: "▾";
+  color: var(--accent);
+}
+
+.speculation-theme-detail:not([open]) > p {
+  display: none;
+}
+
+.speculation-theme-detail > p {
+  margin: 6px 0 0;
+  color: #c7d3e2;
+  font-size: 0.74rem;
+  line-height: 1.75;
+  word-break: break-word;
+}
+
+/* 题材要点 */
+
+.speculation-point-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.speculation-point {
+  border: 1px solid rgba(70, 210, 190, 0.14);
+  border-radius: 10px;
+  background: rgba(7, 11, 18, 0.35);
+  transition: border-color 0.15s ease;
+}
+
+.speculation-point:hover,
+.speculation-point[open] {
+  border-color: rgba(42, 212, 184, 0.32);
+}
+
+.speculation-point > summary {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.speculation-point > summary::-webkit-details-marker {
+  display: none;
+}
+
+.speculation-point > summary::before {
+  content: "▸";
+  color: var(--muted);
+  font-size: 0.7rem;
+  transition: color 0.15s ease;
+}
+
+.speculation-point[open] > summary::before {
+  content: "▾";
+  color: var(--accent);
+}
+
+.speculation-point-title {
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.55;
+}
+
+.speculation-point > summary time {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.speculation-point > p {
   margin: 0;
-  padding: 36px 8px;
-  text-align: center;
+  padding: 0 14px 12px 36px;
+  color: #c7d3e2;
   font-size: 0.82rem;
+  line-height: 1.8;
+}
+
+/* 滚动条与全站统一（thin + 青色滑块） */
+
+.speculation-page,
+.speculation-table-wrap,
+.speculation-heat-list {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(42, 212, 184, 0.45) rgba(7, 11, 18, 0.35);
+}
+
+.speculation-page::-webkit-scrollbar,
+.speculation-table-wrap::-webkit-scrollbar,
+.speculation-heat-list::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.speculation-page::-webkit-scrollbar-track,
+.speculation-table-wrap::-webkit-scrollbar-track,
+.speculation-heat-list::-webkit-scrollbar-track {
+  background: rgba(7, 11, 18, 0.35);
+  border-radius: 4px;
+}
+
+.speculation-page::-webkit-scrollbar-thumb,
+.speculation-table-wrap::-webkit-scrollbar-thumb,
+.speculation-heat-list::-webkit-scrollbar-thumb {
+  background: rgba(42, 212, 184, 0.45);
+  border-radius: 4px;
+}
+
+.speculation-page::-webkit-scrollbar-thumb:hover,
+.speculation-table-wrap::-webkit-scrollbar-thumb:hover,
+.speculation-heat-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(42, 212, 184, 0.7);
+}
+
+.speculation-page::-webkit-scrollbar-corner,
+.speculation-table-wrap::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 @media (max-width: 960px) {
   .speculation-holders-grid,
   .speculation-heat-grid,
-  .speculation-fund-summary,
-  .speculation-gene-grid {
+  .speculation-fund-summary {
     grid-template-columns: 1fr;
   }
 
   .speculation-chip-row {
     grid-template-columns: 1fr 1fr;
+  }
+
+  .speculation-section-head {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .speculation-section-head .muted {
+    text-align: left;
   }
 }
 

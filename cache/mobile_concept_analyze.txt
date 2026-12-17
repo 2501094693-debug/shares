@@ -1,0 +1,135 @@
+len=41618
+--- classes ---
+  .
+  alink
+  close
+  concept-circle circle1
+  concept-circle circle2
+  concept-circle circle3
+  conceptn-arrow down
+  conceptn-arrow up
+  conceptn-chart
+  conceptn-circle-group
+  conceptn-item not-last
+  conceptn-item-explain conceptn-item-explain-all rem28 c-pf-r
+  conceptn-item-explain conceptn-item-explain-simple rem28 c-pf-r
+  conceptn-item-title rem32 c-pf-m textMain
+  conceptn-leader c-pf-r rem24
+  conceptn-leader-content clearfix lineLightBd-z
+  conceptn-leader-content-item
+  conceptn-leader-title textSec
+  conceptn-leader-wrapper lineLightBd-z
+  conceptn-relation rem24 comRedBd comRed c-pf-r
+  conceptn-tab c-pf-r rem24
+  conceptn-thumbs rem24
+  detail-btn
+  gn-analy gn-info-short
+  gn-cont
+  gn-info gn-info-short
+  gn-info-btn down
+  gn-info-btn up
+  gn-tab
+  gn-tab-cont
+  gn-tit
+  hide
+  item-name comBlue
+  item-num c-db
+  lineLightBd-z conceptn-expand conceptn-expand-hide
+  lineLightBd-z conceptn-expand conceptn-expand-show
+  linelogo
+  linelogo2
+  logo
+  long-div
+  main-cont wrap wap-container
+  mask
+  menu
+  menulogo
+  nav
+  poop
+  qwe
+  reliefMsg
+  short-div
+  stockcode+'_'+index
+  tab-item
+  textMain
+  thumbs-down
+  thumbs-up
+  topfixed
+  zxjh
+  zxjh-text
+  {'comRed':dataArr[key.code]['199112']>=0,'comGreen':dataArr[key.code]['199112']<0}
+  {'cur comRedBd': index===0}
+  {'no-long': !item.long}
+  {'no-long': item.type[tabIndex].long === item.type[tabIndex].short}
+  {'oneItem':leader.data.length===1, 'twoItem':leader.data.length===2}
+  {'zxg': item.label[0].name==='最相关',
+                                  'zcxjh': item.label[0].name==='中长线机会',
+                                  'new': item.label[0].name==='new', 
+                                  'jryd': item.label[0].name==='今日异动',
+                                  'zxjh': item.label[0].name==='最新机会'}
+--- ids ---
+  #
+  125
+  355f9ab6641a56d487dfd09ef297ee3c
+  back_tab
+  catecode
+  conceptn-wrapper
+  container
+  f10_disclaimer
+  feedback
+  item.cid
+  monitor-script
+  no-quote-data
+  opendiv
+  pagestatid
+  retcla
+  stockMarketId
+  stockcode
+  stockname
+  suff
+  xgpd
+--- data-* attrs ---
+  data-cid=item.cid
+  data-id=125
+  data-index=index
+  data-index=index+1
+  data-type=close
+  data-type=open
+  data-type=stockcode+'_'+index
+--- script srcs ---
+  //s.thsi.cn/js/chameleon/chameleon.min.1797523.js
+  //s.thsi.cn/webprivate/basic/fe_components/show_controller/show_controller_v5.js
+  //s.thsi.cn/js/chameleon/chameleon.min.1797523.js
+  //s.thsi.cn/cb?cd/website-thsc-f10-utils/1.4.8/f10-polyfill.js
+  //s.thsi.cn/cd/kernel-thslc-component-materials-container/F10/static/css-vars-ponyfill.js
+  //s.thsi.cn/cb?cd/website-thsc-f10-utils/1.6.0/thsc-f10-utils.js
+  //s.thsi.cn/cb?/js/basic/stockph_v2/;blackNew-6b5fe7.js;utilsFunc-7dd73b.js
+  //s.thsi.cn/website/tools/disclaimer/v1.0.4/disclaimer.min.js
+  //s.thsi.cn/cb?js/ta_callback_https.20150328.js;js/m/common/zepto.js;js/basic/stockph_v2/i18n_v2.min.js
+  //s.thsi.cn/cb?js/basic/stockph_v2/stockph_v2/commonStatF10_v3-4110f7.js
+  //s.thsi.cn/webprivate/fe_components/feedback/feedback_v4.js
+  //s.thsi.cn/js/basic/stockph_v2/common-c952ce.js
+  //s.thsi.cn/cb?js/m/v2.12/common/bridge.js;js/m/common/;basic.js;user.js;cookie.js;transform.js;js/m/business/;stat.js;adblock.js
+  //s.thsi.cn/webprivate/basic/fe_components/show_controller/show_controller_v2.js
+  //s.thsi.cn/sns/js/mobile/vuejs/vue-2.1.8-min.js
+  //s.thsi.cn/cb?js/gsrd/;crc32.min.js
+  //s.thsi.cn/js/chameleon/chameleon.min.js
+  //s.thsi.cn/js/datav/charts/0.3.10/d3_charts.hq.1.js
+  //s.thsi.cn/cb?js/ta_callback_https.20150328.js;js/zepto.min.js;js/basic/stockph_v2/;statLoad.20160908.js;F10Chart.20150105.js;animate.js
+  //s.thsi.cn/js/basic/stockph_v2/stockph_v2/common_v6-8-a8da81.js
+  //s.thsi.cn/cb?js/basic/stockph_v2/;footway_v3_p1.js;/stockph_v2/pubn_v5-1-bc1bef.js
+  //s.thsi.cn/cb?js/basic/stockph_v2/callbacks.js;js/basic/stockph_v2/deferred.js;js/webHQ/basic/v1.1.3.2/hxc3.min.js
+  //s.thsi.cn/cb?js/basic/stockph_v2/;ComPubRemn_v2-1.20180105.js;jinli.1.js
+  //s.thsi.cn/js/basic/stockph_v2/gn-f58fd5.js
+  //s.thsi.cn/cb?js/basic/stockph_v2/;comment.js
+  //s.thsi.cn/cd/b2cweb-component-hxklinechart-front/index.2.1.3.js
+  //s.thsi.cn/cd/b2cweb-component-hxkline-front/index.1.2.10.js
+  //s.thsi.cn/js/common/monitor/1.0/monitor.min.js
+  //s.thsi.cn/webprivate/basic/fe_components/show_controller/show_controller_v2.js
+--- hidden inputs ---
+  <input id="stockcode" type="hidden" value="603296">
+  <input id="stockMarketId" type="hidden" value="17">
+  <input id="stockname" type="hidden" value="华勤技术">
+  <input id="suff" type="hidden" value="-F10快速搜索">
+  <input id="catecode" type="hidden" value="conceptn">
+  <input id="pagestatid" type="hidden" value="free_stock_gainian_603296"/>

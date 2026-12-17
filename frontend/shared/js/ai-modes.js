@@ -4,7 +4,7 @@ window.AI_MODES = {
     id: "business",
     label: "业务简述",
     pageTitle: "ORBIT · 智能分析",
-    heading: "业务简述 · AI视角",
+    heading: "业务简述",
     subtitle: "主线：交易所 / 巨潮 / 七网 / 公告 PDF 正文 · 段永平视角",
     startBtn: "生成简述",
     historyHead: "历史报告",
@@ -45,24 +45,127 @@ window.AI_MODES = {
       ].filter(Boolean).join(" · ");
     },
     runningTitle(company) {
-      return `${company} · 业务简述（AI视角）`;
+      return `${company} · 业务简述`;
+    },
+  },
+
+  "core-factors": {
+    id: "core-factors",
+    label: "影响因素",
+    pageTitle: "ORBIT · 智能分析",
+    heading: "影响因素 · 全面分析",
+    subtitle: "读取业务简述报告 · 全维度提炼因素 → 覆盖度复查补充遗漏 → 完整结构化分析（不打分、不排序）",
+    startBtn: "全面分析因素",
+    historyHead: "历史影响因素报告",
+    reportTitle: "影响因素分析",
+    reportMetaDefault: "选择历史影响因素报告或基于最新业务简述生成",
+    historyMeta: "历史报告",
+    emptyReports: "暂无历史影响因素报告",
+    resumeFail: "恢复影响因素分析任务失败",
+    apiRoot: "/api/ai/core-factors",
+    reportsApi: "/api/ai/reports",
+    jobStoreKey: "orbit.coreFactors.activeJob",
+    reportNameRe: /影响因素|影响公司|核心因素|核心驱动/,
+    agentDefs: [
+      { id: "cf_load", name: "读取报告", subtitle: "定位并解析业务简述" },
+      { id: "cf_extract", name: "提炼因素", subtitle: "逐维度全面提炼影响因素" },
+      { id: "cf_audit", name: "覆盖度复查", subtitle: "复查遗漏并按维度补充" },
+      { id: "cf_write", name: "撰写分析", subtitle: "机制 · 证据 · 相互影响 · 情景" },
+      { id: "cf_save", name: "保存报告", subtitle: "写入 Markdown" },
+    ],
+    emptyStateHtml: `
+      <div class="ai-empty-state">
+        <div class="ai-empty-icon" aria-hidden="true">◎</div>
+        <h3>先读懂生意，再找影响因素</h3>
+        <p>读取最新一份业务简述报告，逐维度提炼所有能在报告中找到依据的影响因素，再通过覆盖度复查补充遗漏，完整输出总览、机制、证据、相互作用、情景与跟踪清单。</p>
+        <ul class="ai-empty-tips">
+          <li>输入：业务简述智能体的报告</li>
+          <li>覆盖需求、商业模式、护城河、增长、成本、政策、技术、治理、财务、风险十个维度</li>
+          <li>本轮不打分、不排序、不筛除，任何有依据的因素都会保留</li>
+          <li>先有业务简述报告，再点击生成</li>
+        </ul>
+      </div>`,
+    resultTitle(result) {
+      return `${result.stock_name || ""} 影响因素分析`.trim();
+    },
+    resultMeta(result) {
+      return [
+        result.stock_code ? `代码 ${result.stock_code}` : "",
+        result.source_report ? `基于 ${result.source_report}` : "",
+        result.report_path ? "已保存" : "",
+      ].filter(Boolean).join(" · ");
+    },
+    runningTitle(company) {
+      return `${company} · 影响因素分析`;
+    },
+  },
+
+  "news-collector": {
+    id: "news-collector",
+    label: "相关新闻",
+    pageTitle: "ORBIT · 智能分析",
+    heading: "相关新闻 · 基于影响因素",
+    subtitle: "读取影响因素报告 · 规划检索词 → 多引擎收集新闻 → 筛选归类 → 生成新闻收集报告",
+    startBtn: "收集相关新闻",
+    historyHead: "历史新闻收集报告",
+    reportTitle: "相关新闻收集",
+    reportMetaDefault: "选择历史新闻收集报告或基于最新影响因素报告生成",
+    historyMeta: "历史报告",
+    emptyReports: "暂无历史新闻收集报告",
+    resumeFail: "恢复新闻收集任务失败",
+    apiRoot: "/api/ai/news-collector",
+    reportsApi: "/api/ai/reports",
+    jobStoreKey: "orbit.newsCollector.activeJob",
+    reportNameRe: /相关新闻|新闻收集/,
+    agentDefs: [
+      { id: "nc_load", name: "读取因素报告", subtitle: "定位并解析影响因素报告" },
+      { id: "nc_plan", name: "规划检索词", subtitle: "围绕公司和影响因素生成检索词" },
+      { id: "nc_collect", name: "收集新闻", subtitle: "多引擎检索并跨查询去重" },
+      { id: "nc_classify", name: "筛选归类", subtitle: "剔除无关内容并关联因素" },
+      { id: "nc_save", name: "生成报告", subtitle: "整理并保存新闻收集报告" },
+    ],
+    emptyStateHtml: `
+      <div class="ai-empty-state">
+        <div class="ai-empty-icon" aria-hidden="true">◈</div>
+        <h3>围绕影响因素，收集最新相关新闻</h3>
+        <p>读取最新一份影响因素报告，依据报告中的公司和影响因素规划检索词，调用全部可用搜索引擎收集新闻，筛选出真正相关的内容并关联回影响因素。</p>
+        <ul class="ai-empty-tips">
+          <li>输入：影响因素分析报告</li>
+          <li>检索：Tavily / 必应国内版 / DuckDuckGo 全部尝试并聚合去重</li>
+          <li>输出：新闻总览、按因素分组、影响方向、原文链接与检索记录</li>
+          <li>先有影响因素报告，再点击生成</li>
+        </ul>
+      </div>`,
+    resultTitle(result) {
+      return `${result.stock_name || ""} 相关新闻收集`.trim();
+    },
+    resultMeta(result) {
+      return [
+        result.stock_code ? `代码 ${result.stock_code}` : "",
+        result.source_report ? `基于 ${result.source_report}` : "",
+        result.news_count ? `新闻 ${result.news_count} 条` : "",
+        result.report_path ? "已保存" : "",
+      ].filter(Boolean).join(" · ");
+    },
+    runningTitle(company) {
+      return `${company} · 相关新闻收集`;
     },
   },
 
   bizprofile: {
     id: "bizprofile",
     kind: "engine",
-    label: "规则视角",
+    label: "业务概述",
     pageTitle: "ORBIT · 智能分析",
-    heading: "业务简述 · 规则视角",
+    heading: "业务概述",
     subtitle: "主营构成三维度（按产品/按行业/按地区）+ 收入结构变化 + 盈利结构 · 确定性规则，不经过大模型",
     startBtn: "重新计算",
-    historyHead: "规则结果",
-    reportTitle: "业务简述 · 规则视角",
+    historyHead: "业务概述结果",
+    reportTitle: "业务概述",
     reportMetaDefault: "同花顺 F10 经营分析：主营构成、收入结构迁移与盈利结构",
     historyMeta: "规则结果",
     emptyReports: "暂无结果",
-    resumeFail: "业务简述（规则视角）计算失败",
+    resumeFail: "业务概述计算失败",
     apiRoot: "/api/stocks/biz-profile",
     jobStoreKey: "orbit.bizprofile.pack",
     reportNameRe: /$^/,
@@ -80,19 +183,19 @@ window.AI_MODES = {
       </div>`,
     resultTitle(result) {
       const name = result.name || result.code || "";
-      return `${name} 业务简述 · 规则视角`.trim();
+      return `${name} 业务概述`.trim();
     },
     resultMeta(result) {
       const dims = result.dim_latest || {};
       const latest = dims[result.primary] || "";
       return [
-        "规则视角",
+        "业务概述",
         result.source_label || "",
         latest ? `报告期 ${latest}` : "",
       ].filter(Boolean).join(" · ");
     },
     runningTitle(company) {
-      return `${company} · 业务简述（规则视角）`;
+      return `${company} · 业务概述`;
     },
   },
 
@@ -286,7 +389,7 @@ window.AI_MODES = {
 
 };
 
-window.AI_MODE_ORDER = ["business", "bizprofile", "zhang-views", "peers", "risk", "valuation"];
+window.AI_MODE_ORDER = ["business", "bizprofile", "core-factors", "news-collector", "zhang-views", "peers", "risk", "valuation"];
 
 window.AI_MODE_ALIASES = {
   business: "business",
@@ -295,6 +398,22 @@ window.AI_MODE_ALIASES = {
   "ai视角": "business",
   "业务简述": "business",
   "智能视角": "business",
+  "core-factors": "core-factors",
+  core_factors: "core-factors",
+  corefactors: "core-factors",
+  "影响因素": "core-factors",
+  "影响因素分析": "core-factors",
+  "因素分析": "core-factors",
+  "影响公司发展": "core-factors",
+  "核心因素": "core-factors",
+  "核心因素分析": "core-factors",
+  "核心驱动": "core-factors",
+  "news-collector": "news-collector",
+  news_collector: "news-collector",
+  news: "news-collector",
+  "相关新闻": "news-collector",
+  "新闻收集": "news-collector",
+  "新闻": "news-collector",
   bizprofile: "bizprofile",
   "biz-profile": "bizprofile",
   "业务概述": "bizprofile",

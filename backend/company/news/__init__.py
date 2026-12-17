@@ -13,6 +13,7 @@
   cache      磁盘缓存
   financialreport  东方财富 F10 财务报表
   periodicreport   巨潮/交易所定期报告（年报/半年报/季报）
+  theme            同花顺 F10 概念题材（相关概念 chips / 题材要点）
 """
 
 from company.news.feed import VALID_KINDS, collect_company_messages

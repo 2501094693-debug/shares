@@ -1,6 +1,8 @@
 """技术面结论 HTTP 路由。
 
 GET /api/stocks/line-conclusion  六类结论 + 一句话评估
+
+``parts`` 支持分批：``core`` 跳过指数、``compare`` 仅对比类、``all`` 全量。
 """
 
 from __future__ import annotations
@@ -20,6 +22,10 @@ def stocks_line_conclusion(
     end: str = Query("", description="结束日；空=最新交易日"),
     adjust: str = Query("qfq", description="qfq/hfq/none，默认前复权"),
     index: str = Query("000300", description="对比指数公开码，默认沪深300"),
+    parts: str = Query(
+        "all",
+        description="返回分片：all=六类全量；core=不含对比类（快）；compare=仅对比类",
+    ),
     extrema_layers: int = Query(3, description="局部极值分层，默认 3"),
     div_window: int = Query(20, description="背离检测窗口，默认 20"),
     percentile_window: int = Query(60, description="分位窗口，默认 60"),
@@ -34,6 +40,7 @@ def stocks_line_conclusion(
             end,
             adjust=adjust,
             index=index,
+            parts=parts,
             extrema_layers=extrema_layers,
             div_window=div_window,
             percentile_window=percentile_window,

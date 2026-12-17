@@ -1,7 +1,6 @@
 (() => {
   const MODES = window.AI_MODES || {};
   const MODE_ORDER = window.AI_MODE_ORDER || ["business", "zhang-views", "peers", "risk", "valuation"];
-  const BUSINESS_FAMILY_VIEWS = new Set(["business", "bizprofile"]);
   const EARNINGS_VIEWS = new Set(["zhang-views"]);
 
   const STATUS_LABELS = {
@@ -53,7 +52,6 @@
   }
 
   function judgmentFamily(mode = state.mode) {
-    if (BUSINESS_FAMILY_VIEWS.has(mode)) return "business";
     return EARNINGS_VIEWS.has(mode) ? "earnings" : mode;
   }
 
@@ -1165,7 +1163,7 @@
     }).join("")}</nav>`;
   }
 
-  // ---- 业务简述 · 规则视角（bizprofile）：确定性规则结果，原生卡片 / 表格渲染 ----
+  // ---- 业务概述（bizprofile）：确定性规则结果，原生卡片 / 表格渲染 ----
 
   function bizYi(value) {
     if (value == null || value === "" || !Number.isFinite(Number(value))) return "—";
@@ -1386,7 +1384,7 @@
 
   function bizProfileHtml(pack) {
     if (!pack || !Array.isArray(pack.dimensions) || !pack.dimensions.length) {
-      return `<div class="engine-hero"><p class="engine-type">业务简述 · 规则视角</p><p class="muted">${esc(pack?.error || "未取到主营构成数据")}</p></div>`;
+      return `<div class="engine-hero"><p class="engine-type">业务概述</p><p class="muted">${esc(pack?.error || "未取到主营构成数据")}</p></div>`;
     }
     return `
       <div class="biz-profile">

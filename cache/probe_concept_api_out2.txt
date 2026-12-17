@@ -1,0 +1,38 @@
+=== 000001 (SZ) concept page, GBK ===
+[200] bytes=50925
+    <input id="stockCode" type="hidden" value="000001">
+    <input id="stockName" type="hidden" value="平安银行">
+    <input id="marketId" type="hidden" value="33">
+   count[常规概念]=2
+   count[新兴概念]=1
+   count[其他概念]=1
+   count[题材要点]=3
+   count[概念对比]=2
+   count[emerging]=2
+   normal=2 emerging=0 other=0 compare=2
+    normal row: {"cid": "886072", "name": "高股息精选", "leaders": [{"code": "000521", "name": "长虹美菱"}, {"code": "600983", "name": "惠而浦"}, {"code": "603897", "name": "长城科技"}], "summary": "&nbsp;平安银行最近3年的股息率分别为：7.66%，5.20%，5.", "detail": ""}
+    normal row: {"cid": "885966", "name": "跨境支付(CIPS)", "leaders": [{"code": "002268", "name": "电科网安"}, {"code": "002017", "name": "东信和平"}, {"code": "002368", "name": "太极股份"}], "summary": "&nbsp;根据2025年3月15日公告：本行持续深耕跨境支付结算产品体", "detail": ""}
+
+=== 600519 (SH) parse check ===
+[200] normal=6 emerging=0 other=1 compare=7
+     885761 超级品牌 | leaders: ['万科A', '百润股份', '古越龙山']
+     885916 同花顺漂亮100 | leaders: ['万科A', '北方稀土', '华友钴业']
+     885525 白酒概念 | leaders: ['青海春天', '舍得酒业', '会稽山']
+     886021 国企改革 | leaders: ['西安饮食', '首开股份', '电科网安']
+     886086 西部大开发 | leaders: ['西安饮食', '电科网安', '电科芯片']
+     885705 乡村振兴 | leaders: ['电科网安', '思特奇', '一鸣食品']
+    other: 300660 老字号
+
+=== concept_v9.js contexts ===
+--- conceptlist.php @ 10469 ---
+re .gntc").append('<div class=" concept_table J_pop none" id="c_pop" style="height:auto"></div>'),window.isIE6()&&$(".J_pop").css({"margin-left":"1px",left:"300px",bottom:"30px"}),this.target=$("#c_pop")},initData:function(){popLink.size=7,popLink.page=1,popLink.index=2,popLink.order="desc",popLink.cindex=2},show:function(t,e){this.curcid==t?this.errorflag&&this.target.show():(this.curcid=t,this.getData(e))},close:function(){this.target.hide()},getData:function(tag){popLink.errorflag=!0,$.ajax({type:"GET",data:{cid:this.curcid,code:this.code},url:__protocol__+"//basic.10jqka.com.cn/ajax/stock/conceptlist.php",success:function(data){try{if(data=eval("("+data+")"),void 0===data.errorcode||data.errorcode)return;popLink.initData(),popLink.data=data.result,popLink.tempReplace(),popLink.target.html(popLink.innerHtml),popLink.target.show(),popLink.target.find(".person_table_tit").text(tag),loadChartData("fieldsChart","hChartScroll","sortNav","dateSelect",popLink.data.listdata),popLink.errorflag=!1}catch(e){}}})},tempReplace:function(){var t=popLink.getTopTitle(),e=popLink.getTableContent(),n=popLink.getTheadContent(),i=popLink.getTablePage();popLink.innerHtml=popLink.tempHtml.replace(/\{t
+--- quote/concept/single @ 16141 ---
+g"))}),$(document).delegate("#c_table .head","click",function(){popLink.changeOrder($(this).attr("tag"))}),$(document).delegate("#c_table .gn_page","click",function(){popLink.changePage($(this).attr("page"))}),$(document).delegate("#sortNav a","click",function(){popLink.changeField(parseInt($(this).attr("data-tag"))+2)})}function gnhq(){var a=[],o=[],t=$("#ifind").find(".slide-con");t.length<=0||(t.each(function(){a.push($(this).find("a").attr("cid")),o.push($(this))}),$.ajax({type:"GET",dataType:"jsonp",cache:!0,jsonp:"jsonp",jsonpCallback:"conceptzdf",data:{cid:a.join(","),cate:"zdf"},url:"/quote/concept/single/",success:function(t){try{if(void 0!==t.errorcode&&!t.errorcode)for(var e in a){var n,i;i=null!==t.result[a[e]]?0<(n=parseFloat(t.result[a[e]]))?'<p class="redText">+'+n+"%</p>":n<0?'<p class="greenText">'+n+"%</p>":"<p>"+n+"</p>":"<p>--</p>",o[e].append(i)}}catch(t){}}}))}function gnjx(){$(".J_btnGnjxLeft").click(function(){return sendTalog("f10_gntc_gnjx"),$(this).parent().hide().siblings(".J_cggnItemRight").show(),!1}),$(".J_btnGnjxRight").click(function(){return sendTalog("f10_gntc_gnjx"),$(this).parent().hide().siblings(".J_cggnItemLeft").show(),!1})}function slide(){
+--- concept_v2/pc/history @ 5480 ---
+0}}):window.open(t,"_blank")}),$(".edit_concept").click(function(){window.weblog&&window.weblog.report({id:"thspc_f10_gnfk_gnrk_bjgn",action:"click"});var t=protocol+"//news.10jqka.com.cn/app/concept_v2/pc/add-concept?stockCode="+$("#stockCode").val()+"&stockName="+encodeURIComponent($("#stockName").val())+"&type=edit";isInClient?window.API&&window.API.use({method:"Util.openURL2",data:{url:t,mode:1,useCef:!0}}):window.open(t,"_blank")}),$(".my_history").click(function(){window.weblog&&window.weblog.report({id:"thspc_f10_gnfk_gnrk_lswh",action:"click"});var t=protocol+"//news.10jqka.com.cn/app/concept_v2/pc/history";isInClient?window.API&&window.API.use({method:"Util.openURL2",data:{url:t,mode:1,useCef:!0}}):window.open(t,"_blank")}),$("#searchT_submit").click(function(){$(this).parents(".concept_searchbar").siblings(".close").click();var t=$(".search_input").val();$(".comPoint").textSearch(t,"ifind",{markColor:"red"}),$("span[rel='mark']").parent(".comPoint").show().prev().hide()}),$(".conComplaint").click(function(){$(".complaintBox").toggle()}),$(".complaintClose").click(function(){$(".complaintBox").hide()}),$(".submitCon").click(function(){return $(".complaintCon").val().length
+
+=== conceptlist.php probes ===
+[200] https://basic.10jqka.com.cn/ajax/stock/conceptlist.php?cid=885761 -> '{"errorcode":false}'
+[200] https://basic.10jqka.com.cn/ajax/stock/conceptlist.php?code=600519&cid=885761 -> '{"errorcode":0,"errormsg":"success","result":false}'
+[200] https://basic.10jqka.com.cn/ajax/stock/conceptlist.php?cid=885761&count=20 -> '{"errorcode":false}'
+[200] https://basic.10jqka.com.cn/ajax/stock/conceptlist.php?code=600519 -> '{"errorcode":false}'

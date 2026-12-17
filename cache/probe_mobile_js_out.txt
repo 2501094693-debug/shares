@@ -1,0 +1,28 @@
+[200] https://s.thsi.cn/js/basic/stockph_v2/gn-f58fd5.js bytes=15366
+--- urls / paths ---
+  .conceptn-item
+  .conceptn-item-explain
+  .conceptn-item-explain-all
+  .conceptn-item-explain-simple
+  .conceptn-leader
+  .conceptn-leader-content-item
+  //basic.10jqka.com.cn/api/showSupport/similar,
+  //basic.10jqka.com.cn/api/stockph/conceptdetail/
+  //basic.10jqka.com.cn/api/support.php?type=
+  //search.10jqka.com.cn/wukong/mobile/themeeventdetail.html?code=
+  conceptn-expand-hide
+  conceptn-expand-show
+  conceptn-item-explain-simple
+--- contexts: $.ajax / getJSON / url: ---
+  ...function conceptStock(){return this.init()}function getAjaxData(){var t=$("#stockcode").attr("value"),r=[];initData.stockcode=t,$.ajax({url:"//basic.10jqka.com.cn/api/stockph/conceptdetail/"+t+"/",methods:"GET",success:function(t){if(JSON.parse(t).data!==[]&&""!==JSON.parse(t).data[0].quote){initData.anotherDataList=JSON.parse(t).data;t=initData.anotherDataList[0].quote.split(",");3===t.length&&t[1]===t[2]?(t.pop(),initData.ajaxCode=t):initData.ajaxCode=initData.anotherDataList[0].quote.split(",");for(var a=0;a<initData.anotherDat
+  ---
+  ....anotherDataList[n].leader[i].data.length;o++)e.push(initData.anotherDataList[n].leader[i].data[o].code);getDinterfaceData("hs",e,[10,199112],function(t,a){return a?(console.log(a),a):(initData.dataArr=t,void(initData.loading=!0))},"plural"),$.ajax({url:"//d.10jqka.com.cn/v4/time/"+quote+"/last.js",type:"GET",dataType:"jsonp",jsonpCallback:"quotebridge_v4_time_"+quote.replace(/,/g,"_")+"_last",success:function(t){for(var a in t)initData.nameArr.push(t[a].name)},error:function(t){console.log(t)}});for(var s=[],a=0;a<initData.anotherDataList.length;a++)s.push(initData.stockcode+"_"+a);$.ajax({url:"//basic.10jqka.com.cn/api/showSupport/similar,"
+  ---
+  ...bridge_v4_time_"+quote.replace(/,/g,"_")+"_last",success:function(t){for(var a in t)initData.nameArr.push(t[a].name)},error:function(t){console.log(t)}});for(var s=[],a=0;a<initData.anotherDataList.length;a++)s.push(initData.stockcode+"_"+a);$.ajax({url:"//basic.10jqka.com.cn/api/showSupport/similar,"+s.join(",")+"/",methods:"get",success:function(t){for(var a in t=JSON.parse(t))"similar"!==a&&r.push(t[a]);initData.zanArr=r},error:function(){}}),new conceptStock,$(".conceptn-item").show()}},error:function(t){console.log(t)}})}function getDinterfaceData(a,t,e,n,i,o){if("string"!=typeof a||!(t instanceof Array)||t.length<=0||!(e instanceof Arra
+  ---
+  ...onsole.log("类型错误或有参数没有填写完整"),!1;var o=o||20,i=i||"single",s=[];var r,l=(r=[],t.forEach(function(t){r.indexOf(t)<=-1&&r.push(t)}),r),s=[];if(l.length<=o)s=[l];else for(var c=0;c<l.length;c+=o)s.push(l.slice(c,c+o));var d,h={},p=0,g=function(){$.ajax({url:"//d.10jqka.com.cn/multimarketreal/"+a+"/"+s[p].join("_")+"/"+e.join("_"),type:"GET",dataType:"jsonp",async:!1,jsonpCallback:"multimarketreal",success:function(t){h=Object.assign(h,t[a]),p++,clearTimeout(d),"plural"===i&&p!=s.length||n(h,null)},complete:function(t,a){d=setTimeout(function(){"error"!==a&&p!=s.length&&g()},0)},error:function(t){n(h,t)}})};g()}function bindEvent(t){var a=t;$(".gn
+  ---
+  ...etHours()?t.getMinutes()<30?this.time=!1:this.time=!0:t.getHours()<9&&(this.time=!1)},thumbsUp:function(t){var a,e;$(t.target).parent().hasClass("hasClick")||(a=$(t.target).parent().attr("data-type"),e=$(t.target).parent().attr("data-index"),$.ajax({url:"//basic.10jqka.com.cn/api/support.php?type="+a+"&class=support",methods:"POST",success:function(t){}}),this.zanArr[e].useful++,$(t.target).addClass("hasClick"),$(t.target).parent().addClass("hasClick"),t={targid:"cept_"+$(t.target).parents(".conceptn-item").attr("data-cid")},hxmClickStat(this.pagestatid+".gainian.useful."+(parseFloat(e)+1),t),this.usefulArr.push(a),this.setStorage(this.useful
+  ---
+  ...rseFloat(e)+1),t),this.usefulArr.push(a),this.setStorage(this.usefulArr,"useful"))},thumbsDown:function(t){var a,e;$(t.target).parent().hasClass("hasClick")||(a=$(t.target).parent().attr("data-type"),e=$(t.target).parent().attr("data-index"),$.ajax({url:"//basic.10jqka.com.cn/api/support.php?type="+a+"&class=oppose",methods:"POST",success:function(t){}}),this.zanArr[e].useless++,$(t.target).addClass("hasClick"),$(t.target).parent().addClass("hasClick"),$("#pagestatid").attr("value"),t={targid:"cept_"+$(t.target).parents(".conceptn-item").attr("data-cid")},hxmClickStat(this.pagestatid+".gainian.useless."+(parseFloat(e)+1),t),this.uselessArr.pu
+  ---

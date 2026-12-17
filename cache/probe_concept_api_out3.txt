@@ -1,0 +1,109 @@
+### 600519 marketId=17 status=200 bytes=60022 normal=6 emergingSection=False other=1
+### 000001 marketId=33 status=200 bytes=50925 normal=2 emergingSection=False other=0
+### 688981 marketId=17 status=200 bytes=66806 normal=11 emergingSection=False other=0
+### 300750 marketId=33 status=200 bytes=79589 normal=16 emergingSection=True other=2
+EMERGING HTML:
+<div class="m_box" id="emerging" stat="concept_concept" style="z-index:1">
+ 	 <div class="hd">
+        <h2>新兴概念</h2>
+    </div>
+    <div class="bd pr clearfix">
+    	<div class="gntc">
+    		<div taid="f10_concept_emerging_click_" class="conAllBtn" >
+				<p>全部展开</p>
+			</div>
+            <table class="gnContent">
+                <thead>
+                    <tr>
+                        <th width="15%">序号</th>
+                        <th width="25%">概念名称</th>
+                        <th width="70%">概念解析</th>
+                    </tr>
+                </thead>
+                <tbody>
+                	                	<tr>
+                    	<td>1</td>
+                	 	<td class="gnStockList"  tag="新兴概念-蔚来汽车概念"   cid="308380">
+							蔚来汽车概念							
+						</td>
+                        <td class="wider">
+                        	
+                                                        <div class="summaryCon"><div class="tdContent middle_content">&nbsp;动力电池方面，公司拥有最广泛的客户群体覆盖，与特斯拉、现代、福特、戴姆勒、长城汽车、理想、</div>
+                            <span onclick="TA.log({'id':'f10_click_concept_emerging_open','nj':1})" cid="308380" class="retractCon">展开&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                                                        </div>
+                                                    </td>
+                	</tr>
+                	<tr  class="extend_content">
+						<td style="padding:0;" colspan="3">
+														<div class="scrollbar-macosx none">
+								<div class="bg_trigon_box"></div>
+								&nbsp; &nbsp; &nbsp; &nbsp;动力电池方面，公司拥有最广泛的客户群体覆盖，与特斯拉、现代、福特、戴姆勒、长城汽车、理想、蔚来等全球客户深度合作。2019年年报披露：公司在国内市场为蔚来等新兴车企配套动力电池产品。                         
+                            </div>
+                            						</td>
+					</tr>
+                	                </tbody>
+            </table>
+    	</div>
+    </div>
+    <div class="ft"></div>
+ </div>
+ 
+### 002230 marketId=33 status=200 bytes=142967 normal=47 emergingSection=True other=8
+EMERGING HTML:
+<div class="m_box" id="emerging" stat="concept_concept" style="z-index:1">
+ 	 <div class="hd">
+        <h2>新兴概念</h2>
+    </div>
+    <div class="bd pr clearfix">
+    	<div class="gntc">
+    		<div taid="f10_concept_emerging_click_" class="conAllBtn" >
+				<p>全部展开</p>
+			</div>
+            <table class="gnContent">
+                <thead>
+                    <tr>
+                        <th width="15%">序号</th>
+                        <th width="25%">概念名称</th>
+                        <th width="70%">概念解析</th>
+                    </tr>
+                </thead>
+                <tbody>
+                	                	<tr>
+                    	<td>1</td>
+                	 	<td class="gnStockList"  tag="新兴概念-蔚来汽车概念"   cid="308380">
+							蔚来汽车概念							
+						</td>
+                        <td class="wider">
+                        	
+                                                            <div class="summaryCon"><div>&nbsp;公司助力蔚来ES8打造全球首个车载人工智能系统NOMI。</div>
+                                                        </div>
+                                                    </td>
+                	</tr>
+                	<tr  class="extend_content">
+						<td style="padding:0;" colspan="3">
+													</td>
+					</tr>
+                	                </tbody>
+            </table>
+    	</div>
+    </div>
+    <div class="ft"></div>
+ </div>
+ 
+### 832566 marketId=145 status=200 bytes=44599 normal=0 emergingSection=False other=0
+### 920002 marketId=151 status=200 bytes=52706 normal=3 emergingSection=False other=0
+
+=== theme_key_points market check ===
+[200] subject=17-688981 -> '{"status_code":0,"data":[{"title":"要点一：拟购买中芯北方集成电路制造(北京)有限公司49%股权","content":"中芯国际集成电路制造有限公司 ( 0981.HK或688981.SH ) 计划购买中芯北方集成电路制造(北京)有限公司49%股权。该事项进度为完成。中芯国际是世界领先的集成电路晶圆代工企业之一，也是中国大陆集成电路制造业领导者，拥有领先的工艺制造能力、产能优势、服务配套，向全球客户提'
+[200] subject=33-300750 -> '{"status_code":0,"data":[{"title":"要点一：上海交通大学教育发展基金会拟收购宁德时代新能源科技股份有限公司0.0324%股权","content":"上海交通大学教育发展基金会计划收购宁德时代新能源科技股份有限公司0.0324%股权。该事项进度为进行中。","update_date":"2026-12-12"},{"title":"要点二：全球领先的动力电池与储能电池企业","content":"宁德时'
+[200] subject=17-832566 -> '{"status_code":-1,"data":null,"succeed":false,"status_msg":"subjects not matched share"}'
+
+=== /quote/concept/single/ ===
+[200] cate=zdf -> 'jsonp({"errorcode":1,"errormsg":"empty"})'
+[200] cate=zdf5 -> 'jsonp({"errorcode":1,"errormsg":"empty"})'
+[200] cate=zjlr -> 'jsonp({"errorcode":1,"errormsg":"empty"})'
+
+=== conceptlist.php variants ===
+[200] code=600519&cid=885525 -> '{"errorcode":0,"errormsg":"success","result":false}'
+[200] code=000002&cid=885761 -> '{"errorcode":0,"errormsg":"success","result":false}'
+[200] cid=885525&code=600519&page=1&size=7 -> '{"errorcode":0,"errormsg":"success","result":false}'

@@ -1,0 +1,47 @@
+--- concept board realtime candidates ---
+[200] https://d.10jqka.com.cn/v2/realhead/bk_886071/last.js -> quotebridge_v2_realhead_bk_886071_last({"items":{"527198":"1382559800.000","10":"1894.149","24":"","25":"","30":"","31":"","8":"1922.455","9":"1886.941","13":"2637611700.000","19":"54745536000.000","7":"1886.941","15":"1376965700.000","14":"1255051900.000","69":"","70":"","223":"4602308300.000","224
+[200] https://d.10jqka.com.cn/v6/realhead/bk_886071/defer/last.js -> quotebridge_v6_realhead_bk_886071_defer_last({"items":{"527198":"1382559800.000","10":"1894.149","24":"","25":"","30":"","31":"","8":"1922.455","9":"1886.941","13":"2637611700.000","19":"54745536000.000","7":"1886.941","15":"1376965700.000","14":"1255051900.000","69":"","70":"","223":"4602308300.000
+[200] https://d.10jqka.com.cn/v6/line/bk_886071/01/last.js -> quotebridge_v6_line_bk_886071_01_last({"rt":"0930-1130,1300-1500","num":140,"total":"678","start":"20240305","year":{"2024":203,"2025":243,"2026":232},"name":"AI PC","data":"20260527,2644.928,2651.021,2552.194,2565.111,2257698800,145757100000.000,,,,0;20260528,2562.980,2603.889,2520.468,2599.363,217
+[200] https://d.10jqka.com.cn/v6/line/bk_886071/01/today.js -> quotebridge_v6_line_bk_886071_01_today({"bk_886071":{"1":"20261217","7":"1886.941","8":"1922.455","9":"1886.941","11":"1894.149","13":2637611700,"19":"54745536000.000","74":"","1968584":"","66":"","open":0,"dt":"0001","name":"AI PC","marketType":""}})
+[200] https://d.10jqka.com.cn/v4/time/48_886071/last.js -> quotebridge_v4_time_48_886071_last({"48_886071":{"name":"AI PC","open":0,"stop":0,"isTrading":0,"rt":"0930-1130,1300-1500","tradeTime":["0930-1130","1300-1500"],"pre":"1870.113","date":"20261217","data":"0930,1886.941,456257320,25.776,17700562;0931,1893.659,1792543800,26.861,66018834;0932,1895.897,1
+
+--- industry info in conceptdetail? ---
+titles:
+   cid=309121 title=AI PC label=['最相关'] bond=1 best=''
+   cid=309120 title=AI手机 label=[] bond=0 best=''
+   cid=309065 title=英伟达概念 label=[] bond=0 best=''
+   cid=300163 title=车联网(车路协同) label=[] bond=0 best=''
+   cid=300816 title=机器人概念 label=[] bond=0 best=''
+   cid=300843 title=5G label=[] bond=0 best=''
+   cid=300900 title=融资融券 label=[] bond=0 best=''
+   cid=300920 title=智能家居 label=[] bond=0 best=''
+   cid=301085 title=芯片概念 label=[] bond=0 best=''
+   cid=301128 title=上海自贸区 label=[] bond=0 best=''
+   cid=301175 title=智能穿戴 label=[] bond=0 best=''
+   cid=301259 title=百度概念 label=[] bond=0 best=''
+   cid=301278 title=小米概念 label=[] bond=0 best='不带回去'
+   cid=301286 title=无人驾驶 label=[] bond=0 best=''
+   cid=301459 title=华为概念 label=[] bond=0 best='mx_516169000'
+   cid=301471 title=汽车电子 label=[] bond=0 best=''
+   cid=301490 title=沪股通 label=[] bond=0 best=''
+   cid=301505 title=医疗器械概念 label=[] bond=0 best=''
+   cid=301558 title=阿里巴巴概念 label=[] bond=0 best=''
+   cid=301699 title=虚拟现实 label=[] bond=0 best=''
+   cid=302010 title=腾讯概念 label=[] bond=0 best=''
+   cid=302131 title=智能音箱 label=[] bond=0 best='Cai_Van'
+   cid=308366 title=抖音概念(字节概念) label=[] bond=0 best=''
+   cid=308384 title=消费电子概念 label=[] bond=0 best=''
+   cid=308612 title=无线耳机 label=[] bond=0 best=''
+   cid=308642 title=数据中心(AIDC) label=[] bond=0 best='Cai_Van'
+   cid=308828 title=东数西算(算力) label=[] bond=0 best=''
+   cid=309049 title=共封装光学(CPO) label=[] bond=0 best=''
+   cid=309051 title=毫米波雷达 label=[] bond=0 best=''
+   cid=309061 title=液冷服务器 label=[] bond=0 best=''
+   cid=309063 title=MR(混合现实) label=[] bond=0 best=''
+   cid=309086 title=星闪概念 label=[] bond=0 best=''
+   cid=309092 title=智能座舱 label=[] bond=0 best=''
+   cid=309119 title=人形机器人 label=[] bond=0 best=''
+   cid=309152 title=AI眼镜 label=[] bond=0 best=''
+   cid=309167 title=华为手机 label=[] bond=0 best=''
+   cid=309187 title=中国AI 50 label=[] bond=0 best=''
+   cid=309267 title=2026中报预增 label=[] bond=0 best=''

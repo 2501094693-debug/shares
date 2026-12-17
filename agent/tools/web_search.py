@@ -1,4 +1,4 @@
-"""联网搜索补充：Tavily（优先）→ 必应国内版 → DuckDuckGo。
+"""联网搜索补充：Tavily、必应国内版、DuckDuckGo 全部尝试并聚合结果。
 
 官方披露（交易所 / 巨潮 / 七网）仍是业务简述主线；本模块只补充最新财报解读、
 行业报告等公开网页，不得覆盖主线事实。
@@ -72,6 +72,17 @@ def _fmt_results(results: list[dict[str, Any]], *, max_snippet: int = 600) -> st
     return "\n\n".join(lines)
 
 
+def _result_key(item: dict[str, Any]) -> str:
+    """跨引擎去重键：优先使用规范化后的 URL，其次使用标题 + 摘要。"""
+    url = str(item.get("url") or item.get("href") or "").strip().lower()
+    url = url.split("#", 1)[0].rstrip("/")
+    if url:
+        return url
+    title = str(item.get("title") or "").strip().lower()
+    content = str(item.get("content") or item.get("body") or "").strip().lower()[:80]
+    return f"{title}|{content}" if (title or content) else ""
+
+
 def _search_tavily(query: str, max_results: int) -> list[dict[str, Any]]:
     from tavily import TavilyClient
 
@@ -125,10 +136,17 @@ def _search_bing_cn(query: str, max_results: int) -> list[dict[str, Any]]:
     return results
 
 
-def search_web(query: str, max_results: int | None = None) -> tuple[str, str]:
-    """执行联网搜索，返回 (格式化文本, 引擎名称)。失败时自动换引擎。"""
+def search_web_results(query: str, max_results: int | None = None) -> dict[str, Any]:
+    """尝试全部可用引擎，返回结构化结果 + 格式化文本。
+
+    返回 dict:
+      results: [{title, url, content, engine}, ...]（跨引擎去重）
+      engines: 成功返回结果的引擎名列表
+      errors: 失败/无结果说明
+      text: 兼容 search_web 的格式化文本
+    """
     if not ENABLE_WEB_SEARCH:
-        return "", ""
+        return {"results": [], "engines": [], "errors": [], "text": ""}
 
     limit = max_results or WEB_SEARCH_MAX_RESULTS
     attempts: list[tuple[str, Callable[[str, int], list[dict[str, Any]]]]] = []
@@ -138,17 +156,58 @@ def search_web(query: str, max_results: int | None = None) -> tuple[str, str]:
     if _ddg_available():
         attempts.append(("DuckDuckGo", _search_ddg))
 
+    blocks: list[str] = []
+    engines: list[str] = []
     errors: list[str] = []
+    collected: list[dict[str, Any]] = []
+    seen_keys: set[str] = set()
+
     for engine, fn in attempts:
         try:
             results = fn(query, limit)
-            if results:
-                return _fmt_results(results), engine
-            errors.append(f"{engine}: 无结果")
         except Exception as exc:
             logger.warning("联网搜索失败 engine=%s query=%s: %s", engine, query, exc)
             errors.append(f"{engine}: {exc}")
-    return f"（联网搜索失败: {'; '.join(errors)}）", ""
+            continue
+        if not results:
+            errors.append(f"{engine}: 无结果")
+            continue
+
+        unique_results: list[dict[str, Any]] = []
+        for item in results:
+            key = _result_key(item)
+            if not key or key in seen_keys:
+                continue
+            seen_keys.add(key)
+            unique_results.append(item)
+            collected.append(
+                {
+                    "title": str(item.get("title") or "").strip(),
+                    "url": str(item.get("url") or item.get("href") or "").strip(),
+                    "content": str(item.get("content") or item.get("body") or "").strip(),
+                    "engine": engine,
+                }
+            )
+
+        engines.append(engine)
+        if unique_results:
+            blocks.append(f"### 搜索引擎：{engine}\n{_fmt_results(unique_results)}")
+        else:
+            blocks.append(f"### 搜索引擎：{engine}\n（结果与前面引擎重复，已去重）")
+
+    if blocks:
+        text = "\n\n".join(blocks)
+    elif errors:
+        text = f"（联网搜索失败: {'; '.join(errors)}）"
+    else:
+        text = "（未找到相关搜索结果）"
+    return {"results": collected, "engines": engines, "errors": errors, "text": text}
+
+
+def search_web(query: str, max_results: int | None = None) -> tuple[str, str]:
+    """尝试全部可用引擎并聚合结果，返回 (格式化文本, 成功引擎名 + 连接)。"""
+    payload = search_web_results(query, max_results=max_results)
+    return payload["text"], "+".join(payload["engines"])
 
 
 def search_company_info(
@@ -191,8 +250,9 @@ def search_for_business(
         )
         if text and not text.startswith("（"):
             blocks.append(f"### 检索：{q}\n{text}")
-            if engine and engine not in engines:
-                engines.append(engine)
+            for name in (engine or "").split("+"):
+                if name and name not in engines:
+                    engines.append(name)
 
     if not blocks:
         return "", engines

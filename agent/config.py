@@ -42,5 +42,9 @@ LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "2"))
 DATA_LOOKBACK_DAYS = int(os.getenv("DATA_LOOKBACK_DAYS", "365"))
 
 ENABLE_WEB_SEARCH = os.getenv("ENABLE_WEB_SEARCH", "true").lower() in {"1", "true", "yes", "on"}
-TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "tvly-2wD2Cn-KbzwQrZGCs9pleCeSFhj0cNjh9EDPxl9gSeqserZi1")
 WEB_SEARCH_MAX_RESULTS = int(os.getenv("WEB_SEARCH_MAX_RESULTS", "8"))
+
+# 新闻收集智能体：检索词数量与每词结果数
+NEWS_MAX_QUERIES = max(1, int(os.getenv("NEWS_MAX_QUERIES", "6")))
+NEWS_RESULTS_PER_QUERY = max(1, int(os.getenv("NEWS_RESULTS_PER_QUERY", "4")))

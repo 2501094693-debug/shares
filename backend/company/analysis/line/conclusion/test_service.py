@@ -165,6 +165,36 @@ class ConclusionBuildTests(unittest.TestCase):
         self.assertFalse(cmp["ok"])
         self.assertTrue(report["categories"]["动量类"]["RSI"]["ok"])
 
+    def test_parts_core_skips_index(self) -> None:
+        bars = _make_bars()
+        hist = {"code": "600519", "name": "测试股份", "source": "unit", "items": bars}
+        with patch.object(service, "_fetch_hist", return_value=hist) as fetch_hist, \
+             patch.object(service, "_fetch_index_hist") as fetch_idx:
+            report = service.build_conclusion(
+                "600519", beg=bars[400]["time"], end=bars[-1]["time"], parts="core",
+            )
+        fetch_hist.assert_called_once()
+        fetch_idx.assert_not_called()
+        self.assertEqual(report["meta"]["parts"], "core")
+        self.assertNotIn("对比类", report["categories"])
+        self.assertIn("动量类", report["categories"])
+        self.assertTrue(report["categories"]["动量类"]["RSI"]["ok"])
+
+    def test_parts_compare_only(self) -> None:
+        bars = _make_bars()
+        idx_bars = _make_bars(n=900, base=3000.0)
+        hist = {"code": "600519", "name": "测试股份", "source": "unit", "items": bars}
+        idx_hist = {"code": "000300", "name": "沪深300", "source": "unit", "items": idx_bars}
+        with patch.object(service, "_fetch_hist", return_value=hist), \
+             patch.object(service, "_fetch_index_hist", return_value=idx_hist):
+            report = service.build_conclusion(
+                "600519", beg=bars[400]["time"], end=bars[-1]["time"], parts="compare",
+            )
+        self.assertEqual(report["meta"]["parts"], "compare")
+        self.assertEqual(list(report["categories"].keys()), ["对比类"])
+        self.assertTrue(report["categories"]["对比类"]["股指对比"]["ok"])
+        self.assertEqual(report["meta"]["index_name"], "沪深300")
+
     def test_invalid_code(self) -> None:
         with self.assertRaises(ValueError):
             service.build_conclusion("abc", beg="2024-01-02")

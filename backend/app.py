@@ -71,6 +71,7 @@ from company.analysis.deal.fundflow.api import router as deal_stats_router
 from company.analysis.deal.price_levels.api import router as price_levels_router
 from company.entrust.api import router as entrust_router
 from company.news.periodicreport.api import router as periodicreport_router
+from company.news.theme.api import router as theme_router
 from market.funds.fund.api import router as fund_router
 from market.futures.api import router as futures_router
 from market.industry.api import router as industry_router
@@ -266,6 +267,7 @@ app.include_router(deal_stats_router)
 app.include_router(price_levels_router)
 app.include_router(entrust_router)
 app.include_router(periodicreport_router)
+app.include_router(theme_router)
 app.include_router(market_router)
 app.include_router(world_router)
 app.include_router(exponent_router)
