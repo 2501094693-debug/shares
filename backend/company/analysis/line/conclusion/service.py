@@ -15,7 +15,6 @@ from typing import Any, Callable
 from core.codes import normalize_code
 
 from company.line.fetcher import fetch_kline
-from exponent import fetch_kline as fetch_index_kline
 
 # 基础 / 趋势 / 动量 / 量能 / 波动 指标纯函数
 from company.analysis.line.indicator.normal.average_line.core import compute_ma_alignment
@@ -86,14 +85,18 @@ def _fetch_hist(code: str, beg_iso: str, end_iso: str, adjust: str, warm_days: i
 
 
 def _fetch_index_hist(index: str, beg_iso: str, end_iso: str) -> dict[str, Any]:
-    """取指数日线（不复权），失败时返回空 items 由上层降级。"""
+    """取指数日线（不复权），多源自动回退；失败时返回空 items 由上层降级。
+
+    与前端指数图一致走 ``fetch_index_day``（同花顺 → 磁盘缓存 → 腾讯 → 东财），
+    避免只打东财 push2 时 RemoteDisconnected 导致「指数有数据却提示不可用」。
+    """
     try:
-        pack = fetch_index_kline(
+        from company.analysis.line.indicator.compare.series import fetch_index_day
+
+        pack = fetch_index_day(
             index,
-            period="day",
             beg=beg_iso.replace("-", ""),
             end=end_iso.replace("-", ""),
-            limit=10000,
         )
     except Exception:  # noqa: BLE001
         return {"code": index, "name": "", "source": "", "items": []}

@@ -103,7 +103,7 @@
   function jobMatches(job) {
     if (!job) return false;
     const { code, name } = identityKeys();
-    const jobCode = job?.stock?.code || job?.result?.stock_code || "";
+    const jobCode = job?.stock?.code || job?.result?.stock_code || job?.code || "";
     const jobName = job?.stock?.name || job?.result?.stock_name || job?.company || "";
     const blob = `${job.company || ""} ${jobCode} ${jobName}`;
     if (code && blob.includes(code)) return true;
@@ -296,6 +296,13 @@
     const cfg = getConfig();
     const board = $("agentBoard");
     if (!board) return;
+    // 内容未变则跳过重建，避免每秒轮询重置正在运行的圆点动画（表现为闪烁）
+    const sig = `${state.mode}|${JSON.stringify(agents || {})}`;
+    if (board.dataset.sig === sig) {
+      updatePipelineProgress(agents);
+      return;
+    }
+    board.dataset.sig = sig;
     board.innerHTML = (cfg.agentDefs || []).map((def) => {
       const info = agents?.[def.id] || { status: "pending", message: "等待中", phase_label: "" };
       const status = info.status || "pending";
@@ -505,18 +512,130 @@
     });
   }
 
+  function taLevelClass(level) {
+    if (level === "高") return "ta-lv-high";
+    if (level === "中") return "ta-lv-mid";
+    if (level === "偏弱") return "ta-lv-weak";
+    return "ta-lv-low";
+  }
+
+  function taSpecBlock(spec) {
+    const s = spec || {};
+    const score = Math.max(0, Math.min(100, Math.round(Number(s.score) || 0)));
+    const level = s.level || "—";
+    const horizon = s.horizon || "";
+    const cls = taLevelClass(level);
+    const cat = Array.isArray(s.catalysts) ? s.catalysts : [];
+    const risk = Array.isArray(s.risks) ? s.risks : [];
+    return `<section class="ta-spec ${cls}">
+      <div class="ta-spec-top">
+        <span class="ta-score"><i>${score}</i><em>/100</em></span>
+        <div class="ta-score-bar"><span style="width:${score}%"></span></div>
+        <span class="ta-level">${esc(level)}</span>
+        ${horizon ? `<span class="ta-horizon">${esc(horizon)}</span>` : ""}
+      </div>
+      ${s.reason ? `<p class="ta-reason">${esc(s.reason)}</p>` : ""}
+      ${cat.length ? `<div class="ta-tags"><span class="ta-tags-label">催化</span>${cat.map((x) => `<span class="ta-tag is-cat">${esc(x)}</span>`).join("")}</div>` : ""}
+      ${risk.length ? `<div class="ta-tags"><span class="ta-tags-label">风险</span>${risk.map((x) => `<span class="ta-tag is-risk">${esc(x)}</span>`).join("")}</div>` : ""}
+    </section>`;
+  }
+
+  function taBadge(zdf) {
+    const isDown = /^-/.test(String(zdf || ""));
+    return `<span class="ta-badge is-zdf ${isDown ? "is-down" : "is-up"}">板块 ${esc(zdf)}</span>`;
+  }
+
+  function taThemeCard(t) {
+    const badges = [];
+    (Array.isArray(t.labels) ? t.labels : []).forEach((l) => badges.push(`<span class="ta-badge">${esc(l)}</span>`));
+    if (t.related) badges.push(`<span class="ta-badge is-related">最相关</span>`);
+    if (t.board_zdf) badges.push(taBadge(t.board_zdf));
+    const leaders = Array.isArray(t.leaders) ? t.leaders : [];
+    const leadHtml = leaders.length
+      ? `<div class="ta-leaders"><span class="ta-leaders-label">龙头</span>${leaders.map((l) => {
+          const d = /^-/.test(String(l.zdf || ""));
+          return `<span class="ta-leader">${esc(l.name)}${l.zdf ? `<i class="${d ? "is-down" : "is-up"}">${esc(l.zdf)}</i>` : ""}</span>`;
+        }).join("")}</div>`
+      : "";
+    return `<article class="ta-card">
+      <header class="ta-card-head">
+        <h3>${esc(t.name)}</h3>
+        ${badges.length ? `<div class="ta-badges">${badges.join("")}</div>` : ""}
+      </header>
+      <p class="ta-explain">${esc(t.explain || "（暂无解释）")}</p>
+      ${leadHtml}
+      ${taSpecBlock(t.speculation)}
+    </article>`;
+  }
+
+  function taPointCard(p) {
+    const date = p.update_date ? `<span class="ta-badge">更新 ${esc(p.update_date)}</span>` : "";
+    return `<article class="ta-card ta-point">
+      <header class="ta-card-head">
+        <h3>${esc(p.title)}</h3>
+        ${date ? `<div class="ta-badges">${date}</div>` : ""}
+      </header>
+      <p class="ta-explain">${esc(p.explain || "（暂无解释）")}</p>
+      ${taSpecBlock(p.speculation)}
+    </article>`;
+  }
+
+  function themeResultHtml(result) {
+    const themes = Array.isArray(result.themes) ? result.themes : [];
+    const points = Array.isArray(result.key_points) ? result.key_points : [];
+    const all = themes.concat(points);
+    const high = all.filter((x) => x && x.speculation && x.speculation.level === "高").length;
+    const name = result.stock_name || result.stock_code || "";
+    const hero = `<header class="ta-hero">
+      <div class="ta-hero-main">
+        <p class="ta-eyebrow">题材热点解析</p>
+        <h2>${esc(name)}</h2>
+      </div>
+      <div class="ta-hero-stats">
+        <span class="ta-stat"><b>${themes.length}</b><em>概念题材</em></span>
+        <span class="ta-stat"><b>${points.length}</b><em>题材要点</em></span>
+        <span class="ta-stat is-hot"><b>${high}</b><em>高炒作可能</em></span>
+      </div>
+    </header>`;
+    let body = "";
+    if (themes.length) {
+      body += `<section class="ta-section"><h3 class="ta-section-title">一、相关概念题材</h3><div class="ta-grid">${themes.map(taThemeCard).join("")}</div></section>`;
+    }
+    if (points.length) {
+      body += `<section class="ta-section"><h3 class="ta-section-title">二、题材要点</h3><div class="ta-grid">${points.map(taPointCard).join("")}</div></section>`;
+    }
+    const note = `<p class="ta-note">本报告由智能体基于同花顺 F10 题材与行情信号研判，仅供研究参考，不构成任何买卖建议。</p>`;
+    return `<div class="theme-analysis">${hero}${body}${note}</div>`;
+  }
+
+  function themeHasData(result) {
+    return Boolean(
+      (result && Array.isArray(result.themes) && result.themes.length)
+      || (result && Array.isArray(result.key_points) && result.key_points.length)
+    );
+  }
+
   function renderResult(result) {
     const cfg = getConfig();
     const ms = getModeState();
     if (!result) return;
     const filename = reportFilename(result);
     const text = resultText(result);
-    const reportKey = `${filename}|${text.length}`;
+    const structured = state.mode === "theme" && themeHasData(result);
+    let reportKey;
+    let html;
+    if (structured) {
+      reportKey = `theme|${filename}|${(result.themes || []).length}|${(result.key_points || []).length}|${JSON.stringify(result.themes || []).length}`;
+      html = themeResultHtml(result);
+    } else {
+      reportKey = `${filename}|${text.length}`;
+      html = renderMarkdown(text);
+    }
     if (filename) ms.activeReportFile = filename;
     if ($("reportTitle")) $("reportTitle").textContent = cfg.resultTitle?.(result) || String(filename).replace(/\.md$/i, "");
     if ($("reportMeta")) $("reportMeta").textContent = cfg.resultMeta?.(result) || "已保存";
     if (ms.renderedReportKey !== reportKey && $("reportView")) {
-      $("reportView").innerHTML = renderMarkdown(text);
+      $("reportView").innerHTML = html;
       ms.renderedReportKey = reportKey;
     }
     ms.ready = true;

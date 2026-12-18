@@ -49,6 +49,59 @@ window.AI_MODES = {
     },
   },
 
+  theme: {
+    id: "theme",
+    label: "热点解析",
+    pageTitle: "ORBIT · 智能分析",
+    heading: "热点解析",
+    subtitle: "接收相关概念题材与题材要点：逐条通俗解释题材，并研判其炒作可能（评分 · 等级 · 催化 · 风险）",
+    startBtn: "解析热点",
+    historyHead: "历史解析",
+    reportTitle: "热点解析",
+    reportMetaDefault: "选择历史解析或对当前题材发起新的研判",
+    historyMeta: "历史解析",
+    emptyReports: "暂无历史解析",
+    resumeFail: "恢复热点解析任务失败",
+    apiRoot: "/api/ai/theme-analysis",
+    reportsApi: "/api/ai/theme-analysis/reports",
+    jobStoreKey: "orbit.theme.activeJob",
+    reportNameRe: /题材热点解析/,
+    startQuery(company) {
+      const m = String(company || "").match(/(\d{6})/);
+      return { code: m ? m[1] : String(company || "").trim() };
+    },
+    agentDefs: [
+      { id: "ta_init", name: "初始化", subtitle: "识别代码与名称" },
+      { id: "ta_fetch", name: "采集题材", subtitle: "相关概念题材 + 题材要点" },
+      { id: "ta_analyze", name: "研判热点", subtitle: "通俗解释 · 炒作可能评分" },
+      { id: "ta_save", name: "保存报告", subtitle: "写入 Markdown" },
+    ],
+    emptyStateHtml: `
+      <div class="ai-empty-state">
+        <div class="ai-empty-icon" aria-hidden="true">✦</div>
+        <h3>这个题材，到底能炒多大？</h3>
+        <p>取同花顺 F10 的相关概念题材与题材要点，逐条用通俗语言讲清逻辑链与受益方，再结合板块涨幅、相关性、龙头等信号研判「炒作可能」有多大。</p>
+        <ul class="ai-empty-tips">
+          <li>每个题材：先解释是什么、谁受益</li>
+          <li>再给炒作评分（0-100）+ 等级 + 时效</li>
+          <li>列出主要催化与证伪风险</li>
+          <li>仅供研究参考，不构成买卖建议</li>
+        </ul>
+      </div>`,
+    resultTitle(result) {
+      return `${result.stock_name || result.stock_code || ""} 热点解析`.trim();
+    },
+    resultMeta(result) {
+      return [
+        result.stock_code ? `代码 ${result.stock_code}` : "",
+        result.report_path ? "已保存" : "",
+      ].filter(Boolean).join(" · ");
+    },
+    runningTitle(company) {
+      return `${company} · 热点解析`;
+    },
+  },
+
   bizprofile: {
     id: "bizprofile",
     kind: "engine",
@@ -286,7 +339,7 @@ window.AI_MODES = {
 
 };
 
-window.AI_MODE_ORDER = ["business", "bizprofile", "zhang-views", "peers", "risk", "valuation"];
+window.AI_MODE_ORDER = ["business", "theme", "bizprofile", "zhang-views", "peers", "risk", "valuation"];
 
 window.AI_MODE_ALIASES = {
   business: "business",
@@ -295,6 +348,12 @@ window.AI_MODE_ALIASES = {
   "ai视角": "business",
   "业务简述": "business",
   "智能视角": "business",
+  theme: "theme",
+  "热点解析": "theme",
+  "热点分析": "theme",
+  "题材热点": "theme",
+  "题材解析": "theme",
+  "热点": "theme",
   bizprofile: "bizprofile",
   "biz-profile": "bizprofile",
   "业务概述": "bizprofile",

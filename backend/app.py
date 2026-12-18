@@ -614,7 +614,7 @@ def _stop_old_servers(port: int) -> None:
         print(f"Killing stale server PID {pid} ...")
         if os.name == "nt":
             subprocess.run(
-                ["taskkill", "/F", "/PID", str(pid)],
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
                 capture_output=True,
                 timeout=30,
             )
@@ -664,6 +664,28 @@ def _stop_old_servers(port: int) -> None:
         rows: list[tuple[int, str]] = []
         if os.name != "nt":
             return rows
+        # 新版 Windows 已移除 wmic，优先用 PowerShell 的 CIM 查询拿命令行
+        ps_cmd = (
+            "Get-CimInstance Win32_Process -Filter \"name='python.exe'\" | "
+            "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"
+        )
+        try:
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+                capture_output=True, text=True, timeout=60,
+                encoding="utf-8", errors="replace",
+            ).stdout or ""
+        except Exception:  # noqa: BLE001
+            out = ""
+        for raw in out.splitlines():
+            line = raw.strip("\r\n")
+            pid_str, _, cmd = line.partition("\t")
+            pid_str = pid_str.strip()
+            if pid_str.isdigit():
+                rows.append((int(pid_str), cmd.strip()))
+        if rows:
+            return rows
+        # 兜底：老系统仍保留 wmic
         try:
             out = subprocess.run(
                 [

@@ -14,6 +14,10 @@ AGENT_LABELS: dict[str, str] = {
     "be_fetch": "采集资料",
     "be_explain": "生成简述",
     "be_save": "保存报告",
+    "ta_init": "初始化",
+    "ta_fetch": "采集题材",
+    "ta_analyze": "研判热点",
+    "ta_save": "保存报告",
 }
 
 PHASE_LABELS: dict[str, str] = {
@@ -33,6 +37,7 @@ PHASE_LABELS: dict[str, str] = {
 }
 
 ALL_AGENTS = ["be_init", "be_fetch", "be_explain", "be_save"]
+THEME_ANALYZER_AGENTS = ["ta_init", "ta_fetch", "ta_analyze", "ta_save"]
 
 
 def normalize_node(node: str) -> str:
@@ -69,6 +74,10 @@ def init_agents_state(keys: list[str] | None = None) -> dict[str, dict[str, str]
 
 def init_business_explainer_agents() -> dict[str, dict[str, str]]:
     return init_agents_state(ALL_AGENTS)
+
+
+def init_theme_analyzer_agents() -> dict[str, dict[str, str]]:
+    return init_agents_state(THEME_ANALYZER_AGENTS)
 
 
 def report(
