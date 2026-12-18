@@ -6,7 +6,10 @@ from fastapi import APIRouter, Query
 
 from core.api import err, ok
 
-from company.analysis.line.indicator.normal.average_line.core import DEFAULT_PERIODS
+from company.analysis.line.indicator.normal.average_line.core import (
+    DEFAULT_PERIODS,
+    DEFAULT_PRICE_FIELD,
+)
 from company.analysis.line.indicator.normal.average_line.service import (
     analyze_ma_alignment,
 )
@@ -36,6 +39,10 @@ def stocks_line_average_line(
     adjust: str = Query(
         "qfq", description="复权方式：qfq 前复权 / hfq 后复权 / none 不复权"
     ),
+    price_field: str = Query(
+        DEFAULT_PRICE_FIELD,
+        description="均线价格口径：close 收盘价（默认）/ open 开盘价 / high 最高价 / low 最低价",
+    ),
 ):
     """区间日线均线三维：动能序列 / 结构 dir+spread / 价均差值序列。"""
     if not code:
@@ -48,6 +55,7 @@ def stocks_line_average_line(
             end,
             periods=parsed,
             adjust=adjust,
+            price_field=price_field,
         )
         return ok(data)
     except ValueError as exc:

@@ -58,6 +58,9 @@ from company.analysis.line.indicator.trend.SAR.api import router as line_sar_rou
 from company.analysis.line.indicator.normal.average_line.api import (
     router as line_average_line_router,
 )
+from company.analysis.line.indicator.normal.volume.api import (
+    router as line_volume_router,
+)
 from company.analysis.line.indicator.momentum.KDJ.api import router as line_kdj_router
 from company.analysis.line.indicator.momentum.CCI.api import router as line_cci_router
 from company.analysis.line.indicator.volume.ADL.api import router as line_adl_router
@@ -254,6 +257,7 @@ app.include_router(line_rsi_router)
 app.include_router(line_adx_router)
 app.include_router(line_sar_router)
 app.include_router(line_average_line_router)
+app.include_router(line_volume_router)
 app.include_router(line_kdj_router)
 app.include_router(line_cci_router)
 app.include_router(line_adl_router)

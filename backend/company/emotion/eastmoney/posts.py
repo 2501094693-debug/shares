@@ -1,8 +1,11 @@
-"""股吧帖子列表：个股吧 HTML 内嵌 ``var article_list``。
+"""股吧帖子列表：移动端 ``GetData.aspx`` ``WebArticleListV2``。
 
-    https://guba.eastmoney.com/list,600519,f_1.html
-    https://guba.eastmoney.com/list,600519,99.html
-    https://guba.eastmoney.com/list,600519,1,f.html
+HTML 列表页（``/list,{code},f_1.html``）已上「数据核实」验证码，
+改用移动端接口，返回结构与 HTML 内嵌的 ``article_list`` 一致。
+
+    POST https://guba.eastmoney.com/interface/GetData.aspx
+    path  /webarticlelist/api/Article/WebArticleListV2
+    param code={code}&p={page}&ps=20&sorttype={0 发帖 | 1 回复}[&type={分类}]
 """
 
 from __future__ import annotations
@@ -13,20 +16,19 @@ from datetime import date, datetime
 from typing import Any
 
 from core.codes import normalize_code, safe_str
-from core.http import browser_get
 
 from company.emotion.eastmoney._common import (
     CHANNEL_POSTS,
+    LIST_PAGE_SIZE,
     REQUEST_PAUSE_SEC,
     SOURCE,
     date_range,
     dedupe,
     empty_pack,
-    extract_article_list,
-    headers_for,
     in_range,
     kind_type_code,
     list_page_url,
+    list_payload,
     map_choice,
     normalize_post,
     parse_day,
@@ -35,7 +37,7 @@ from company.emotion.eastmoney._common import (
 
 logger = logging.getLogger(__name__)
 
-PAGE_SIZE = 80
+PAGE_SIZE = LIST_PAGE_SIZE
 MAX_PAGES = 50
 
 # 股吧顶部分类。取值是规范化名，URL type 见 kind_type_code。
@@ -97,20 +99,29 @@ def query_page(
     sort: str = "time",
     page: int = 1,
 ) -> dict[str, Any]:
-    """个股吧单页原始 ``article_list``。"""
+    """个股吧单页原始帖子列表（``WebArticleListV2``）。"""
     stock = normalize_code(code) or safe_str(code)
     url = list_page_url(stock, kind=kind, sort=sort, page=page)
-    resp = browser_get(
-        url,
-        headers=headers_for(list_page_url(stock, kind=kind, sort=sort, page=1)),
-        timeout=25,
+    payload = list_payload(
+        stock,
+        kind=kind,
+        sort=sort,
+        page=page,
+        page_size=PAGE_SIZE,
     )
-    resp.raise_for_status()
-    payload = extract_article_list(resp.text or "")
-    if not payload:
-        raise RuntimeError(f"股吧列表未找到 article_list: {url}")
+    if not payload or (payload.get("rc") not in (1, "1") and not payload.get("re")):
+        raise RuntimeError(f"股吧列表接口无数据: {url}")
     payload["_page_url"] = url
     return payload
+
+
+def bar_name_of(payload: dict[str, Any]) -> str:
+    info = payload.get("bar_info")
+    if isinstance(info, dict):
+        name = safe_str(info.get("ShortName") or info.get("ShowCode"))
+        if name:
+            return name
+    return safe_str(payload.get("bar_name"))
 
 
 def fetch_posts(
@@ -174,7 +185,7 @@ def fetch_posts(
             break
         rows = payload.get("re") or []
         total = to_total(payload.get("count"), total)
-        bar_name = safe_str(payload.get("bar_name")) or bar_name or name
+        bar_name = bar_name_of(payload) or bar_name or name
         if not isinstance(rows, list) or not rows:
             break
         oldest_on_page = None
@@ -191,7 +202,7 @@ def fetch_posts(
                 items.append(item)
         if stop_early and start_d and oldest_on_page and oldest_on_page < start_d:
             break
-        if len(rows) < 10:
+        if len(rows) < PAGE_SIZE:
             break
         page += 1
         if page <= limit:

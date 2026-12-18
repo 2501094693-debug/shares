@@ -13,6 +13,7 @@ from core.codes import normalize_code
 
 from company.analysis.line.indicator.normal.average_line.core import (
     DEFAULT_PERIODS,
+    DEFAULT_PRICE_FIELD,
     compute_ma_alignment,
 )
 
@@ -124,8 +125,9 @@ def analyze_ma_alignment(
     *,
     periods: Sequence[int] | None = None,
     adjust: str = "qfq",
+    price_field: str = DEFAULT_PRICE_FIELD,
 ) -> dict[str, Any]:
-    """主入口：拉日线后计算均线三维分析（默认前复权，5/10/20/60）。"""
+    """主入口：拉日线后计算均线三维分析（默认前复权、收盘价、5/10/20/60）。"""
     norm = normalize_code(code)
     if not norm:
         raise ValueError("无效股票代码")
@@ -148,6 +150,7 @@ def analyze_ma_alignment(
         beg_iso,
         end_iso,
         periods=used_periods,
+        price_field=price_field,
     )
     return {
         "code": norm,

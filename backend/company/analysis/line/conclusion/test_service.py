@@ -88,6 +88,25 @@ class CoreUtilsTests(unittest.TestCase):
         self.assertEqual(c.detect_divergence(prices, ind_up, 5)["type"], "none")
         self.assertEqual(c.detect_divergence(prices, ind_flat, 5)["type"], "顶背离")
 
+    def test_volume_conclusion(self) -> None:
+        result = {
+            "cum_periods": [3, 5],
+            "stat_periods": [5, 20],
+            "latest": {
+                "volume": 30,
+                "mean_20": 10,
+                "std_20": 5,
+                "cum_vol_3": 60,
+                "cum_vol_ratio_3": 0.012,
+                "gt2_20": 1,
+            },
+        }
+        out = c.volume_conclusion(result)
+        self.assertEqual(out["state"], "异常放量")
+        self.assertAlmostEqual(out["z_score"], 4.0)
+        self.assertIn("3日累计量占自由流通股 1.20%", out["signal"])
+        self.assertIn(">2σ 1 日", out["signal"])
+
 
 class ConclusionBuildTests(unittest.TestCase):
     def _report(self):
@@ -96,7 +115,8 @@ class ConclusionBuildTests(unittest.TestCase):
         hist = {"code": "600519", "name": "测试股份", "source": "unit", "items": bars}
         idx_hist = {"code": "000300", "name": "沪深300", "source": "unit", "items": idx_bars}
         with patch.object(service, "_fetch_hist", return_value=hist), \
-             patch.object(service, "_fetch_index_hist", return_value=idx_hist):
+             patch.object(service, "_fetch_index_hist", return_value=idx_hist), \
+             patch.object(service, "_fetch_free_float", return_value=1_000_000):
             return service.build_conclusion(
                 "600519", beg=bars[400]["time"], end=bars[-1]["time"],
                 div_window=20, percentile_window=60,
@@ -112,7 +132,7 @@ class ConclusionBuildTests(unittest.TestCase):
             for name, wrapped in indicators.items():
                 self.assertTrue(wrapped["ok"], f"{cat}/{name} 计算失败: {wrapped.get('error')}")
                 self.assertIn("signal", wrapped.get("result") or {})
-        self.assertEqual(len(report["evaluation"]), 13)
+        self.assertEqual(len(report["evaluation"]), 16)
         for text in report["evaluation"].values():
             self.assertIsInstance(text, str)
             self.assertTrue(text)
@@ -124,6 +144,16 @@ class ConclusionBuildTests(unittest.TestCase):
         ma = cats["基础类"]["均线"]["result"]
         self.assertIn("slope", ma)
         self.assertIn("diff", ma)
+        ma_low = cats["基础类"]["均线(最低)"]["result"]
+        self.assertIn("slope", ma_low)
+        self.assertIn("diff", ma_low)
+        ma_high = cats["基础类"]["均线(最高)"]["result"]
+        self.assertIn("slope", ma_high)
+        self.assertIn("diff", ma_high)
+        vol = cats["基础类"]["成交量"]["result"]
+        self.assertIn("cum_vol", vol)
+        self.assertIn("stats", vol)
+        self.assertIn("5", vol["cum_vol"])
         pp = cats["基础类"]["价格前低"]["result"]
         self.assertIn("near", pp)
         self.assertIn("rank", pp)
@@ -159,7 +189,8 @@ class ConclusionBuildTests(unittest.TestCase):
         hist = {"code": "600519", "name": "测试股份", "source": "unit", "items": bars}
         empty_idx = {"code": "000300", "name": "", "source": "", "items": []}
         with patch.object(service, "_fetch_hist", return_value=hist), \
-             patch.object(service, "_fetch_index_hist", return_value=empty_idx):
+             patch.object(service, "_fetch_index_hist", return_value=empty_idx), \
+             patch.object(service, "_fetch_free_float", return_value=1_000_000):
             report = service.build_conclusion("600519", beg=bars[400]["time"])
         cmp = report["categories"]["对比类"]["股指对比"]
         self.assertFalse(cmp["ok"])
@@ -169,7 +200,8 @@ class ConclusionBuildTests(unittest.TestCase):
         bars = _make_bars()
         hist = {"code": "600519", "name": "测试股份", "source": "unit", "items": bars}
         with patch.object(service, "_fetch_hist", return_value=hist) as fetch_hist, \
-             patch.object(service, "_fetch_index_hist") as fetch_idx:
+             patch.object(service, "_fetch_index_hist") as fetch_idx, \
+             patch.object(service, "_fetch_free_float", return_value=1_000_000):
             report = service.build_conclusion(
                 "600519", beg=bars[400]["time"], end=bars[-1]["time"], parts="core",
             )

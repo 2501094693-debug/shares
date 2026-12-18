@@ -19,6 +19,7 @@ from exponent import fetch_kline as fetch_index_kline
 
 # 基础 / 趋势 / 动量 / 量能 / 波动 指标纯函数
 from company.analysis.line.indicator.normal.average_line.core import compute_ma_alignment
+from company.analysis.line.indicator.normal.volume.core import compute_volume
 from company.analysis.line.indicator.normal.local_extrema.service import (
     compute_alternating_extrema,
 )
@@ -103,6 +104,18 @@ def _fetch_index_hist(index: str, beg_iso: str, end_iso: str) -> dict[str, Any]:
         "source": str(pack.get("source") or ""),
         "items": items,
     }
+
+
+def _fetch_free_float(code: str) -> float | None:
+    """自由流通股（股）；供成交量占比使用，取不到返回 None。"""
+    try:
+        from company.analysis.line.indicator.normal.volume.service import (
+            _fetch_free_float_shares,
+        )
+
+        return _fetch_free_float_shares(code)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -229,6 +242,29 @@ def build_conclusion(
     if part in ("all", "core"):
         # 一次取数，共享计算
         ma = _call(compute_ma_alignment, bars, beg_iso, end_iso, periods=MA_PERIODS)
+        ma_low = _call(
+            compute_ma_alignment,
+            bars,
+            beg_iso,
+            end_iso,
+            periods=MA_PERIODS,
+            price_field="low",
+        )
+        ma_high = _call(
+            compute_ma_alignment,
+            bars,
+            beg_iso,
+            end_iso,
+            periods=MA_PERIODS,
+            price_field="high",
+        )
+        volume = _call(
+            compute_volume,
+            bars,
+            beg_iso,
+            end_iso,
+            free_float_shares=_fetch_free_float(norm),
+        )
         extrema = _call(compute_alternating_extrema, bars, layers=extrema_layers)
         macd = _call(compute_macd, bars, beg_iso, end_iso)
         adx = _call(compute_adx, bars, beg_iso, end_iso)
@@ -243,7 +279,16 @@ def build_conclusion(
 
         categories.update({
             "基础类": {
+                "均线(最高)": _conclude(
+                    ma_high,
+                    lambda r: c.ma_conclusion(r, periods=MA_PERIODS[:5]),
+                ),
                 "均线": _conclude(ma, lambda r: c.ma_conclusion(r, periods=MA_PERIODS[:5])),
+                "均线(最低)": _conclude(
+                    ma_low,
+                    lambda r: c.ma_conclusion(r, periods=MA_PERIODS[:5]),
+                ),
+                "成交量": _conclude(volume, c.volume_conclusion),
                 "价格前低": _conclude(
                     extrema,
                     # 排名用全量历史（含暖机）计算，保证 120/240/720 日窗口有足够样本；

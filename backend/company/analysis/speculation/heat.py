@@ -20,7 +20,8 @@ from company.emotion.xueqiu.rank import fetch_rank as xq_fetch_rank
 logger = logging.getLogger(__name__)
 
 HEAT_DAYS = 10
-_POST_MAX_PAGES = 8
+# 东财移动端接口单页 20 条（旧 HTML 列表页 80 条），按页数放大以覆盖近 10 日
+_POST_MAX_PAGES = 24
 
 
 def _day_key(value: Any) -> str:

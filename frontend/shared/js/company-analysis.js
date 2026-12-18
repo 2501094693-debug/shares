@@ -1804,7 +1804,7 @@
     const relative = pack.relative || {};
     const profile = pack.profile || {};
     const industry = pack.industry || {};
-    const curPrice = dcf.current_price;
+    const curPrice = dcf.current_price || profile.price;
     const intrinsic = dcf.intrinsic_value_per_share;
     const mos = pack.margin_of_safety_pct;
     const steps = Array.isArray(pack.steps) ? pack.steps : [];

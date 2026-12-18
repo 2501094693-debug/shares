@@ -122,5 +122,74 @@ class ComputeMaAlignmentTests(unittest.TestCase):
             compute_ma_alignment([], "2024-01-02")
 
 
+class PriceFieldTests(unittest.TestCase):
+    def _ohlc_bar(self, date: str, close: float) -> dict:
+        return {
+            "time": date,
+            "open": close - 1.0,
+            "high": close + 1.0,
+            "low": close - 2.0,
+            "close": close,
+        }
+
+    def test_low_price_field_computes_low_ma(self) -> None:
+        dates = _dates(40)
+        bars = [self._ohlc_bar(d, 10.0 + i * 0.1) for i, d in enumerate(dates)]
+        out_low = compute_ma_alignment(
+            bars, dates[20], dates[-1], periods=(5, 10), price_field="low"
+        )
+        out_close = compute_ma_alignment(
+            bars, dates[20], dates[-1], periods=(5, 10), price_field="close"
+        )
+        latest_low = out_low["latest"]
+        latest_close = out_close["latest"]
+        # 同一区间，最低价均线应低于收盘价均线
+        self.assertLess(latest_low["ma5"], latest_close["ma5"])
+        # diff = 价格 − MA，low 口径 diff 基于最低价
+        self.assertIsNotNone(latest_low["price"])
+        self.assertAlmostEqual(
+            latest_low["diff_5"], latest_low["price"] - latest_low["ma5"], places=6
+        )
+        # 顶层回显 price_field
+        self.assertEqual(out_low["price_field"], "low")
+        self.assertEqual(out_close["price_field"], "close")
+
+    def test_default_is_close(self) -> None:
+        dates = _dates(40)
+        bars = [self._ohlc_bar(d, 10.0 + i * 0.1) for i, d in enumerate(dates)]
+        out_default = compute_ma_alignment(
+            bars, dates[20], dates[-1], periods=(5, 10)
+        )
+        out_close = compute_ma_alignment(
+            bars, dates[20], dates[-1], periods=(5, 10), price_field="close"
+        )
+        self.assertEqual(out_default["price_field"], "close")
+        self.assertEqual(
+            out_default["latest"]["ma5"], out_close["latest"]["ma5"]
+        )
+        # default 的 price 与 close 相等
+        self.assertEqual(out_default["latest"]["price"], out_default["latest"]["close"])
+
+    def test_high_and_open_fields(self) -> None:
+        dates = _dates(40)
+        bars = [self._ohlc_bar(d, 10.0 + i * 0.1) for i, d in enumerate(dates)]
+        out_high = compute_ma_alignment(
+            bars, dates[20], dates[-1], periods=(5, 10), price_field="high"
+        )
+        out_open = compute_ma_alignment(
+            bars, dates[20], dates[-1], periods=(5, 10), price_field="open"
+        )
+        # high > low，high 口径均线应不低于 open 口径均线
+        self.assertGreaterEqual(out_high["latest"]["ma5"], out_open["latest"]["ma5"])
+        for pack in (out_high, out_open):
+            self.assertIsNotNone(pack["latest"]["ma5"])
+            self.assertIsNotNone(pack["latest"]["diff_5"])
+
+    def test_invalid_price_field(self) -> None:
+        bars = [self._ohlc_bar("2024-01-02", 10.0)]
+        with self.assertRaises(ValueError):
+            compute_ma_alignment(bars, "2024-01-02", price_field="close2")
+
+
 if __name__ == "__main__":
     unittest.main()

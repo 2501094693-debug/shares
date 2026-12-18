@@ -16238,6 +16238,42 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 .lc-ma-table td[data-tone="down"] { color: var(--down); }
 .lc-ma-table td[data-tone="flat"] { color: var(--muted); }
 
+/* ---- 成交量卡片：与均线同款周期表，双表纵向排列 ---- */
+.lc-volume-tables {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 5px;
+}
+.lc-volume-tables .lc-ma-table {
+  margin-top: 0;
+}
+.lc-volume-table {
+  table-layout: fixed;
+  font-size: 0.58rem;
+  border-spacing: 2px 3px;
+}
+.lc-volume-table thead th,
+.lc-volume-table tbody th {
+  white-space: nowrap;
+}
+.lc-volume-table th:first-child,
+.lc-volume-table td:first-child {
+  width: 15%;
+}
+.lc-volume-table thead th {
+  font-size: 0.52rem;
+  padding-bottom: 0;
+}
+.lc-volume-table tbody th {
+  font-size: 0.56rem;
+}
+.lc-volume-table td {
+  padding: 2px 2px;
+  font-size: 0.58rem;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---- 价格前低卡片：摘要胶囊 + 窗口/排名/分位 小表 ---- */
 .lc-price-summary {
   display: flex;

@@ -22909,20 +22909,22 @@ function lcDirTone(d) {
 
 // ---- 各指标结构化视图：角标(结论) + 关键要素 ----
 // 每个函数拿到 result，返回 { text, tone } 或要素数组 { label, value?, tone?, bar?, pct? }。
+function lcMaBadge(r) {
+  const ds = Object.values(r.direction || {});
+  const up = ds.filter((d) => d === "向上").length;
+  const down = ds.filter((d) => d === "向下").length;
+  if (!ds.length || ds.every((d) => d === "数据不足")) return { text: "数据不足", tone: "flat" };
+  if (up === ds.length) return { text: "多头排列", tone: "up" };
+  if (down === ds.length) return { text: "空头排列", tone: "down" };
+  if (up > down) return { text: "偏多", tone: "up" };
+  if (down > up) return { text: "偏空", tone: "down" };
+  return { text: "交织", tone: "flat" };
+}
+
 const LC_METRIC_VIEW = {
-  "均线": {
-    badge(r) {
-      const ds = Object.values(r.direction || {});
-      const up = ds.filter((d) => d === "向上").length;
-      const down = ds.filter((d) => d === "向下").length;
-      if (!ds.length || ds.every((d) => d === "数据不足")) return { text: "数据不足", tone: "flat" };
-      if (up === ds.length) return { text: "多头排列", tone: "up" };
-      if (down === ds.length) return { text: "空头排列", tone: "down" };
-      if (up > down) return { text: "偏多", tone: "up" };
-      if (down > up) return { text: "偏空", tone: "down" };
-      return { text: "交织", tone: "flat" };
-    },
-  },
+  "均线": { badge: lcMaBadge },
+  "均线(最低)": { badge: lcMaBadge },
+  "均线(最高)": { badge: lcMaBadge },
   "价格前低": {
     badge(r) {
       const p = r.percentile?.["240"] ?? r.percentile?.["60"];
@@ -22957,6 +22959,16 @@ const LC_METRIC_VIEW = {
       const pct = r.percentile?.["240"];
       if (pct != null) out.push({ bar: true, label: "240日分位", pct });
       return out;
+    },
+  },
+  "成交量": {
+    badge(r) {
+      const s = r.state || "";
+      const tone = /异常|显著/.test(s) ? "warn"
+        : s === "放量" ? "up"
+        : s === "缩量" ? "down"
+        : "flat";
+      return { text: s || "—", tone };
     },
   },
   "MACD": {
@@ -23355,6 +23367,67 @@ function lcPriceCardHtml(r) {
     recentHtml;
 }
 
+// 成交量卡片：两张与均线同款的周期表，直接列表展示（不折叠）
+function lcVolumeCardHtml(r) {
+  const cum = r.cum_vol || {};
+  const ratio = r.cum_ratio || {};
+  const stats = r.stats || {};
+  const cumPeriods = Object.keys(cum).length ? Object.keys(cum) : ["3", "5", "10", "20", "60"];
+  const statPeriods = Object.keys(stats).length ? Object.keys(stats) : ["2", "5", "10", "20", "60"];
+  const sortPeriods = (keys) => keys.slice().sort((a, b) => Number(a) - Number(b));
+
+  const fmtVol = (v) => {
+    if (v === null || v === undefined || v === "") return "—";
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "—";
+    const abs = Math.abs(n);
+    if (abs >= 1e8) return lcFmtNum(n / 1e8, 2) + "亿";
+    if (abs >= 1e4) return lcFmtNum(n / 1e4, 1) + "万";
+    return lcFmtNum(n, 0);
+  };
+  const fmtRatio = (v) => {
+    if (v === null || v === undefined || v === "") return "—";
+    const n = Number(v);
+    return Number.isFinite(n) ? lcFmtNum(n * 100, 2) + "%" : "—";
+  };
+  const fmtCount = (v) => {
+    if (v === null || v === undefined || v === "") return "—";
+    const n = Number(v);
+    return Number.isFinite(n) ? lcFmtNum(n, 0) : "—";
+  };
+
+  const cumKeys = sortPeriods(cumPeriods);
+  const cumHead = cumKeys.map((p) => `<th>${escapeHtml(p)}日</th>`).join("");
+  const cumCells = cumKeys.map((p) => `<td>${escapeHtml(fmtVol(cum[p]))}</td>`).join("");
+  const ratioCells = cumKeys.map((p) => `<td>${escapeHtml(fmtRatio(ratio[p]))}</td>`).join("");
+
+  const statKeys = sortPeriods(statPeriods);
+  const statHead = statKeys.map((p) => `<th>${escapeHtml(p)}日</th>`).join("");
+  const statRow = (key, fmt) => statKeys
+    .map((p) => `<td>${escapeHtml(fmt((stats[p] || {})[key]))}</td>`)
+    .join("");
+
+  return `<div class="lc-volume-tables">` +
+    `<table class="lc-ma-table lc-volume-table">` +
+      `<thead><tr><th>累计</th>${cumHead}</tr></thead>` +
+      `<tbody>` +
+        `<tr><th>累计量</th>${cumCells}</tr>` +
+        `<tr><th>占比</th>${ratioCells}</tr>` +
+      `</tbody>` +
+    `</table>` +
+    `<table class="lc-ma-table lc-volume-table">` +
+      `<thead><tr><th>分布</th>${statHead}</tr></thead>` +
+      `<tbody>` +
+        `<tr><th>均量</th>${statRow("mean", fmtVol)}</tr>` +
+        `<tr><th>标准差</th>${statRow("std", fmtVol)}</tr>` +
+        `<tr><th>&gt;1σ</th>${statRow("gt1", fmtCount)}</tr>` +
+        `<tr><th>&gt;2σ</th>${statRow("gt2", fmtCount)}</tr>` +
+        `<tr><th>&gt;3σ</th>${statRow("gt3", fmtCount)}</tr>` +
+      `</tbody>` +
+    `</table>` +
+  `</div>`;
+}
+
 // 各指标「含义 / 怎么看」说明（仅这些分类展示）
 const LC_METRIC_DESC = {
   "KDJ": {
@@ -23405,11 +23478,13 @@ function lcCardHtml(cat, name, wrapped, open) {
   const r = wrapped.result || {};
   const badge = (view.badge ? view.badge(r) : { text: "", tone: "flat" }) || {};
   const STATIC_CATS = ["趋势类", "动量类", "量能类", "波动类", "对比类"];
-  const isStatic = name === "均线" || name === "价格前低" || STATIC_CATS.includes(cat);
+  const isMaCard = name === "均线" || name === "均线(最低)" || name === "均线(最高)";
+  const isStatic = isMaCard || name === "价格前低" || name === "成交量" || STATIC_CATS.includes(cat);
   const facts = (view.facts ? view.facts(r) : []) || [];
   const factsHtml = facts.map(lcFactHtml).join("");
   let bodyHtml;
-  if (name === "均线") bodyHtml = lcMaTableHtml(r);
+  if (isMaCard) bodyHtml = lcMaTableHtml(r);
+  else if (name === "成交量") bodyHtml = lcVolumeCardHtml(r);
   else if (name === "价格前低") bodyHtml = lcPriceCardHtml(r);
   else bodyHtml = factsHtml
     ? `<div class="lc-card__facts">${factsHtml}</div>`

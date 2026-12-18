@@ -18,7 +18,10 @@ _BACKEND = Path(__file__).resolve().parents[6]
 if str(_BACKEND) not in sys.path:
     sys.path.insert(0, str(_BACKEND))
 
-from company.analysis.line.indicator.normal.average_line.core import DEFAULT_PERIODS
+from company.analysis.line.indicator.normal.average_line.core import (
+    DEFAULT_PERIODS,
+    DEFAULT_PRICE_FIELD,
+)
 from company.analysis.line.indicator.normal.average_line.service import (
     analyze_ma_alignment,
 )
@@ -41,7 +44,7 @@ def _print_text(pack: dict) -> None:
         f"共 {pack.get('count')} 个交易日  "
         f"（{'前复权' if pack.get('adjust') == 'qfq' else pack.get('adjust')}）"
     )
-    print(f"  参数: periods={pack.get('periods')}")
+    print(f"  参数: periods={pack.get('periods')}  price_field={pack.get('price_field')}")
     latest = pack.get("latest") or {}
     periods = list(pack.get("periods") or [])
     ma_bits = "  ".join(f"MA{p}={latest.get(f'ma{p}')}" for p in periods)
@@ -86,6 +89,12 @@ def main(argv: list[str] | None = None) -> int:
         help="均线周期，逗号分隔，默认 5,10,20,60",
     )
     p.add_argument("--adjust", default="qfq", help="qfq/hfq/none，默认前复权")
+    p.add_argument(
+        "--price-field",
+        dest="price_field",
+        default=DEFAULT_PRICE_FIELD,
+        help="均线价格口径：close/open/high/low，默认 close",
+    )
     p.add_argument("--json", action="store_true", help="输出完整 JSON")
     args = p.parse_args(argv)
 
@@ -99,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
             args.end,
             periods=_parse_periods(args.periods),
             adjust=args.adjust,
+            price_field=args.price_field,
         )
     except Exception as exc:  # noqa: BLE001
         print(f"ERROR: {exc}", file=sys.stderr)

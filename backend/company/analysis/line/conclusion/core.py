@@ -370,9 +370,77 @@ def price_position_conclusion(
     }
 
 
+def volume_conclusion(
+    result: dict[str, Any] | None,
+    *,
+    period: int = 20,
+) -> dict[str, Any]:
+    """成交量结论：当日量能位置（相对均量标准差）+ 累计量占比 + 超限天数。"""
+    latest = _latest(result)
+    source = result if isinstance(result, dict) else {}
+    volume = _num(latest.get("volume"))
+    cum_periods = [int(p) for p in (source.get("cum_periods") or [])]
+    stat_periods = [int(p) for p in (source.get("stat_periods") or [])]
+
+    cum_vol = {str(p): _num(latest.get(f"cum_vol_{p}")) for p in cum_periods}
+    cum_ratio = {str(p): _num(latest.get(f"cum_vol_ratio_{p}")) for p in cum_periods}
+    stats: dict[str, dict[str, Any]] = {}
+    for p in stat_periods:
+        stats[str(p)] = {
+            "mean": _num(latest.get(f"mean_{p}")),
+            "std": _num(latest.get(f"std_{p}")),
+            "gt1": _num(latest.get(f"gt1_{p}")),
+            "gt2": _num(latest.get(f"gt2_{p}")),
+            "gt3": _num(latest.get(f"gt3_{p}")),
+        }
+
+    mean = _num(latest.get(f"mean_{period}"))
+    std = _num(latest.get(f"std_{period}"))
+    state = "数据不足"
+    z: float | None = None
+    if volume is not None and mean is not None and std is not None:
+        if std > 0:
+            z = (volume - mean) / std
+            if z > 3:
+                state = "异常放量"
+            elif z > 2:
+                state = "显著放量"
+            elif z > 1:
+                state = "放量"
+            elif z < -1:
+                state = "缩量"
+            else:
+                state = "正常"
+        else:
+            state = "正常"
+
+    parts: list[str] = []
+    if state != "数据不足":
+        if z is not None:
+            parts.append(f"当日{state}（{z:+.2f}σ vs {period}日均量）")
+        else:
+            parts.append(f"当日{state}")
+    for p in [period, *cum_periods]:
+        ratio = cum_ratio.get(str(p))
+        if ratio is not None:
+            parts.append(f"{p}日累计量占自由流通股 {ratio * 100:.2f}%")
+            break
+    gt2 = stats.get(str(period), {}).get("gt2")
+    if gt2 is not None and gt2 > 0:
+        parts.append(f"近{period}日 >2σ {int(gt2)} 日")
+
+    return {
+        "state": state,
+        "z_score": _r(z),
+        "period": int(period),
+        "cum_vol": cum_vol,
+        "cum_ratio": cum_ratio,
+        "stats": stats,
+        "signal": "，".join(parts) if parts else "数据不足",
+    }
+
+
 # --------------------------- 趋势类 ---------------------------
-
-
 def macd_conclusion(result: dict[str, Any] | None) -> dict[str, Any]:
     rows = _rows(result)
     if not rows:
@@ -800,7 +868,7 @@ def index_compare_conclusion(
 
 __all__ = [
     "scan_threshold_events", "percentile_of", "slope_of", "detect_divergence",
-    "ma_conclusion", "price_position_conclusion",
+    "ma_conclusion", "price_position_conclusion", "volume_conclusion",
     "macd_conclusion", "adx_conclusion", "sar_conclusion",
     "kdj_conclusion", "rsi_conclusion", "cci_conclusion",
     "boll_conclusion", "natr_conclusion",

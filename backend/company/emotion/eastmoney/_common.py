@@ -1,8 +1,10 @@
 """东财社区（股吧）共用：列表页 JSON、帖子 URL、规范化字段。
 
-东财没有文档化的公开社区 API。列表走股吧 HTML 内嵌 ``var article_list``，
-回复走 ``GetData.aspx``，搜索走 ``search-api-web`` 的 ``gubaArticle``，
-人气榜走 ``emappdata.eastmoney.com/stockrank``。
+东财没有文档化的公开社区 API。列表页 HTML（``/list,{code},f_1.html`` 等）
+已上「数据核实」验证码，改为走移动端 ``GetData.aspx`` 的
+``WebArticleListV2`` / ``Hot/WebArticlelistV2``，返回结构与 HTML 内嵌的
+``article_list`` 一致。回复走 ``GetData.aspx``，搜索走 ``search-api-web``
+的 ``gubaArticle``，人气榜走 ``emappdata.eastmoney.com/stockrank``。
 ``gbapi.eastmoney.com`` 需要签名，当前会返回「系统繁忙」，不用。
 """
 
@@ -43,6 +45,9 @@ logger = logging.getLogger(__name__)
 
 GUBA_HOST = "https://guba.eastmoney.com"
 GETDATA_API = "https://guba.eastmoney.com/interface/GetData.aspx"
+LIST_API_PATH = "/webarticlelist/api/Article/WebArticleListV2"
+HOT_LIST_API_PATH = "webarticlelist/api/Hot/WebArticlelistV2"
+LIST_PAGE_SIZE = 20
 SEARCH_API = "https://search-api-web.eastmoney.com/search/jsonp"
 RANK_API = "https://emappdata.eastmoney.com/stockrank"
 SCORES_API = "https://datacenter-web.eastmoney.com/api/data/v1/get"
@@ -214,6 +219,58 @@ def post_payload(
         return {}
     payload = parse_jsonp(raw)
     return payload if payload is not None else {}
+
+
+def list_payload(
+    code: str,
+    *,
+    kind: str = "all",
+    sort: str = "time",
+    page: int = 1,
+    page_size: int = LIST_PAGE_SIZE,
+) -> dict[str, Any]:
+    """个股吧列表单页 JSON（``WebArticleListV2`` / ``Hot/WebArticlelistV2``）。
+
+    移动端 ``GetData.aspx`` 接口：``env=2`` 才是完整帖子流（含散户主帖），
+    ``env=1`` 只返回资讯/公告子集。排序 ``sorttype``：0 发帖时间、1 最新回复；
+    分类 ``type`` 与 :func:`kind_type_code` 一致（1 新闻 / 2 研报 / 3 公告 / 11 问董秘…）。
+    服务端单页上限 20 条，``ps`` 超出会被截断。
+    """
+    c = normalize_code(code) or safe_str(code)
+    if not c:
+        return {}
+    pno = max(1, int(page))
+    ps = max(1, min(int(page_size), LIST_PAGE_SIZE))
+    type_code = kind_type_code(kind)
+    if kind == "hot" or (not type_code and sort == "hot"):
+        path = HOT_LIST_API_PATH
+        param = f"code={c}&p={pno}&ps={ps}&type=0"
+    else:
+        path = LIST_API_PATH
+        sorttype = 1 if sort == "reply" else 0
+        param = f"code={c}&p={pno}&ps={ps}&sorttype={sorttype}"
+        if type_code:
+            param += f"&type={type_code}"
+    payload = post_payload(
+        GETDATA_API,
+        data={
+            "param": param,
+            "plat": "wap",
+            "version": "200",
+            "path": path,
+            "env": "2",
+            "origin": "",
+            "ctoken": "",
+            "utoken": "",
+        },
+        headers={
+            "Referer": f"https://mguba.eastmoney.com/mguba/list/{c}",
+            "Origin": "https://mguba.eastmoney.com",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        timeout=25,
+    )
+    return payload if isinstance(payload, dict) else {}
 
 
 def user_name(row: dict[str, Any], *keys: str) -> str:
