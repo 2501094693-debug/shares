@@ -42,6 +42,14 @@ BOARD_CHUNK = 8
 LEADER_CHUNK = 10
 
 _BOARD_RE = re.compile(r"\b(88\d{4})\b")
+_TR_RE = re.compile(r"<tr[^>]*>(.*?)</tr>", re.I | re.S)
+_TD_RE = re.compile(r"<td[^>]*>(.*?)</td>", re.I | re.S)
+_STOCK_CODE_RE = re.compile(r"stockpage\.10jqka\.com\.cn/(\d{6})")
+_TAG_RE = re.compile(r"<[^>]+>")
+_INLINE_CHANGE_RE = re.compile(
+    r"board-infos[\s\S]{0,1200}?<dd>\s*([+-]?\d+(?:\.\d+)?)%\s*</dd>",
+    re.I | re.S,
+)
 
 
 def _headers(code: str = "") -> dict[str, str]:
@@ -137,6 +145,51 @@ def board_of(cid: int | str) -> str:
     text = _get_text(GN_DETAIL.format(cid=int(cid)), timeout=20)
     m = _BOARD_RE.search(text)
     return m.group(1) if m else ""
+
+
+def _parse_constituents(html: str) -> list[dict[str, Any]]:
+    """从概念详情页解析「成分股涨跌排行」首屏（代码 / 名称 / 涨跌幅%）。"""
+    tb = html.find("<tbody")
+    te = html.find("</tbody>", tb) if tb >= 0 else -1
+    body = html[tb:te] if tb >= 0 and te > tb else html
+    out: list[dict[str, Any]] = []
+    for row in _TR_RE.findall(body):
+        cells = _TD_RE.findall(row)
+        if len(cells) < 5:
+            continue
+        code_m = _STOCK_CODE_RE.search(cells[1])
+        if not code_m:
+            continue
+        name = _TAG_RE.sub("", cells[2]).strip()
+        zdf = _TAG_RE.sub("", cells[4]).strip()
+        out.append({"code": code_m.group(1), "name": name, "zdf": zdf})
+    return out
+
+
+def constituents_of(cid: int | str) -> list[dict[str, Any]]:
+    """题材成分股（概念详情页 ``成分股涨跌排行`` 首屏，约 10 只）。
+
+    同花顺对部分题材（如「海南旅游岛」）在 conceptdetail 里不给 ``leader``，
+    但概念详情页仍列出成分股，这里兜底解析出来。
+    """
+    text = _get_text(GN_DETAIL.format(cid=int(cid)), timeout=20)
+    return _parse_constituents(text)
+
+
+def inline_concept_change(cid: int | str) -> float | None:
+    """老式概念页没有 88xxxx 板块指数，但直接内嵌了「板块涨幅 x.xx%」。
+
+    如「海南旅游岛」（cid 300063）走 ``board-infos`` 里的第一个 dd（涨跌幅）。
+    解析不到则返回 ``None``。
+    """
+    text = _get_text(GN_DETAIL.format(cid=int(cid)), timeout=20)
+    m = _INLINE_CHANGE_RE.search(text)
+    if not m:
+        return None
+    try:
+        return round(float(m.group(1)), 3)
+    except ValueError:
+        return None
 
 
 def board_realhead(board: str) -> dict[str, Any]:

@@ -428,6 +428,15 @@ const els = {
   companyListDetailBody: document.getElementById("companyListDetailBody"),
   panelOthers: document.getElementById("panel-others"),
   othersSourceBar: document.getElementById("othersSourceBar"),
+  financingRefreshBtn: document.getElementById("financingRefreshBtn"),
+  financingMeta: document.getElementById("financingMeta"),
+  financingError: document.getElementById("financingError"),
+  financingSummary: document.getElementById("financingSummary"),
+  financingEvents: document.getElementById("financingEvents"),
+  financingEventsMeta: document.getElementById("financingEventsMeta"),
+  financingDividends: document.getElementById("financingDividends"),
+  financingDividendsMeta: document.getElementById("financingDividendsMeta"),
+  financingNote: document.getElementById("financingNote"),
   refreshHoldersBtn: document.getElementById("refreshHoldersBtn"),
   holdersTitle: document.getElementById("holdersTitle"),
   holdersMeta: document.getElementById("holdersMeta"),
@@ -490,6 +499,13 @@ const companyListState = {
   error: "",
 };
 let holdersBootstrapped = false;
+let financingBootstrapped = false;
+const financingState = {
+  loading: false,
+  financing: null,
+  dividend: null,
+  error: "",
+};
 const holdersState = {
   loading: false,
   items: [],
@@ -637,12 +653,15 @@ const emotionState = {
   rank: { loading: false, data: null, items: [], count: 0, total: 0, error: "", updatedAt: "" },
   posts: {
     loading: false,
+    loadingMore: false,
     items: [],
     count: 0,
     total: 0,
     kind: "all",
     sort: "time",
     days: EMOTION_DEFAULT_DAYS,
+    maxPages: 1,
+    hasMore: true,
     withReplies: false,
     error: "",
     updatedAt: "",
@@ -726,7 +745,7 @@ const xqEmotionState = {
 let newsGroup = normalizeNewsGroup(params.get("news") || "");
 let newsBootstrapped = { official: false, other: false, reports: false, financials: false };
 let emotionBootstrapped = { eastmoney: false, tonghuashun: false, xueqiu: false };
-const ANALYSIS_PANELS = new Set(["business", "core-factors", "news-collector", "bizprofile", "zhang-views", "peers", "risk", "valuation"]);
+const ANALYSIS_PANELS = new Set(["business", "bizprofile", "zhang-views", "peers", "risk", "valuation"]);
 const KLINE_JUDGMENT_VIEWS = new Set(["kline", "line-compare", "linecompare", "k线分析", "k线"]);
 const DEAL_JUDGMENT_VIEWS = new Set(["deal", "成交分析", "成交"]);
 const SPECULATION_JUDGMENT_VIEWS = new Set([
@@ -1041,6 +1060,16 @@ function normalizeJudgmentSubTab(view) {
 
 function normalizeOthersSubTab(view) {
   const raw = String(view || "").trim().toLowerCase();
+  if (
+    raw === "financing" ||
+    raw === "finance" ||
+    raw === "rzf" ||
+    raw === "rongzi" ||
+    raw === "dividend-financing" ||
+    raw === "fin-dividend"
+  ) {
+    return "financing";
+  }
   if (
     raw === "holders" ||
     raw === "owner" ||
@@ -6684,6 +6713,11 @@ function bootstrapOthersSubTab(view = othersSubTab) {
       loadHolderNum({ refresh: false });
       loadFundHolders({ refresh: false });
     }
+  } else if (view === "financing") {
+    if (!financingBootstrapped) {
+      financingBootstrapped = true;
+      loadFinancing({ refresh: false });
+    }
   }
 }
 
@@ -6701,6 +6735,8 @@ function judgmentFamilyOf(view) {
   if (view === "kline") return "kline";
   if (view === "deal") return "deal";
   if (view === "sentiment") return "sentiment";
+  // 规则视角归入「业务简述」tab，与其共用同一源栏按钮
+  if (view === "bizprofile") return "business";
   return view;
 }
 
@@ -6761,6 +6797,20 @@ function syncJudgmentSubTabUi() {
   }
   if (els.refreshQuotesBtn) {
     els.refreshQuotesBtn.hidden = !isTicksSurfaceActive();
+  }
+  const bizBar = document.getElementById("bizViewBar");
+  const bizSwitch = document.getElementById("bizViewSwitch");
+  if (bizBar) {
+    const show = family === "business";
+    bizBar.hidden = !show;
+    if (show && bizSwitch) {
+      const activeView = view === "bizprofile" ? "bizprofile" : "business";
+      bizSwitch.querySelectorAll("[data-biz-view]").forEach((btn) => {
+        const active = btn.getAttribute("data-biz-view") === activeView;
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    }
   }
   syncJudgmentToolPages(view);
 }
@@ -6849,24 +6899,40 @@ function speculationThemeZdfText(item) {
 }
 
 function speculationThemeLeaderRows(leaders) {
-  const rows = (Array.isArray(leaders) ? leaders : [])
-    .map((row) => {
-      const name = String(row?.name || row?.code || "").trim();
-      if (!name) return "";
-      const change = row?.change == null || !Number.isFinite(Number(row.change))
-        ? null
-        : Number(row.change);
-      const cls = change == null ? "" : change > 0 ? "is-up" : change < 0 ? "is-down" : "";
-      const zdf = change == null ? "" : `${change > 0 ? "+" : ""}${change.toFixed(2)}%`;
-      return `<li class="speculation-theme-leader ${cls}">
+  const list = Array.isArray(leaders) ? leaders : [];
+  // 按分组（领涨龙头 / 人气龙头 …）分别展示，组内按代码去重，避免同票叠加
+  const groups = [];
+  const byTitle = new Map();
+  for (const row of list) {
+    const name = String(row?.name || row?.code || "").trim();
+    if (!name) continue;
+    const title = String(row?.group || "").trim() || "龙头";
+    let g = byTitle.get(title);
+    if (!g) {
+      g = { title, items: [], seen: new Set() };
+      byTitle.set(title, g);
+      groups.push(g);
+    }
+    const key = String(row?.code || name);
+    if (g.seen.has(key)) continue;
+    g.seen.add(key);
+    const change = row?.change == null || !Number.isFinite(Number(row.change))
+      ? null
+      : Number(row.change);
+    const cls = change == null ? "" : change > 0 ? "is-up" : change < 0 ? "is-down" : "";
+    const zdf = change == null ? "" : `${change > 0 ? "+" : ""}${change.toFixed(2)}%`;
+    g.items.push(`<li class="speculation-theme-leader ${cls}">
         <span class="speculation-theme-leader-name">${escapeHtml(name)}</span>
         <b class="speculation-theme-leader-zdf">${escapeHtml(zdf)}</b>
-      </li>`;
-    })
-    .filter(Boolean);
-  return rows.length
-    ? `<ul class="speculation-theme-leaders">${rows.join("")}</ul>`
-    : "";
+      </li>`);
+  }
+  const blocks = groups
+    .filter((g) => g.items.length)
+    .map((g) => `<div class="speculation-theme-leader-group">
+      <span class="speculation-theme-leader-title">${escapeHtml(g.title)}</span>
+      <ul class="speculation-theme-leaders">${g.items.join("")}</ul>
+    </div>`);
+  return blocks.join("");
 }
 
 function speculationThemeChipHtml(item) {
@@ -6992,48 +7058,539 @@ function speculationFundRows(items) {
     .join("");
 }
 
-function speculationHeatColumn(sourceKey, block) {
-  const current = block?.current || {};
-  const ranks = Array.isArray(block?.ranks) ? block.ranks : [];
-  const daily = Array.isArray(block?.daily) ? block.daily : [];
-  const rankText = current.rank != null ? `第 ${current.rank} 名` : "未上榜/无";
-  const historyNote = current.history_available
-    ? "近十日排名"
-    : "暂仅今日（历史待日采）";
-  const rankRows = ranks.length
-    ? ranks
-        .slice()
-        .reverse()
-        .map((row) => `<div class="speculation-heat-row">
-          <time>${escapeHtml(row.date || "")}</time>
-          <strong>${row.rank != null ? escapeHtml(String(row.rank)) : "—"}</strong>
-        </div>`)
-        .join("")
-    : `<p class="muted speculation-heat-empty">${escapeHtml(
-        current.title || (sourceKey === "eastmoney" ? "暂无排名历史" : historyNote)
-      )}</p>`;
-  const dailyRows = daily
-    .slice()
-    .reverse()
-    .map((row) => `<div class="speculation-heat-row">
-      <time>${escapeHtml(row.date || "")}</time>
-      <span>帖 ${escapeHtml(String(row.post_count ?? 0))} · 回 ${escapeHtml(String(row.reply_count ?? 0))} · 合计 ${escapeHtml(String(row.comment_total ?? 0))}</span>
-    </div>`)
+function specHeatSpark(values, color) {
+  const w = 132;
+  const h = 32;
+  const vals = values.map((v) => (v == null || !isFinite(v) ? null : v));
+  const nums = vals.filter((v) => v != null);
+  if (nums.length < 2) {
+    return `<svg viewBox="0 0 ${w} ${h}" class="spec-heat-spark" preserveAspectRatio="none" aria-hidden="true"></svg>`;
+  }
+  const max = Math.max(...nums);
+  const min = Math.min(...nums, 0);
+  const span = max - min || 1;
+  const n = vals.length;
+  const pts = vals
+    .map((v, i) => {
+      const x = n <= 1 ? 0 : (i / (n - 1)) * w;
+      const vv = v == null ? min : v;
+      const y = h - ((vv - min) / span) * (h - 4) - 2;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+  return `<svg viewBox="0 0 ${w} ${h}" class="spec-heat-spark" preserveAspectRatio="none" aria-hidden="true">
+    <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"></polyline>
+  </svg>`;
+}
+
+function specHeatShortDate(d) {
+  const s = String(d || "");
+  return s.length >= 10 ? s.slice(5) : s;
+}
+
+function specHeatArea(values, color) {
+  const w = 300, h = 72;
+  const nums = values.filter((v) => v != null && isFinite(v));
+  if (nums.length < 2) {
+    return `<div class="spec-heat-mini-empty muted">数据不足</div>`;
+  }
+  const max = Math.max(...nums);
+  const min = Math.min(...nums, 0);
+  const span = max - min || 1;
+  const n = values.length;
+  const pts = values.map((v, i) => {
+    const x = n <= 1 ? 0 : (i / (n - 1)) * w;
+    const vv = v == null ? min : v;
+    const y = h - 3 - ((vv - min) / span) * (h - 8);
+    return [x, y];
+  });
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const line = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+  const area = `M${first[0].toFixed(1)},${h} ` + pts.map((p) => `L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ") + ` L${last[0].toFixed(1)},${h} Z`;
+  return `<svg viewBox="0 0 ${w} ${h}" class="spec-heat-area" preserveAspectRatio="none" aria-hidden="true">
+    <path d="${area}" fill="${color}" opacity="0.14"></path>
+    <path d="${line}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"></path>
+  </svg>`;
+}
+
+function specHeatBars(entries, color) {
+  const items = (entries || []).filter((e) => e && e.value != null && isFinite(e.value));
+  if (!items.length) {
+    return `<div class="spec-heat-mini-empty muted">暂无数据</div>`;
+  }
+  const n = items.length;
+  const W = 520, H = 200;
+  const padL = 8, padR = 8, padT = 24, padB = 46;
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const max = Math.max(...items.map((e) => e.value), 1);
+  const slot = innerW / n;
+  const bw = Math.max(2, slot * 0.62);
+  const dense = n > 12;
+  const baseY = padT + innerH;
+  let bars = "", vals = "", dates = "";
+  items.forEach((e, i) => {
+    const cx = padL + (i + 0.5) * slot;
+    const bh = Math.max(1, (e.value / max) * innerH);
+    const y = baseY - bh;
+    bars += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" fill="${color}" opacity="0.62" rx="1.5"></rect>`;
+    vals += `<text x="${cx.toFixed(1)}" y="${(y - 3).toFixed(1)}" class="spec-heat-bar-val" font-size="${dense ? 8 : 10}" text-anchor="middle">${escapeHtml(String(e.value))}</text>`;
+    const ly = baseY + 12;
+    dates += `<text x="${cx.toFixed(1)}" y="${ly.toFixed(1)}" class="spec-heat-bar-date" font-size="${dense ? 8 : 9}" text-anchor="end" transform="rotate(-55 ${cx.toFixed(1)} ${ly.toFixed(1)})">${escapeHtml(specHeatShortDate(e.date))}</text>`;
+  });
+  const baseline = `<line x1="${padL}" y1="${baseY.toFixed(1)}" x2="${W - padR}" y2="${baseY.toFixed(1)}" class="spec-heat-grid-line"></line>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="spec-heat-bars" aria-hidden="true">${baseline}${bars}${vals}${dates}</svg>`;
+}
+
+function specHeatCompact(v) {
+  const n = Number(v);
+  if (!isFinite(n)) return "";
+  if (Math.abs(n) >= 10000) return (n / 10000).toFixed(1) + "万";
+  if (Math.abs(n) >= 1000) return (n / 1000).toFixed(1) + "k";
+  return String(Math.round(n));
+}
+
+function specHeatLineChart(opts) {
+  const allSeries = opts.series || [];
+  const datesSet = new Set();
+  const vals = [];
+  allSeries.forEach((s) =>
+    (s.points || []).forEach((p) => {
+      if (p.value != null && isFinite(p.value)) {
+        datesSet.add(p.date);
+        vals.push(p.value);
+      }
+    })
+  );
+  const title = opts.title || "";
+  const dates = Array.from(datesSet).sort();
+  if (!dates.length || !vals.length) {
+    return `<div class="spec-heat-chart"><div class="spec-heat-chart-head"><strong>${escapeHtml(title)}</strong></div><div class="spec-heat-chart-empty muted">暂无数据</div></div>`;
+  }
+  const W = opts.width || 640;
+  const H = opts.height || 240;
+  const padL = 46, padR = 14, padT = 16, padB = 28;
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const idx = new Map(dates.map((d, i) => [d, i]));
+  const nX = dates.length;
+  let yMin = Math.min(...vals), yMax = Math.max(...vals);
+  if (yMin === yMax) { yMin -= 1; yMax += 1; }
+  const padY = (yMax - yMin) * 0.12;
+  yMin -= padY; yMax += padY;
+  if (yMin < 0) yMin = 0;
+  const invertY = !!opts.invertY;
+  const xOf = (i) => padL + (nX <= 1 ? innerW / 2 : (i / (nX - 1)) * innerW);
+  const yOf = (v) => padT + (invertY ? 1 - (v - yMin) / (yMax - yMin) : (v - yMin) / (yMax - yMin)) * innerH;
+
+  let grid = "";
+  const ticks = 4;
+  for (let k = 0; k <= ticks; k++) {
+    const frac = k / ticks;
+    const y = padT + frac * innerH;
+    const val = yMin + (invertY ? 1 - frac : frac) * (yMax - yMin);
+    const lbl = opts.kind === "rank" ? String(Math.round(val)) : specHeatCompact(val);
+    grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" class="spec-heat-grid-line"></line>`;
+    grid += `<text x="${padL - 6}" y="${(y + 3).toFixed(1)}" class="spec-heat-axis-y" text-anchor="end">${escapeHtml(lbl)}</text>`;
+  }
+  let xlab = "";
+  const fracs = [0, 0.25, 0.5, 0.75, 1];
+  const labelIdx = Array.from(new Set(fracs.map((f) => Math.round(f * (nX - 1)))));
+  labelIdx.forEach((i) => {
+    const anchor = i === 0 ? "start" : i === nX - 1 ? "end" : "middle";
+    xlab += `<text x="${xOf(i).toFixed(1)}" y="${H - 8}" class="spec-heat-axis-x" text-anchor="${anchor}">${escapeHtml(specHeatShortDate(dates[i]))}</text>`;
+  });
+
+  let paths = "";
+  allSeries.forEach((s) => {
+    const pts = (s.points || [])
+      .filter((p) => p.value != null && isFinite(p.value) && idx.has(p.date))
+      .map((p) => ({ x: xOf(idx.get(p.date)), y: yOf(p.value), date: p.date, value: p.value }));
+    if (!pts.length) return;
+    // 连接所有可用点（周末等小缺口直接连起来，避免碎成一段段）
+    if (pts.length === 1) {
+      paths += `<circle cx="${pts[0].x.toFixed(1)}" cy="${pts[0].y.toFixed(1)}" r="2.6" fill="${s.color}"></circle>`;
+    } else {
+      const d = pts.map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
+      paths += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"></path>`;
+    }
+    pts.forEach((pt) => {
+      const tip = opts.kind === "rank" ? `第 ${pt.value} 名` : `${pt.value} 条`;
+      paths += `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="2.2" fill="${s.color}"><title>${escapeHtml(s.label + " " + pt.date + "：" + tip)}</title></circle>`;
+    });
+  });
+
+  const legend = allSeries
+    .filter((s) => (s.points || []).some((p) => p.value != null))
+    .map((s) => `<span class="spec-heat-legend-item"><i style="background:${s.color}"></i>${escapeHtml(s.label)}</span>`)
     .join("");
-  return `<section class="speculation-heat-col" data-source="${escapeHtml(sourceKey)}">
-    <header class="speculation-heat-head">
-      <h4>${escapeHtml(block?.label || sourceKey)}</h4>
-      <p class="muted">${escapeHtml(rankText)} · ${escapeHtml(historyNote)}</p>
-    </header>
-    <div class="speculation-heat-block">
-      <h5>热度排名</h5>
-      <div class="speculation-heat-list">${rankRows}</div>
-    </div>
-    <div class="speculation-heat-block">
-      <h5>每日评论（帖+回复）</h5>
-      <div class="speculation-heat-list">${dailyRows || '<p class="muted">暂无</p>'}</div>
-    </div>
-  </section>`;
+  return `<div class="spec-heat-chart">
+    <div class="spec-heat-chart-head"><strong>${escapeHtml(title)}</strong><div class="spec-heat-legend">${legend}</div></div>
+    <svg viewBox="0 0 ${W} ${H}" class="spec-heat-chart-svg" preserveAspectRatio="xMidYMid meet">${grid}${xlab}${paths}</svg>
+  </div>`;
+}
+
+function speculationHeatTable(heat) {
+  const sources = [
+    { key: "eastmoney", label: "东方财富", color: "#e0a83c" },
+    { key: "tonghuashun", label: "同花顺", color: "#e2554e" },
+  ];
+  const dateSet = new Set();
+  const prepared = sources.map((s) => {
+    const block = heat?.[s.key] || {};
+    const rankMap = {};
+    const cmtMap = {};
+    (Array.isArray(block.ranks) ? block.ranks : []).forEach((r) => {
+      if (r && r.date) {
+        rankMap[r.date] = r.rank;
+        dateSet.add(r.date);
+      }
+    });
+    (Array.isArray(block.daily) ? block.daily : []).forEach((d) => {
+      if (!d || !d.date) return;
+      const real = d.real === true;
+      const total = d.comment_total;
+      // 真实数据(even 0) 或 有评论才计入；否则留空显示 “—”
+      if (total != null && (real || total > 0)) cmtMap[d.date] = total;
+      dateSet.add(d.date);
+    });
+    return Object.assign({}, s, { rankMap, cmtMap, current: block.current || {} });
+  });
+  const datesDesc = Array.from(dateSet).sort().reverse();
+  if (!datesDesc.length) {
+    return `<p class="muted speculation-empty" style="padding:12px">暂无社区热度数据</p>`;
+  }
+  const datesAsc = datesDesc.slice().reverse();
+
+  const cards = prepared
+    .map((s) => {
+      const entries = datesAsc
+        .filter((d) => s.cmtMap[d] != null)
+        .map((d) => ({ date: d, value: s.cmtMap[d] }));
+      const sum = entries.reduce((a, e) => a + e.value, 0);
+      const chartInner = entries.length
+        ? `<canvas></canvas><div class="spec-heat-trend-tip" hidden></div>`
+        : `<div class="spec-heat-mini-empty muted">暂无数据</div>`;
+      return `<div class="spec-heat-card" data-source="${escapeHtml(s.key)}">
+        <div class="spec-heat-card-head"><strong>${escapeHtml(s.label)}</strong></div>
+        <div class="spec-heat-card-chart">${chartInner}</div>
+        <div class="spec-heat-card-foot"><span>近月评论</span><strong>${escapeHtml(String(sum))}</strong></div>
+      </div>`;
+    })
+    .join("");
+
+  return `<div class="spec-heat-heatrow" data-heat-trend></div><div class="spec-heat-cards">${cards}</div>`;
+}
+
+function specHeatTrendCtx(st) {
+  const { canvas, wrap } = st;
+  if (!canvas || !wrap) return null;
+  const dpr = window.devicePixelRatio || 1;
+  const cssW = Math.max(160, wrap.clientWidth || 460);
+  const cssH = Math.max(120, Math.round(cssW * (200 / 520)));
+  wrap.style.height = `${cssH}px`;
+  canvas.style.width = "100%";
+  canvas.style.height = `${cssH}px`;
+  canvas.width = Math.floor(cssW * dpr);
+  canvas.height = Math.floor(cssH * dpr);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, cssW, cssH);
+  return { ctx, cssW, cssH };
+}
+
+function drawSpecHeatTrend(st) {
+  const pack = specHeatTrendCtx(st);
+  if (!pack) return;
+  const { ctx, cssW, cssH } = pack;
+  const muted = cssVar("--muted", "#8494a8");
+  const pad = { l: 42, r: 12, t: 16, b: 22 };
+  const W = cssW - pad.l - pad.r;
+  const H = cssH - pad.t - pad.b;
+  const total = st.dates.length;
+  const count = Math.max(6, Math.min(total, Math.round(st.view.count) || total));
+  const start = Math.max(0, Math.min(total - count, Math.round(st.view.start) || 0));
+  st.view = { start, count };
+  const visDates = st.dates.slice(start, start + count);
+  const visVals = st.values.slice(start, start + count);
+  const nums = visVals.filter((v) => v != null);
+  if (!nums.length) {
+    ctx.fillStyle = muted;
+    ctx.font = "12px sans-serif";
+    ctx.fillText("暂无数据", pad.l + 8, pad.t + 20);
+    st._geom = { pad, W, n: 0, start, slot: 0 };
+    return;
+  }
+  let lo = Math.min(...nums);
+  let hi = Math.max(...nums);
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const span = hi - lo || 1;
+  lo -= span * 0.1;
+  hi += span * 0.1;
+  const n = visDates.length;
+  const slot = W / Math.max(1, n);
+  const bw = Math.max(2, Math.min(slot * 0.64, 42));
+  const baseY = pad.t + H;
+  const xCenter = (i) => pad.l + slot * (i + 0.5);
+  // rank: 名次越小=越热=柱子越高；count: 数值越大=越多=柱子越高
+  const higherIsMore = !!st.higherIsMore;
+  const yOf = (v) => pad.t + (higherIsMore ? (hi - v) / (hi - lo) : (v - lo) / (hi - lo)) * H;
+
+  ctx.strokeStyle = "rgba(42,212,184,0.08)";
+  ctx.lineWidth = 1;
+  ctx.fillStyle = muted;
+  ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (let g = 0; g <= 4; g += 1) {
+    const y = pad.t + (H * g) / 4;
+    const val = higherIsMore ? hi - ((hi - lo) * g) / 4 : lo + ((hi - lo) * g) / 4;
+    ctx.beginPath();
+    ctx.moveTo(pad.l, y);
+    ctx.lineTo(pad.l + W, y);
+    ctx.stroke();
+    ctx.fillText(String(Math.round(val)), pad.l - 6, y);
+  }
+
+  const barPath = (x, y, w, h, r) => {
+    const rr = Math.max(0, Math.min(r, w / 2, h));
+    ctx.beginPath();
+    if (typeof ctx.roundRect === "function") ctx.roundRect(x, y, w, h, rr);
+    else ctx.rect(x, y, w, h);
+  };
+
+  const showVal = slot >= 26;
+  visVals.forEach((v, i) => {
+    if (v == null) return;
+    const cx = xCenter(i);
+    const top = yOf(v);
+    const h = Math.max(1, baseY - top);
+    const active = i === st.hover;
+    ctx.save();
+    ctx.globalAlpha = active ? 1 : 0.62;
+    ctx.fillStyle = st.color;
+    barPath(cx - bw / 2, top, bw, h, 2.5);
+    ctx.fill();
+    ctx.restore();
+    if (active) {
+      ctx.strokeStyle = "rgba(255,255,255,0.85)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cx - bw / 2 + 0.5, top + 0.5, Math.max(0, bw - 1), Math.max(0, h - 1));
+    }
+    if (showVal) {
+      ctx.fillStyle = muted;
+      ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(String(v), cx, top - 2);
+    }
+  });
+
+  ctx.fillStyle = muted;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  const labelN = Math.min(n, 6);
+  const stepL = Math.max(1, Math.floor((n - 1) / Math.max(1, labelN - 1)));
+  let lastLabelX = -1e9;
+  for (let i = 0; i < n; i += stepL) {
+    const x = xCenter(i);
+    ctx.fillText(String(visDates[i]).slice(5), x, pad.t + H + 5);
+    lastLabelX = x;
+  }
+  if (n - 1 >= 0 && xCenter(n - 1) - lastLabelX > 26) {
+    ctx.fillText(String(visDates[n - 1]).slice(5), xCenter(n - 1), pad.t + H + 5);
+  }
+
+  st._geom = { pad, W, n, start, slot };
+}
+
+function specHeatTrendShowTip(st, cssX) {
+  const tip = st.tip;
+  if (!tip) return;
+  const gi = st.view.start + st.hover;
+  const date = st.dates[gi];
+  const val = st.values[gi];
+  if (date == null || val == null) { tip.hidden = true; return; }
+  const valHtml = st.tipText
+    ? escapeHtml(st.tipText(val))
+    : `第 <b>${escapeHtml(String(val))}</b> 名`;
+  tip.innerHTML = `<div class="spec-heat-trend-tip-d">${escapeHtml(String(date))}</div><div class="spec-heat-trend-tip-v">${valHtml}</div>`;
+  tip.hidden = false;
+  const wrapW = st.wrap.clientWidth || 400;
+  const left = Math.max(4, Math.min(wrapW - tip.offsetWidth - 6, cssX + 10));
+  tip.style.left = `${left}px`;
+  tip.style.top = "6px";
+}
+
+function bindSpecHeatTrend(st) {
+  const { canvas, wrap } = st;
+  if (!canvas || canvas.dataset.bound === "1") return;
+  canvas.dataset.bound = "1";
+  canvas.addEventListener("wheel", (evt) => {
+    evt.preventDefault();
+    const total = st.dates.length;
+    if (total < 2) return;
+    const rect = canvas.getBoundingClientRect();
+    const g = st._geom;
+    const frac = g && g.W ? Math.max(0, Math.min(1, (evt.clientX - rect.left - g.pad.l) / g.W)) : 1;
+    const anchor = st.view.start + frac * st.view.count;
+    const factor = evt.deltaY > 0 ? 1.25 : 0.8;
+    let count = Math.round(st.view.count * factor);
+    count = Math.max(6, Math.min(total, count));
+    st.view.count = count;
+    st.view.start = Math.max(0, Math.min(total - count, Math.round(anchor - frac * count)));
+    drawSpecHeatTrend(st);
+  }, { passive: false });
+
+  let dragX = null;
+  let dragStart = 0;
+  canvas.addEventListener("pointerdown", (evt) => {
+    dragX = evt.clientX;
+    dragStart = st.view.start;
+    try { canvas.setPointerCapture(evt.pointerId); } catch { /* ignore */ }
+  });
+  canvas.addEventListener("pointermove", (evt) => {
+    const g = st._geom;
+    if (!g || !g.n) return;
+    if (dragX != null) {
+      const perSlot = g.slot || g.W / Math.max(1, g.n - 1);
+      st.view.start = Math.max(0, Math.min(st.dates.length - st.view.count, dragStart - Math.round((evt.clientX - dragX) / perSlot)));
+      drawSpecHeatTrend(st);
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const x = evt.clientX - rect.left - g.pad.l;
+    const i = g.slot ? Math.floor(x / g.slot) : Math.round((x / g.W) * (g.n - 1));
+    st.hover = Math.max(0, Math.min(g.n - 1, i));
+    drawSpecHeatTrend(st);
+    specHeatTrendShowTip(st, evt.clientX - rect.left);
+  });
+  const endDrag = () => { dragX = null; };
+  canvas.addEventListener("pointerup", endDrag);
+  canvas.addEventListener("pointercancel", endDrag);
+  canvas.addEventListener("pointerleave", () => {
+    dragX = null;
+    st.hover = -1;
+    if (st.tip) st.tip.hidden = true;
+    drawSpecHeatTrend(st);
+  });
+  if (typeof ResizeObserver !== "undefined" && wrap) {
+    const ro = new ResizeObserver(() => drawSpecHeatTrend(st));
+    ro.observe(wrap);
+    st._ro = ro;
+  }
+}
+
+function mountSpecHeatTrend(heat) {
+  const ui = speculationEls();
+  if (!ui.body) return;
+  const row = ui.body.querySelector(".spec-heat-heatrow[data-heat-trend]");
+  if (!row) return;
+  const sources = [
+    { key: "eastmoney", label: "东方财富", color: "#e0a83c" },
+    { key: "tonghuashun", label: "同花顺", color: "#e2554e" },
+  ];
+  const cards = [];
+  sources.forEach((s) => {
+    const block = heat?.[s.key] || {};
+    const ranks = Array.isArray(block.ranks) ? block.ranks : [];
+    const map = new Map();
+    ranks.forEach((r) => {
+      if (r && r.date && r.rank != null) map.set(r.date, r.rank);
+    });
+    if (!map.size) return;
+    const dates = Array.from(map.keys()).sort();
+    cards.push({ ...s, dates, values: dates.map((d) => map.get(d)) });
+  });
+  if (!cards.length) {
+    row.style.display = "none";
+    row.innerHTML = "";
+    return;
+  }
+  row.style.display = "";
+  row.innerHTML = cards
+    .map(
+      (c) => `<div class="spec-heat-trend" data-trend-key="${escapeHtml(c.key)}">
+        <div class="spec-heat-trend-head"><strong>${escapeHtml(c.label)} · 热度走势</strong><span class="spec-heat-trend-hint muted">滚轮缩放 · 拖动平移</span></div>
+        <div class="spec-heat-trend-wrap"><canvas></canvas><div class="spec-heat-trend-tip" hidden></div></div>
+      </div>`
+    )
+    .join("");
+  cards.forEach((c, i) => {
+    const cell = row.children[i];
+    if (!cell) return;
+    const canvas = cell.querySelector("canvas");
+    const wrap = cell.querySelector(".spec-heat-trend-wrap");
+    const tip = cell.querySelector(".spec-heat-trend-tip");
+    const n = c.dates.length;
+    const count = Math.min(n, 30);
+    const state = {
+      dates: c.dates,
+      values: c.values,
+      color: c.color,
+      label: c.label,
+      view: { start: Math.max(0, n - count), count },
+      canvas,
+      wrap,
+      tip,
+      hover: -1,
+    };
+    bindSpecHeatTrend(state);
+    drawSpecHeatTrend(state);
+  });
+}
+
+function mountSpecHeatComment(heat) {
+  const ui = speculationEls();
+  if (!ui.body) return;
+  const cards = ui.body.querySelectorAll(".spec-heat-card[data-source]");
+  cards.forEach((card) => {
+    const key = card.getAttribute("data-source");
+    if (key === "xueqiu") return;
+    const canvas = card.querySelector(".spec-heat-card-chart canvas");
+    const wrap = card.querySelector(".spec-heat-card-chart");
+    const tip = card.querySelector(".spec-heat-trend-tip");
+    if (!canvas || !wrap) return;
+    const block = heat?.[key] || {};
+    const map = new Map();
+    (Array.isArray(block.daily) ? block.daily : []).forEach((d) => {
+      if (!d || !d.date) return;
+      const real = d.real === true;
+      const total = d.comment_total;
+      if (total != null && (real || total > 0)) map.set(d.date, total);
+    });
+    if (!map.size) return;
+    const dates = Array.from(map.keys()).sort();
+    const values = dates.map((k) => map.get(k));
+    const color = key === "eastmoney" ? "#e0a83c" : "#e2554e";
+    const n = dates.length;
+    const count = Math.min(n, 30);
+    const state = {
+      dates,
+      values,
+      color,
+      label: key,
+      view: { start: Math.max(0, n - count), count },
+      canvas,
+      wrap,
+      tip,
+      hover: -1,
+      higherIsMore: true,
+      tipText: (v) => `${v} 条`,
+    };
+    bindSpecHeatTrend(state);
+    drawSpecHeatTrend(state);
+  });
+}
+
+function specHeatNote(heat) {
+  let note = heat && heat.note ? String(heat.note) : "东财 + 同花顺人气与评论走势";
+  note = note
+    .replace(/[；;]?\s*雪球[^；;。]*/g, "")
+    .replace(/三源/g, "两源")
+    .replace(/；\s*。$/g, "。")
+    .trim();
+  return note || "东财 + 同花顺人气与评论走势";
 }
 
 function renderSpeculation(data) {
@@ -7049,25 +7606,26 @@ function renderSpeculation(data) {
   const holders = data.holders || {};
   const freeHolders = data.free_holders || {};
   const heat = data.heat || {};
-  const chipRows = [
+  const chipPairs = [
     ["总股本", chip.total_shares_fmt, "总市值", chip.total_market_cap_fmt],
     ["流通股", chip.float_shares_fmt, "流通市值", chip.float_market_cap_fmt],
     ["自由流通股", chip.free_float_shares_fmt, "自由流通市值", chip.free_float_market_cap_fmt],
-  ]
+  ];
+  const chipTiles = chipPairs
     .map(
-      ([a, av, b, bv]) => `<div class="speculation-chip-row">
-        <span>${escapeHtml(a)}</span><strong>${escapeHtml(displayValue(av))}</strong>
-        <span>${escapeHtml(b)}</span><strong>${escapeHtml(displayValue(bv))}</strong>
-      </div>`
+      ([a, av, b, bv]) => `<div class="speculation-metric"><span>${escapeHtml(a)}</span><strong>${escapeHtml(displayValue(av))}</strong></div>
+        <div class="speculation-metric"><span>${escapeHtml(b)}</span><strong>${escapeHtml(displayValue(bv))}</strong></div>`
     )
     .join("");
-  const sitRows = ["long", "mid", "short"]
+  const sitTiles = ["short", "mid", "long"]
     .map((key) => {
       const row = sit[key] || {};
-      return `<div class="speculation-sit-row">
-        <span>${escapeHtml(row.label || key)}（${escapeHtml(row.pct_fmt || "")}）</span>
-        <strong>${escapeHtml(displayValue(row.shares_fmt))}</strong>
-        <strong>${escapeHtml(displayValue(row.market_cap_fmt))}</strong>
+      return `<div class="speculation-sit-tile">
+        <span class="speculation-sit-tile-name">${escapeHtml(row.label || key)}<em>${escapeHtml(row.pct_fmt || "")}</em></span>
+        <div class="speculation-sit-tile-nums">
+          <span>股数 <strong>${escapeHtml(displayValue(row.shares_fmt))}</strong></span>
+          <span>市值 <strong>${escapeHtml(displayValue(row.market_cap_fmt))}</strong></span>
+        </div>
       </div>`;
     })
     .join("");
@@ -7079,11 +7637,8 @@ function renderSpeculation(data) {
         <p class="muted">${escapeHtml(chip.note || "自由流通口径 · 规则阈值")}</p>
       </header>
       <div class="speculation-card-body">
-        <div class="speculation-chip-grid">${chipRows}</div>
-        <div class="speculation-sit-grid">
-          <div class="speculation-sit-head"><span>档位</span><span>股数</span><span>市值</span></div>
-          ${sitRows}
-        </div>
+        <div class="speculation-metric-grid">${chipTiles}</div>
+        <div class="speculation-sit-tiles">${sitTiles}</div>
       </div>
     </section>
 
@@ -7128,19 +7683,17 @@ function renderSpeculation(data) {
     <section class="speculation-section" aria-label="社区热度">
       <header class="speculation-section-head">
         <h3>社区热度</h3>
-        <p class="muted">${escapeHtml(heat.note || "东财十日 + 同花顺/雪球今日")}</p>
+        <p class="muted">${escapeHtml(specHeatNote(heat))}</p>
       </header>
       <div class="speculation-card-body">
-        <div class="speculation-heat-grid">
-          ${speculationHeatColumn("eastmoney", heat.eastmoney)}
-          ${speculationHeatColumn("tonghuashun", heat.tonghuashun)}
-          ${speculationHeatColumn("xueqiu", heat.xueqiu)}
-        </div>
+        ${speculationHeatTable(heat)}
       </div>
     </section>
 
     ${speculationThemeSectionHtml()}`;
   paintSpeculationTheme();
+  mountSpecHeatTrend(heat);
+  mountSpecHeatComment(heat);
 }
 
 function paintSpeculation() {
@@ -7557,21 +8110,24 @@ function paintEmotionPosts() {
       emotionSortLabel(st.sort),
       emotionDaysLabel(st.days),
       st.total && st.total !== st.count ? `${st.count}/${st.total}` : `${st.count || st.items.length}`,
+      st.items.length ? (st.hasMore ? "滚动加载" : "已全部加载") : "",
       st.updatedAt || "-",
     ].filter(Boolean);
-    els.emotionPostsMeta.textContent = st.loading ? "正在查询股吧帖子…" : bits.join(" · ");
+    els.emotionPostsMeta.textContent = st.loading && !st.items.length ? "正在查询股吧帖子…" : bits.join(" · ");
   }
   if (els.emotionPostsHint) {
-    if (st.loading) {
+    if (st.loading && !st.items.length) {
       els.emotionPostsHint.textContent = "正在从东方财富股吧拉取帖子…";
-    } else if (st.error) {
+    } else if (st.error && !st.items.length) {
       els.emotionPostsHint.textContent = st.error;
     } else if (!st.items.length) {
       els.emotionPostsHint.textContent = "暂无匹配帖子，可换分类、排序或拉长区间";
-    } else if (st.total > st.count) {
-      els.emotionPostsHint.textContent = `已显示 ${st.count} / 共 ${st.total} 条`;
+    } else if (st.loadingMore) {
+      els.emotionPostsHint.textContent = "正在加载更多股吧帖子…";
+    } else if (st.hasMore) {
+      els.emotionPostsHint.textContent = `已显示 ${st.count}${st.total && st.total !== st.count ? ` / 共 ${st.total}` : ""} 条，向下滚动自动加载更多；点击标题查看正文与评论`;
     } else {
-      els.emotionPostsHint.textContent = st.withReplies ? "已附带部分帖子评论" : "点击标题查看正文与评论";
+      els.emotionPostsHint.textContent = st.withReplies ? "已附带部分帖子评论" : "已加载全部，点击标题查看正文与评论";
     }
   }
   if (!els.emotionPostsList) return;
@@ -7583,7 +8139,14 @@ function paintEmotionPosts() {
     els.emotionPostsList.innerHTML = `<p class="news-error">${escapeHtml(st.error)}</p>`;
     return;
   }
-  els.emotionPostsList.innerHTML = renderEmotionPostList(st.items, "暂无匹配的股吧帖子");
+  const foot = st.loadingMore
+    ? `<p class="muted em-load-more">正在加载更多…</p>`
+    : st.hasMore
+      ? `<p class="muted em-load-more">滚动加载更多</p>`
+      : st.items.length
+        ? `<p class="muted em-load-more">已加载全部</p>`
+        : "";
+  els.emotionPostsList.innerHTML = `${renderEmotionPostList(st.items, "暂无匹配的股吧帖子")}${foot}`;
   syncEmPostSelection();
 }
 
@@ -7710,47 +8273,80 @@ async function loadEmotionRank() {
   }
 }
 
-async function loadEmotionPosts() {
+async function loadEmotionPosts({ more = false } = {}) {
   if (!code) return;
-  if (isXqEmotion()) return loadXqEmotionPosts();
-  if (isThsEmotion()) return loadThsEmotionPosts();
-  if (emotionState.posts.loading) return;
+  if (isXqEmotion()) return loadXqEmotionPosts({ more });
+  if (isThsEmotion()) return loadThsEmotionPosts({ more });
+  const st = emotionState.posts;
+  if (more) {
+    if (st.loading || st.loadingMore || !st.hasMore) return;
+  } else if (st.loading) {
+    return;
+  }
+  if (!more) {
+    st.maxPages = 1;
+    st.hasMore = true;
+  } else {
+    st.maxPages = Math.min(20, (Number(st.maxPages) || 1) + 1);
+  }
   const query = emotionPostsQueryParams();
-  emotionState.posts.loading = true;
-  emotionState.posts.error = "";
-  emotionState.posts.kind = query.kind;
-  emotionState.posts.sort = query.sort;
-  emotionState.posts.days = query.days;
-  emotionState.posts.withReplies = query.withReplies;
-  if (els.emotionPostsQueryBtn) els.emotionPostsQueryBtn.disabled = true;
+  st.kind = query.kind;
+  st.sort = query.sort;
+  st.days = query.days;
+  st.withReplies = query.withReplies;
+  st.error = "";
+  if (more) st.loadingMore = true;
+  else st.loading = true;
+  if (!more && els.emotionPostsQueryBtn) els.emotionPostsQueryBtn.disabled = true;
   paintEmotionPosts();
+  const prevCount = more ? st.items.length : 0;
+  const prevTop = els.emotionPostsBody?.scrollTop || 0;
   const qs = emotionApiQuery({
     channel: "posts",
     kind: query.kind,
     sort: query.sort,
-    max_pages: "3",
+    max_pages: String(st.maxPages),
     replies: query.withReplies ? "1" : "0",
     days: String(query.days),
   });
   try {
     const json = await api(`/api/stocks/emotion?${qs.toString()}`);
     const data = json.data || {};
-    emotionState.posts.items = Array.isArray(data.items) ? data.items : [];
-    emotionState.posts.count = Number(data.count) || emotionState.posts.items.length;
-    emotionState.posts.total = Number(data.total) || emotionState.posts.count;
-    emotionState.posts.error = data.error || "";
-    emotionState.posts.updatedAt = new Date().toLocaleString("zh-CN", { hour12: false });
-    if (els.emotionPostsBody) els.emotionPostsBody.scrollTop = 0;
+    const items = Array.isArray(data.items) ? data.items : [];
+    st.items = items;
+    st.count = Number(data.count) || items.length;
+    st.total = Number(data.total) || st.count;
+    st.error = data.error || "";
+    st.updatedAt = new Date().toLocaleString("zh-CN", { hour12: false });
+    st.hasMore = items.length > prevCount && st.maxPages < 20;
+    if (els.emotionPostsBody) els.emotionPostsBody.scrollTop = more ? prevTop : 0;
   } catch (err) {
-    emotionState.posts.items = [];
-    emotionState.posts.count = 0;
-    emotionState.posts.total = 0;
-    emotionState.posts.error = err.message || String(err);
+    if (!more) {
+      st.items = [];
+      st.count = 0;
+      st.total = 0;
+    }
+    st.hasMore = false;
+    st.error = err.message || String(err);
   } finally {
-    emotionState.posts.loading = false;
+    st.loading = false;
+    st.loadingMore = false;
     if (els.emotionPostsQueryBtn) els.emotionPostsQueryBtn.disabled = false;
     paintEmotionPosts();
+    if (more && els.emotionPostsBody) els.emotionPostsBody.scrollTop = prevTop;
+    window.requestAnimationFrame(() => maybeLoadEmotionMore());
   }
+}
+
+function maybeLoadEmotionMore() {
+  if (!isEmEmotion()) return;
+  const st = emotionState.posts;
+  const body = els.emotionPostsBody;
+  if (!body || st.loading || st.loadingMore || !st.hasMore || !st.items.length) return;
+  if (!body.clientHeight) return;
+  const remain = body.scrollHeight - body.scrollTop - body.clientHeight;
+  if (remain > 160) return;
+  loadEmotionPosts({ more: true });
 }
 
 async function loadEmotionSearch() {
@@ -10059,12 +10655,24 @@ function syncEmPostSelection() {
   });
 }
 
+function findEmotionPostItem(pid) {
+  const id = String(pid || "").trim();
+  if (!id) return null;
+  for (const pool of [emotionState.posts.items, emotionState.search.items]) {
+    if (!Array.isArray(pool)) continue;
+    const hit = pool.find((row) => String(row.post_id || row.article_id || "").trim() === id);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function paintEmotionDetail() {
   if (isXqEmotion()) return paintXqEmotionDetail();
   if (isThsEmotion()) return paintThsEmotionDetail();
   if (!isEmEmotion()) return;
   const st = emotionState.detail;
   const pack = st.pack || {};
+  const fallback = findEmotionPostItem(st.postId);
   if (!els.emotionDetail) return;
   const empty = !st.postId && !st.loading;
   els.emotionDetail.classList.toggle("is-empty", empty);
@@ -10081,20 +10689,22 @@ function paintEmotionDetail() {
     return;
   }
   if (els.emotionDetailTitle) {
-    els.emotionDetailTitle.textContent = pack.title || "帖子详情";
+    const packTitle = String(pack.title || "").trim();
+    const usableTitle = packTitle && packTitle !== "数据核实" ? packTitle : "";
+    els.emotionDetailTitle.textContent = usableTitle || fallback?.title || "帖子详情";
   }
   if (els.emotionDetailMeta) {
     const bits = [
-      pack.published_at || "",
-      pack.author || pack.media_name || "",
-      pack.comment_count ? `评 ${pack.comment_count}` : "",
-      pack.like_count ? `赞 ${pack.like_count}` : "",
-      pack.ip || "",
+      pack.published_at || fallback?.published_at || "",
+      pack.author || pack.media_name || fallback?.author || fallback?.media_name || "",
+      (pack.comment_count || fallback?.comment_count) ? `评 ${pack.comment_count || fallback.comment_count}` : "",
+      (pack.like_count || fallback?.like_count) ? `赞 ${pack.like_count || fallback.like_count}` : "",
+      pack.ip || fallback?.ip || "",
     ].filter(Boolean);
     els.emotionDetailMeta.textContent = bits.join(" · ");
   }
   if (els.emotionDetailLink) {
-    const url = String(pack.url || "").trim();
+    const url = String(pack.url || fallback?.url || "").trim();
     if (url) {
       els.emotionDetailLink.href = url;
       els.emotionDetailLink.hidden = false;
@@ -10108,10 +10718,17 @@ function paintEmotionDetail() {
     } else if (st.error) {
       els.emotionDetailContent.innerHTML = `<p class="news-error">${escapeHtml(st.error)}</p>`;
     } else {
-      const text = String(pack.content || pack.summary || "").trim();
-      els.emotionDetailContent.innerHTML = text
-        ? `<div class="emotion-detail-text">${escapeHtml(text).replaceAll("\n", "<br>")}</div>`
-        : `<p class="muted">暂无正文</p>`;
+      const fullText = String(pack.content || "").trim();
+      const text = String(fullText || pack.summary || fallback?.content || fallback?.summary || "").trim();
+      if (!text) {
+        els.emotionDetailContent.innerHTML = `<p class="muted">暂无正文</p>`;
+      } else if (fullText) {
+        els.emotionDetailContent.innerHTML = `<div class="emotion-detail-text">${escapeHtml(text).replaceAll("\n", "<br>")}</div>`;
+      } else {
+        els.emotionDetailContent.innerHTML =
+          `<div class="emotion-detail-text">${escapeHtml(text).replaceAll("\n", "<br>")}</div>` +
+          `<p class="muted emotion-detail-note">东方财富详情正文受验证码/签名限制无法直取，此处显示的是列表摘要预览，完整正文请点右上角「打开原文」。</p>`;
+      }
     }
   }
   const replies = Array.isArray(pack.replies) ? pack.replies : [];
@@ -10368,6 +10985,7 @@ function setupEmotionBox() {
     () => {
       if (isThsEmotion()) maybeLoadThsEmotionMore();
       if (isXqEmotion()) maybeLoadXqEmotionMore();
+      if (isEmEmotion()) maybeLoadEmotionMore();
     },
     { passive: true }
   );
@@ -11448,6 +12066,17 @@ function syncXqPostSelection() {
   });
 }
 
+function findXqPostItem(postId) {
+  const pid = String(postId || "").trim();
+  if (!pid) return null;
+  for (const pool of [xqEmotionState.posts.items, xqEmotionState.search.items]) {
+    if (!Array.isArray(pool)) continue;
+    const hit = pool.find((row) => String(row.post_id || row.article_id || "").trim() === pid);
+    if (hit) return hit;
+  }
+  return null;
+}
+
 function paintXqEmotionDetail() {
   if (!isXqEmotion()) return;
   const st = xqEmotionState.detail;
@@ -11523,6 +12152,8 @@ function paintXqEmotionDetail() {
 async function openXqEmotionDetail(postId) {
   const pid = String(postId || "").trim();
   if (!pid || !code) return;
+  const srcItem = findXqPostItem(pid);
+  const ref = (srcItem && String(srcItem.url || "").trim()) || pid;
   xqEmotionState.detail.loading = true;
   xqEmotionState.detail.postId = pid;
   xqEmotionState.detail.pack = null;
@@ -11531,7 +12162,7 @@ async function openXqEmotionDetail(postId) {
   paintXqEmotionDetail();
   const qs = emotionApiQuery({
     channel: "article",
-    post_id: pid,
+    post_id: ref,
     replies: "1",
     max_pages: "5",
   });
@@ -13211,6 +13842,213 @@ function setupNewsFolding() {
   syncNewsGroupUi();
 }
 
+/* ---------- 融资分红（其他 · 融资分红） ---------- */
+
+function fmtMoneyYi(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "-";
+  const abs = Math.abs(n);
+  const sign = n < 0 ? "-" : "";
+  if (abs >= 1e8) return `${sign}${(abs / 1e8).toFixed(2).replace(/\.?0+$/, "")}亿`;
+  if (abs >= 1e4) return `${sign}${(abs / 1e4).toFixed(2).replace(/\.?0+$/, "")}万`;
+  return `${sign}${abs.toFixed(0)}`;
+}
+
+function financingCard(label, value, sub, tone) {
+  const toneCls = tone === "up" ? " is-up" : tone === "down" ? " is-down" : "";
+  return `<div class="financing-card">
+    <span class="financing-card-label">${escapeHtml(label)}</span>
+    <span class="financing-card-value${toneCls}">${escapeHtml(value)}</span>
+    ${sub ? `<span class="financing-card-sub">${escapeHtml(sub)}</span>` : ""}
+  </div>`;
+}
+
+function paintFinancingSummary(fin) {
+  if (!els.financingSummary) return;
+  if (!fin) {
+    if (financingState.loading) {
+      const skel = Array.from({ length: 8 }, () => financingCard("—", "—", "—")).join("");
+      els.financingSummary.innerHTML = skel;
+    } else {
+      els.financingSummary.innerHTML = `<p class="muted">暂无融资数据</p>`;
+    }
+    return;
+  }
+  const s = fin.summary || {};
+  const ipo = fin.ipo || {};
+  const ipoSub = ipo.listing_date
+    ? `${ipo.listing_date} 上市${ipo.issue_price != null ? " · 发行价 " + Number(ipo.issue_price).toFixed(2) : ""}`
+    : "首发上市";
+  const net = s.net_from_market;
+  const netNum = Number(net);
+  // 净融资负值才健康（净回馈股东）：负=红色(好/偏多)，正=净从市场拿钱=绿色(偏负面)
+  const netTone =
+    net == null || !Number.isFinite(netNum) ? "" : netNum < 0 ? "up" : netNum > 0 ? "down" : "";
+  const cards = [
+    financingCard("股权融资合计(含IPO)", fmtMoneyYi(s.total_raise), "IPO + 增发 + 配股"),
+    financingCard("首发(IPO)募资", fmtMoneyYi(s.ipo_net_raise), ipoSub),
+    financingCard("增发+配股合计", fmtMoneyYi(s.stock_raise_total), `增发 ${s.seo_count || 0} 次 · 配股 ${s.rights_count || 0} 次`),
+    financingCard("增发净募资", fmtMoneyYi(s.seo_total), `${s.seo_count || 0} 次`),
+    financingCard("配股募资", fmtMoneyYi(s.rights_total), `${s.rights_count || 0} 次`),
+    financingCard("吸收投资(现金流)", fmtMoneyYi(s.cashflow_invest_total), s.cashflow_coverage || "近 15 年年报"),
+    financingCard("累计现金分红", fmtMoneyYi(s.dividend_total), "历年累计派现"),
+    financingCard("净融资", fmtMoneyYi(net), "股权融资合计 − 累计分红（负值=净回馈股东，越多越健康）", netTone),
+  ];
+  els.financingSummary.innerHTML = cards.join("");
+}
+
+function paintFinancingEvents(fin) {
+  if (!els.financingEvents) return;
+  const rows = [];
+  if (fin && fin.ipo && (fin.ipo.net_raise != null || fin.ipo.total_funds != null)) {
+    const ip = fin.ipo;
+    rows.push({
+      type: "首发(IPO)",
+      date: ip.listing_date || ip.issue_date || "",
+      way: ip.way || "首次公开发行",
+      price: ip.issue_price,
+      num: ip.issue_num,
+      funds: ip.net_raise != null ? ip.net_raise : ip.total_funds,
+    });
+  }
+  (fin?.seo || []).forEach((e) =>
+    rows.push({
+      type: "增发",
+      date: e.listing_date || e.notice_date || "",
+      way: e.way || "增发",
+      price: e.issue_price,
+      num: e.issue_num,
+      funds: e.raise_funds,
+    })
+  );
+  (fin?.rights || []).forEach((e) =>
+    rows.push({
+      type: "配股",
+      date: e.notice_date || "",
+      way: e.ratio || "配股",
+      price: e.issue_price,
+      num: e.issue_num,
+      funds: e.raise_funds,
+    })
+  );
+  rows.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  if (els.financingEventsMeta) {
+    els.financingEventsMeta.textContent = rows.length ? `共 ${rows.length} 次 · 自上市以来` : "";
+  }
+  if (!rows.length) {
+    els.financingEvents.innerHTML = `<p class="muted" style="padding:12px">暂无增发 / 配股记录</p>`;
+    return;
+  }
+  const body = rows
+    .map(
+      (r) => `<tr class="is-row">
+        <td>${escapeHtml(r.type)}</td>
+        <td>${escapeHtml(displayValue(r.date))}</td>
+        <td>${escapeHtml(displayValue(r.way))}</td>
+        <td class="num">${escapeHtml(r.price == null ? "-" : Number(r.price).toFixed(2))}</td>
+        <td class="num">${escapeHtml(fmtVol(r.num))}</td>
+        <td class="num">${escapeHtml(fmtMoneyYi(r.funds))}</td>
+      </tr>`
+    )
+    .join("");
+  els.financingEvents.innerHTML = `<table class="market-table">
+    <thead><tr><th>类型</th><th>日期</th><th>方式/比例</th><th class="num">发行价</th><th class="num">发行股数</th><th class="num">募资额</th></tr></thead>
+    <tbody>${body}</tbody>
+  </table>`;
+}
+
+function paintFinancingDividends(div) {
+  if (!els.financingDividends) return;
+  const items = Array.isArray(div?.detail) ? div.detail : [];
+  if (els.financingDividendsMeta) {
+    els.financingDividendsMeta.textContent = items.length ? `共 ${items.length} 期` : "";
+  }
+  if (!items.length) {
+    els.financingDividends.innerHTML = `<p class="muted" style="padding:12px">暂无分红记录</p>`;
+    return;
+  }
+  const body = items
+    .slice(0, 60)
+    .map(
+      (it) => `<tr class="is-row">
+        <td>${escapeHtml(displayValue(it.report_date))}</td>
+        <td>${escapeHtml(displayValue(it.progress))}</td>
+        <td>${escapeHtml(displayValue(it.plan))}</td>
+        <td class="num">${escapeHtml(it.pretax_bonus_per10 == null ? "-" : Number(it.pretax_bonus_per10).toFixed(2))}</td>
+        <td class="num">${escapeHtml(fmtMoneyYi(it.cash_total))}</td>
+        <td>${escapeHtml(displayValue(it.ex_dividend_date))}</td>
+      </tr>`
+    )
+    .join("");
+  els.financingDividends.innerHTML = `<table class="market-table">
+    <thead><tr><th>报告期</th><th>进度</th><th>分红方案</th><th class="num">每10股派息(元)</th><th class="num">现金分红总额</th><th>除权除息日</th></tr></thead>
+    <tbody>${body}</tbody>
+  </table>`;
+}
+
+function paintFinancing() {
+  const fin = financingState.financing;
+  if (els.financingMeta) {
+    const bits = [];
+    if (fin && fin.name) bits.push(fin.name);
+    if (fin && fin.summary && fin.summary.cashflow_coverage) bits.push(fin.summary.cashflow_coverage);
+    els.financingMeta.textContent = financingState.loading
+      ? "正在加载…"
+      : bits.join(" · ") || "融资与分红";
+  }
+  if (els.financingError) {
+    els.financingError.textContent = financingState.error || "";
+    els.financingError.classList.toggle("hidden", !financingState.error);
+  }
+  if (financingState.loading && !fin) {
+    if (els.financingSummary) els.financingSummary.innerHTML = `<p class="muted">正在加载融资与分红…</p>`;
+    return;
+  }
+  paintFinancingSummary(fin);
+  paintFinancingEvents(fin);
+  paintFinancingDividends(financingState.dividend);
+  if (els.financingNote) els.financingNote.textContent = (fin && fin.note) || "";
+}
+
+async function loadFinancing({ refresh = false } = {}) {
+  if (!code || financingState.loading) return;
+  financingState.loading = true;
+  financingState.error = "";
+  paintFinancing();
+  try {
+    const fqs = new URLSearchParams({ code });
+    if (refresh) fqs.set("refresh", "1");
+    const dqs = new URLSearchParams({ code, scope: "all" });
+    if (refresh) dqs.set("refresh", "1");
+    const [finRes, divRes] = await Promise.allSettled([
+      api(`/api/stocks/financing?${fqs.toString()}`),
+      api(`/api/stocks/dividend?${dqs.toString()}`),
+    ]);
+    if (finRes.status === "fulfilled") {
+      financingState.financing = finRes.value.data || null;
+    } else {
+      throw finRes.reason;
+    }
+    if (divRes.status === "fulfilled") {
+      financingState.dividend = divRes.value.data || null;
+    }
+  } catch (err) {
+    financingState.error = (err && err.message) || String(err);
+  } finally {
+    financingState.loading = false;
+    paintFinancing();
+  }
+}
+
+function setupFinancingBox() {
+  if (els.financingRefreshBtn && els.financingRefreshBtn.dataset.bound !== "1") {
+    els.financingRefreshBtn.dataset.bound = "1";
+    els.financingRefreshBtn.addEventListener("click", () =>
+      loadFinancing({ refresh: true })
+    );
+  }
+}
+
 function setupOthersSubTabs() {
   if (!els.othersSourceBar || els.othersSourceBar.dataset.bound === "1") return;
   els.othersSourceBar.dataset.bound = "1";
@@ -13240,6 +14078,15 @@ function setupJudgmentSubTabs() {
   if (specRefresh && specRefresh.dataset.bound !== "1") {
     specRefresh.dataset.bound = "1";
     specRefresh.addEventListener("click", () => loadSpeculation({ refresh: true }));
+  }
+  const bizSwitch = document.getElementById("bizViewSwitch");
+  if (bizSwitch && bizSwitch.dataset.bound !== "1") {
+    bizSwitch.dataset.bound = "1";
+    bizSwitch.addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-biz-view]");
+      if (!btn || !bizSwitch.contains(btn)) return;
+      setJudgmentSubTab(btn.getAttribute("data-biz-view") || "bizprofile");
+    });
   }
   syncJudgmentSubTabUi();
 }
@@ -23267,6 +24114,18 @@ function lcMaTableHtml(r) {
     return `<td data-tone="${tone}">${escapeHtml(text)}</td>`;
   }).join("");
 
+  // 「加速」行：各周期加速度均值仅以方向呈现（正=加速 / 负=减速 / 平=走平）
+  const accelMean = r.accel_mean || {};
+  const accelCells = periods.map((p) => {
+    const raw = accelMean[p];
+    if (raw === null || raw === undefined || !Number.isFinite(Number(raw))) return `<td>—</td>`;
+    const v = Number(raw);
+    const dir = v > 0 ? "加速" : v < 0 ? "减速" : "走平";
+    const arrow = v > 0 ? "↑" : v < 0 ? "↓" : "→";
+    const tone = v > 0 ? "up" : v < 0 ? "down" : "flat";
+    return `<td data-tone="${tone}">${arrow}${dir}</td>`;
+  }).join("");
+
   return `<table class="lc-ma-table">` +
     `<thead><tr><th>均线</th>${headCells}</tr></thead>` +
     `<tbody>` +
@@ -23274,6 +24133,7 @@ function lcMaTableHtml(r) {
     `<tr><th>持续</th>${dayCells}</tr>` +
     `<tr><th>站稳</th>${diffCells}</tr>` +
     `<tr><th>最新</th>${standCells}</tr>` +
+    `<tr><th>加速</th>${accelCells}</tr>` +
     `</tbody></table>`;
 }
 
@@ -24900,6 +25760,7 @@ setupFundHoldersBox();
 setupFinancialsBox();
 setupCompanyListBox();
 setupOthersSubTabs();
+setupFinancingBox();
 setupJudgmentSubTabs();
 setupNewsFolding();
 setupMainTabs();

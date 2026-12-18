@@ -52,6 +52,7 @@ CHANNEL_REPLY = "ths_reply"
 CHANNEL_SEARCH = "ths_search"
 CHANNEL_RANK = "ths_rank"
 CHANNEL_SCORES = "ths_scores"
+CHANNEL_POPULARITY = "ths_popularity"
 
 _HX_STOCK_RE = re.compile(
     r"<hx_stock>\s*stockName:([^,<]+)[^<]*</hx_stock>",

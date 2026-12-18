@@ -6,6 +6,7 @@
     python -m company.emotion.tonghuashun --search 茅台
     python -m company.emotion.tonghuashun 600519 --rank
     python -m company.emotion.tonghuashun 600519 --scores
+    python -m company.emotion.tonghuashun 600519 --popularity
     python -m company.emotion.tonghuashun 600519 --all --json
 """
 
@@ -28,6 +29,14 @@ from company.emotion.tonghuashun.posts import (
 from company.emotion.tonghuashun.rank import fetch_hot_list, fetch_rank, query_hot_page
 from company.emotion.tonghuashun.scores import fetch_scores, query_scores
 from company.emotion.tonghuashun.search import search_posts, query_page as query_search_page
+from company.emotion.tonghuashun.popularity import (
+    fetch_popularity,
+    page_url as popularity_page_url,
+    print_popularity,
+    query_board,
+    query_history,
+    query_snapshot,
+)
 from company.emotion.tonghuashun._common import (
     CHANNEL_POSTS,
     SOURCE,
@@ -45,15 +54,20 @@ __all__ = [
     "SOURCE",
     "fetch_company",
     "fetch_hot_list",
+    "fetch_popularity",
     "fetch_posts",
     "fetch_rank",
     "fetch_scores",
     "list_page_url",
     "mobile_page_url",
+    "popularity_page_url",
+    "query_board",
+    "query_history",
     "query_hot_page",
     "query_post_page",
     "query_scores",
     "query_search_page",
+    "query_snapshot",
     "rank_page_url",
     "resolve_kind",
     "resolve_sort",
@@ -89,8 +103,9 @@ def fetch_company(
     )
     scores = fetch_scores(code_or_name)
     rank = fetch_rank(code_or_name)
-    code = posts.get("code") or scores.get("code") or rank.get("code") or ""
-    name = posts.get("name") or scores.get("name") or rank.get("name") or ""
+    popularity = fetch_popularity(code_or_name)
+    code = posts.get("code") or scores.get("code") or rank.get("code") or popularity.get("code") or ""
+    name = posts.get("name") or scores.get("name") or rank.get("name") or popularity.get("name") or ""
     return {
         "code": code,
         "name": name,
@@ -102,11 +117,12 @@ def fetch_company(
         "posts": posts,
         "scores": scores,
         "rank": rank,
+        "popularity": popularity,
         "count": int(posts.get("count") or 0),
         "total": int(posts.get("total") or 0),
         "items": posts.get("items") or [],
         "page": posts.get("page") or mobile_page_url(str(code)),
-        "error": posts.get("error") or scores.get("error") or rank.get("error") or "",
+        "error": posts.get("error") or scores.get("error") or rank.get("error") or popularity.get("error") or "",
         "begin_date": posts.get("begin_date") or "",
         "end_date": posts.get("end_date") or "",
     }
@@ -129,6 +145,7 @@ def main() -> int:
     parser.add_argument("--replies", action="store_true", help="附带列表里的评论预览")
     parser.add_argument("--rank", action="store_true", help="个股讨论热度名次")
     parser.add_argument("--scores", action="store_true", help="个股热度快照")
+    parser.add_argument("--popularity", action="store_true", help="个股人气排名（近一月历史 + 当前快照）")
     parser.add_argument("--all", action="store_true", help="讨论流 + 热度")
     parser.add_argument("--max-pages", type=int, default=3, help="最多翻页，默认 3")
     parser.add_argument("--max-reply-posts", type=int, default=5, help="列表附带评论时最多几篇帖")
@@ -197,6 +214,11 @@ def main() -> int:
     if args.scores:
         pack = fetch_scores(code)
         print_items(pack, args.limit, args.json)
+        return 1 if pack.get("error") else 0
+
+    if args.popularity:
+        pack = fetch_popularity(code)
+        print_popularity(pack, args.limit, args.json)
         return 1 if pack.get("error") else 0
 
     pack = fetch_posts(

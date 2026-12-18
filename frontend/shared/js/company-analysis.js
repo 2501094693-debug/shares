@@ -51,8 +51,17 @@
     return getConfig(mode).kind === "engine";
   }
 
+  // 规则视角（bizprofile）为单框全宽布局，AI视角（business）为「历史栏 + 报告」双框；
+  // 切换按钮已独立放在两框之上，因此两种布局各自保持最佳形态，切换时按钮不位移。
+  function boardUsesEngineLayout(mode = state.mode) {
+    return isEngineMode(mode);
+  }
+
   function judgmentFamily(mode = state.mode) {
-    return EARNINGS_VIEWS.has(mode) ? "earnings" : mode;
+    if (EARNINGS_VIEWS.has(mode)) return "earnings";
+    // 规则视角（bizprofile）与 AI 视角（business）共用「业务简述」源栏按钮
+    if (mode === "bizprofile") return "business";
+    return mode;
   }
 
   function getModeState(mode = state.mode) {
@@ -228,7 +237,7 @@
     const board = $("aiBoard");
     if (!board) return;
     const next = `is-${mode}`;
-    const engine = isEngineMode();
+    const engine = boardUsesEngineLayout();
     if (board.classList.contains(next) && board.classList.contains("is-engine") === engine) return;
     board.classList.remove("is-idle", "is-running", "is-result");
     board.classList.add(next);
@@ -396,6 +405,31 @@
     syncActionButtons(running);
   }
 
+  // 任务其实已结束（已有报告文件）但流水线/进度仍残留 running 时，把进度 UI 归位为完成
+  function settleProgressDone(mode = state.mode) {
+    const cfg = getConfig(mode);
+    const ms = getModeState(mode);
+    const doneAgents = {};
+    (cfg.agentDefs || []).forEach((def) => {
+      const prev = ms.job?.agents?.[def.id] || {};
+      doneAgents[def.id] = {
+        status: "done",
+        message: prev.message || "已完成",
+        phase: prev.phase || "",
+        phase_label: prev.phase_label || "已完成",
+        updated_at: prev.updated_at || "",
+      };
+    });
+    // 清掉残留的 running job，避免后续 paintModeCache 又读成“进行中”
+    if (ms.job && ms.job.status === "running") ms.job = null;
+    if (state.mode === mode) {
+      renderAgentBoard(doneAgents);
+      renderCurrentAction(null, { status: "completed", agents: doneAgents });
+      setRunningStatus(false);
+      setLive("live");
+    }
+  }
+
   function focusReportPane() {
     const scroller = document.querySelector("#panel-judgment .ai-report-scroll");
     if (scroller) scroller.scrollTop = 0;
@@ -438,7 +472,7 @@
         tab.setAttribute("aria-selected", active ? "true" : "false");
       });
     }
-    $("aiBoard")?.classList.toggle("is-engine", cfg.kind === "engine");
+    $("aiBoard")?.classList.toggle("is-engine", boardUsesEngineLayout(mode));
     const board = $("aiBoard");
     const idleOrLoading = !board
       || board.classList.contains("is-idle")
@@ -1384,7 +1418,7 @@
 
   function bizProfileHtml(pack) {
     if (!pack || !Array.isArray(pack.dimensions) || !pack.dimensions.length) {
-      return `<div class="engine-hero"><p class="engine-type">业务概述</p><p class="muted">${esc(pack?.error || "未取到主营构成数据")}</p></div>`;
+      return `<div class="engine-hero"><p class="engine-type">规则视角</p><p class="muted">${esc(pack?.error || "未取到主营构成数据")}</p></div>`;
     }
     return `
       <div class="biz-profile">
@@ -2081,7 +2115,7 @@
     await loadReports().catch(() => {});
     if (state.mode !== mode) return;
 
-    if (ms.job && (ms.job.status === "running" || ms.polling || ms.job.status === "failed")) {
+    if (ms.job && ((ms.job.status === "running" && ms.polling) || ms.job.status === "failed")) {
       renderJob(ms.job);
       return;
     }
@@ -2105,6 +2139,8 @@
         highlightActiveReport();
         showError("");
         setLive("live");
+        // 停泊在缓存报告上且无运行中任务：进度归位为完成
+        settleProgressDone(mode);
       } catch (err) {
         if (state.mode === mode) {
           showError(err.message);
@@ -2195,6 +2231,8 @@
           if (!hasInline) await revealCompleted(job);
           getModeState(mode).ready = true;
           await loadReports().catch(() => {});
+          // 任务已完成：确保流水线全部归位为完成，避免某步残留“进行中”
+          settleProgressDone(mode);
         }
       } else if (job.status === "failed") {
         stopPollForMode(mode);
@@ -2401,6 +2439,8 @@
         showError("");
         setLive("live");
         ms.ready = true;
+        // 报告已存在且无运行中任务：把流水线进度归位为完成，避免卡在“生成简述”
+        settleProgressDone(mode);
         return;
       } catch (err) {
         if (state.mode === mode) {

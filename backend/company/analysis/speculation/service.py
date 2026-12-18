@@ -71,7 +71,7 @@ def _build_chip(code: str) -> dict[str, Any]:
         "price_fmt": data.get("price_fmt") or "",
         "end_date": data.get("end_date") or "",
         "source": data.get("source") or "eastmoney",
-        "note": "自由流通口径：东财 FREELIQCI_SHARES；坐庄门槛为规则阈值，非庄家识别。",
+        "note": "自由流通口径：东财 FREELIQCI_SHARES。",
         "total_shares": data.get("total_shares"),
         "total_shares_fmt": data.get("total_shares_fmt") or "",
         "float_shares": data.get("float_shares"),

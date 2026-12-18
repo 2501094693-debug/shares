@@ -27,7 +27,8 @@ def fetch_article(
     sid = status_id_of(post_ref) or safe_str(post_ref)
     if not sid:
         return empty_pack(channel=CHANNEL_ARTICLE, error="缺少帖子 ID", code=code)
-    pack = fetch_status(sid)
+    # 详情页需要「用户 id/状态 id」完整链接才能抓正文；优先把原始引用透传下去。
+    pack = fetch_status(safe_str(post_ref) or sid)
     item = community_item(pack, channel=CHANNEL_ARTICLE) or pack
     if code and not item.get("code"):
         item["code"] = code

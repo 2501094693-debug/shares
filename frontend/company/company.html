@@ -7,8 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=20261218-speculation8" />
-  <link rel="stylesheet" href="/css/ai-page.css?v=20261022-risk-q4" />
+  <link rel="stylesheet" href="/css/style.css?v=20261218-speculation15" />
+  <link rel="stylesheet" href="/css/ai-page.css?v=20261219-bizview4" />
 </head>
 <body class="app-shell company-page-root company-charts-on">
   <nav class="app-rail" id="appRail" aria-label="主导航"></nav>
@@ -52,10 +52,7 @@
             <button type="button" class="emotion-source-btn is-active" data-source="kline" aria-selected="true">K线分析</button>
             <button type="button" class="emotion-source-btn" data-source="deal" aria-selected="false">成交分析</button>
             <button type="button" class="emotion-source-btn" data-source="sentiment" aria-selected="false">炒作分析</button>
-            <button type="button" class="emotion-source-btn" data-source="bizprofile" aria-selected="false">业务概述</button>
             <button type="button" class="emotion-source-btn" data-source="business" aria-selected="false">业务简述</button>
-            <button type="button" class="emotion-source-btn" data-source="core-factors" aria-selected="false">影响因素</button>
-            <button type="button" class="emotion-source-btn" data-source="news-collector" aria-selected="false">相关新闻</button>
             <button type="button" class="emotion-source-btn" data-source="earnings" aria-selected="false">财报简述</button>
             <button type="button" class="emotion-source-btn" data-source="peers" aria-selected="false">竞争分析</button>
             <button type="button" class="emotion-source-btn" data-source="risk" aria-selected="false">风险评估</button>
@@ -561,6 +558,13 @@
         <div class="ai-page company-analysis-page" hidden aria-hidden="true">
           <div id="analysisErrorBox" class="error hidden"></div>
 
+          <div id="bizViewBar" class="biz-view-bar" hidden>
+            <div id="bizViewSwitch" class="biz-view-switch" role="group" aria-label="业务视角">
+              <button type="button" class="biz-view-btn is-active" data-biz-view="bizprofile" aria-pressed="true">规则视角</button>
+              <button type="button" class="biz-view-btn" data-biz-view="business" aria-pressed="false">AI视角</button>
+            </div>
+          </div>
+
           <div id="aiBoard" class="ai-board is-idle">
             <aside class="ai-pane ai-pane-history" aria-label="历史报告">
               <header class="ai-pane-head">
@@ -575,7 +579,9 @@
             <main class="ai-pane ai-pane-report" aria-label="分析报告">
               <header class="ai-pane-head ai-report-head">
                 <div class="ai-report-title-block">
-                  <h2 id="reportTitle">业务概述</h2>
+                  <div class="ai-report-title-row">
+                    <h2 id="reportTitle">规则视角</h2>
+                  </div>
                   <p id="reportMeta" class="muted"></p>
                 </div>
                 <div class="ai-report-tools">
@@ -1507,6 +1513,7 @@
           <nav id="othersSourceBar" class="emotion-source-bar others-source-bar" aria-label="其他分类">
             <button type="button" class="emotion-source-btn is-active" data-source="lhb" aria-selected="true">龙虎榜</button>
             <button type="button" class="emotion-source-btn" data-source="holders" aria-selected="false">持股信息</button>
+            <button type="button" class="emotion-source-btn" data-source="financing" aria-selected="false">融资分红</button>
           </nav>
           <div class="others-view" data-others-view="lhb">
             <div class="lhb-layout company-lhb-layout">
@@ -1680,6 +1687,44 @@
               </div>
             </div>
           </div>
+          <div class="others-view" data-others-view="financing">
+            <div class="financing-layout">
+              <header class="section-head financing-head">
+                <div>
+                  <h2 id="financingTitle">融资分红</h2>
+                  <p id="financingMeta" class="muted">切换到本页后加载</p>
+                </div>
+                <button id="financingRefreshBtn" class="btn ghost sm" type="button">刷新</button>
+              </header>
+              <p id="financingError" class="error hidden" role="alert"></p>
+
+              <div id="financingSummary" class="financing-summary" aria-live="polite">
+                <p class="muted">正在加载融资与分红…</p>
+              </div>
+
+              <section class="financing-section company-section">
+                <div class="section-head">
+                  <h3>增发 / 配股明细</h3>
+                  <p id="financingEventsMeta" class="muted news-hub-meta"></p>
+                </div>
+                <div id="financingEvents" class="financing-table-wrap" tabindex="0">
+                  <p class="muted" style="padding:12px">加载中…</p>
+                </div>
+              </section>
+
+              <section class="financing-section company-section">
+                <div class="section-head">
+                  <h3>历次现金分红</h3>
+                  <p id="financingDividendsMeta" class="muted news-hub-meta"></p>
+                </div>
+                <div id="financingDividends" class="financing-table-wrap" tabindex="0">
+                  <p class="muted" style="padding:12px">加载中…</p>
+                </div>
+              </section>
+
+              <p id="financingNote" class="muted financing-note"></p>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1707,10 +1752,10 @@
   <script src="/js/shared/orbit-prefetch.js?v=holders-date-20260919"></script>
   <script src="/js/shared/nav.js?v=nav-industry-20261001"></script>
   <script src="/js/shared/mine-add-group.js?v=mine-add-fix-20261023"></script>
-  <script src="/js/shared/ai-modes.js?v=20261217-split"></script>
-  <script src="/js/shared/company-analysis.js?v=20261217-biz-split"></script>
+  <script src="/js/shared/ai-modes.js?v=20261219-rm-factornews"></script>
+  <script src="/js/shared/company-analysis.js?v=20261219-bizview5"></script>
   <script src="/js/shared/line-compare.js?v=20261129-no-trader"></script>
   <script src="/js/company/ths-auth.js?v=ths-auth-20261117-deal-stats"></script>
-  <script src="/js/company.js?v=20261217-split"></script>
+  <script src="/js/company.js?v=20261219-rm-factornews"></script>
 </body>
 </html>

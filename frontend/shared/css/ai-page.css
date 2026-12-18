@@ -1314,8 +1314,15 @@ a.risk-ev-title:hover {
 }
 
 .ai-report-head {
-  align-items: center;
+  align-items: flex-start;
   border-bottom: 1px solid rgba(70, 210, 190, 0.1);
+  /* 固定头部高度：切换视角时说明文字长短/换行不再撑高头部，下方内容框位置恒定 */
+  min-height: 54px;
+}
+
+.ai-report-title-block {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .ai-report-title-block h2 {
@@ -1331,15 +1338,93 @@ a.risk-ev-title:hover {
 .ai-report-title-block p {
   margin: 3px 0 0;
   font-size: 0.76rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ai-report-title-block p:empty {
   display: none;
 }
 
+/* 报告说明行始终占位，空/非空都不改变头部高度，底部内容框不上下跳 */
+#reportMeta {
+  min-height: 1rem;
+}
+
+#reportMeta:empty {
+  display: block;
+}
+
+.ai-report-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: nowrap;
+}
+
+.ai-report-title-row h2 {
+  min-width: 0;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.biz-view-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.biz-view-bar[hidden] {
+  display: none !important;
+}
+
+.biz-view-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(70, 210, 190, 0.06);
+  border: 1px solid rgba(70, 210, 190, 0.16);
+}
+
+.biz-view-switch[hidden] {
+  display: none;
+}
+
+.biz-view-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--display);
+  font-size: 0.72rem;
+  letter-spacing: 0.03em;
+  padding: 4px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.biz-view-btn:hover {
+  color: var(--ink);
+  background: rgba(70, 210, 190, 0.1);
+}
+
+.biz-view-btn.is-active {
+  color: #04110f;
+  background: var(--accent, #46d2be);
+}
+
 .ai-report-tools {
   display: flex;
   align-items: center;
+  align-self: center;
   gap: 8px;
   flex-wrap: wrap;
   justify-content: flex-end;

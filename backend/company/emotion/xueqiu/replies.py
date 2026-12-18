@@ -38,6 +38,19 @@ PAGE_SIZE = 20
 MAX_PAGES = 20
 
 
+def _friendly_error(message: str) -> str:
+    """把雪球接口的原始报错（如「用户未登录」「非 JSON」）收成可读、可操作的提示。"""
+    text = safe_str(message)
+    if not text:
+        return "雪球评论加载失败，请稍后重试"
+    low = text.lower()
+    if "未登录" in text or "login" in low or "400016" in text or "400013" in text:
+        return "雪球评论需要登录态：请把登录雪球后的 Cookie 配置到环境变量 XUEQIU_COOKIES（或 XUEQIU_TOKEN）后重启后端再试"
+    if "waf" in low or "访问验证" in text or "非 json" in low or "unknown error" in low:
+        return "雪球触发了风控/验证，稍后重试或配置 XUEQIU_COOKIES 后重试"
+    return text
+
+
 def query_page(
     status_id: str,
     *,
@@ -152,7 +165,7 @@ def fetch_replies(
             if page == 1:
                 return empty_pack(
                     channel=CHANNEL_REPLY,
-                    error=str(exc),
+                    error=_friendly_error(str(exc)),
                     code=code,
                     page=url,
                     article_id=status_id,

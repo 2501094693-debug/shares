@@ -14,13 +14,13 @@ from company.emotion.eastmoney.posts import fetch_posts as em_fetch_posts
 from company.emotion.eastmoney.rank import fetch_rank as em_fetch_rank
 from company.emotion.tonghuashun.posts import fetch_posts as ths_fetch_posts
 from company.emotion.tonghuashun.rank import fetch_rank as ths_fetch_rank
-from company.emotion.xueqiu.posts import fetch_posts as xq_fetch_posts
-from company.emotion.xueqiu.rank import fetch_rank as xq_fetch_rank
+from company.emotion.tonghuashun.popularity import fetch_popularity as ths_fetch_popularity
+from company.emotion.tonghuashun.sentiment import fetch_comment_series as ths_comment_series
 
 logger = logging.getLogger(__name__)
 
-HEAT_DAYS = 10
-# 东财移动端接口单页 20 条（旧 HTML 列表页 80 条），按页数放大以覆盖近 10 日
+HEAT_DAYS = 30
+# 东财移动端接口单页 20 条（旧 HTML 列表页 80 条），按页数放大以覆盖近月
 _POST_MAX_PAGES = 24
 
 
@@ -67,6 +67,22 @@ def _bucket_daily(items: list[dict[str, Any]], *, days: int = HEAT_DAYS) -> list
             }
         )
     return out
+
+
+def _ths_daily(code: str) -> list[dict[str, Any]]:
+    """同花顺真实逐日评论量（社区情绪 ``interval_data``，需登录 cookie）。
+
+    拿不到（无 cookie / 未登录）返回 ``[]``，调用方回落到帖子口径。
+    """
+    pack = ths_comment_series(code, days=HEAT_DAYS + 5)
+    if not (pack.get("ok") and pack.get("points")):
+        return []
+    by_day = {p["date"]: int(p.get("comment_total") or 0) for p in pack["points"]}
+    return [
+        {"date": day, "comment_total": by_day[day], "real": True}
+        for day in _last_n_days(HEAT_DAYS)
+        if day in by_day
+    ]
 
 
 def _safe_posts(fetcher: Callable[..., dict[str, Any]], code: str, *, sort: str = "time") -> dict[str, Any]:
@@ -119,37 +135,47 @@ def _ths_current(code: str) -> dict[str, Any]:
     }
 
 
-def _xq_current(code: str) -> dict[str, Any]:
-    pack = xq_fetch_rank(code)
-    rank_n = int(to_float(pack.get("rank")) or 0)
-    return {
-        "date": date.today().isoformat(),
-        "rank": rank_n or None,
-        "value": pack.get("value"),
-        "rank_change": pack.get("rank_change"),
-        "history_available": False,
-        "title": pack.get("title") or "",
-        "error": pack.get("error") or "",
-        "listed": bool(rank_n),
-    }
+def _ths_rank(code: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """同花顺人气排名（近一月每日序列，取最近 HEAT_DAYS 天）+ 当前快照。
+
+    用 ``popularity.fetch_popularity``（F10 人气排行近一月曲线），
+    失败回落手机讨论热度今日名次。
+    """
+    pack = ths_fetch_popularity(code)
+    history = pack.get("items") or []  # 最新在前
+    if history:
+        recent = history[:HEAT_DAYS]  # 最近 HEAT_DAYS 天（仍最新在前）
+        ranks = [{"date": row["date"], "rank": row["rank"]} for row in reversed(recent)]
+        rank_change = pack.get("rank_change")
+        current = {
+            "date": ranks[-1]["date"] if ranks else date.today().isoformat(),
+            "rank": int(to_float(pack.get("rank")) or 0) or None,
+            "heat": int(to_float(pack.get("rank_total")) or 0) or None,
+            "rank_change": int(to_float(rank_change)) if rank_change is not None else None,
+            "history_available": len(history) > 1,
+            "title": f"人气排名 {pack.get('rank')} / {pack.get('rank_total')}",
+            "error": pack.get("error") or "",
+        }
+        return ranks, current
+    # 人气接口不可用 → 回落手机讨论热度（仅今日）
+    return [], _ths_current(code)
 
 
 def build_heat(code: str) -> dict[str, Any]:
-    """东财：十日排名 + 十日帖/评；同花顺/雪球：今日排名 + 十日帖/评。"""
+    """东财：十日人气排名 + 十日帖/评；同花顺：近一月人气排名历史 + 十日帖/评。"""
     em_ranks: list[dict[str, Any]] = []
+    ths_ranks: list[dict[str, Any]] = []
     em_current: dict[str, Any] = {"history_available": True}
     ths_current: dict[str, Any] = {"history_available": False}
-    xq_current: dict[str, Any] = {"history_available": False}
     errors: dict[str, str] = {}
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=8) as pool:
         futures = {
             pool.submit(_em_ranks, code): "em_rank",
-            pool.submit(_ths_current, code): "ths_rank",
-            pool.submit(_xq_current, code): "xq_rank",
+            pool.submit(_ths_rank, code): "ths_rank",
             pool.submit(_safe_posts, em_fetch_posts, code, sort="time"): "em_posts",
             pool.submit(_safe_posts, ths_fetch_posts, code, sort="time"): "ths_posts",
-            pool.submit(_safe_posts, xq_fetch_posts, code, sort="time"): "xq_posts",
+            pool.submit(_ths_daily, code): "ths_daily",
         }
         results: dict[str, Any] = {}
         for fut in as_completed(futures):
@@ -163,23 +189,20 @@ def build_heat(code: str) -> dict[str, Any]:
     if "em_rank" in results:
         em_ranks, em_current = results["em_rank"]
     if "ths_rank" in results:
-        ths_current = results["ths_rank"]
-    if "xq_rank" in results:
-        xq_current = results["xq_rank"]
+        ths_ranks, ths_current = results["ths_rank"]
 
     em_pack = results.get("em_posts") or {}
     ths_pack = results.get("ths_posts") or {}
-    xq_pack = results.get("xq_posts") or {}
     if em_pack.get("error"):
         errors["em_posts"] = str(em_pack["error"])
     if ths_pack.get("error"):
         errors["ths_posts"] = str(ths_pack["error"])
-    if xq_pack.get("error"):
-        errors["xq_posts"] = str(xq_pack["error"])
+
+    ths_daily = results.get("ths_daily") or []
 
     return {
         "days": HEAT_DAYS,
-        "note": "东财含近十日排名；同花顺/雪球暂仅今日。每日评论量 = 主帖数 + 帖内回复数。",
+        "note": "近一月两源人气排名对比；同花顺每日评论为真实逐日数据，东财评论为抓取帖+回复口径（仅覆盖能抓到的近几天）。",
         "eastmoney": {
             "label": "东方财富",
             "current": em_current,
@@ -189,14 +212,8 @@ def build_heat(code: str) -> dict[str, Any]:
         "tonghuashun": {
             "label": "同花顺",
             "current": ths_current,
-            "ranks": [],
-            "daily": _bucket_daily(list(ths_pack.get("items") or [])),
-        },
-        "xueqiu": {
-            "label": "雪球",
-            "current": xq_current,
-            "ranks": [],
-            "daily": _bucket_daily(list(xq_pack.get("items") or [])),
+            "ranks": ths_ranks,
+            "daily": ths_daily or _bucket_daily(list(ths_pack.get("items") or [])),
         },
         "errors": errors,
     }

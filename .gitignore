@@ -15,6 +15,7 @@ venv/
 *.session
 *.session.bak*
 backend/account.session
+backend/ths_cookie.txt
 
 # App caches
 backend/cache/

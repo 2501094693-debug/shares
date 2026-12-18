@@ -70,7 +70,7 @@ _MS_TAIL_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})[:.]\d+")
 _XQ_PREFIX_RE = re.compile(r"^(SH|SZ|BJ)\d{6}$", re.I)
 _HK_RE = re.compile(r"^HK\d{1,5}$", re.I)
 _TICKER_RE = re.compile(r"^[A-Z]{1,5}$")
-_STATUS_ID_RE = re.compile(r"(?:xueqiu\.com)?/(?:S/[^/]+/)?(\d{6,})")
+_STATUS_ID_RE = re.compile(r"/(?:S/[^/]+/)?(\d{6,})/?(?:[?#].*)?$")
 
 # 个股时间线 source。搜索接口不认「自选股新闻 / 公告 / 研报」。
 TIMELINE_SOURCES: dict[str, str] = {
@@ -616,10 +616,18 @@ def normalize_status(
         title = summary[:80]
     if not title and not summary:
         return None
-    status_id = safe_str(data.get("id") or data.get("status_id"))
+    status_id = safe_str(data.get("status_id") or data.get("id"))
     target = safe_str(data.get("target") or data.get("target_url"))
-    url = article_url(target) if target else (article_url(status_id) if status_id else "")
     user = data.get("user") if isinstance(data.get("user"), dict) else {}
+    uid = safe_str(user.get("id"))
+    if uid and status_id:
+        url = f"{WEB_HOST}/{uid}/{status_id}"
+    elif target:
+        url = article_url(target)
+    elif status_id:
+        url = article_url(status_id)
+    else:
+        url = ""
     stocks = related_stocks(data)
     if not stocks and symbol:
         stocks = [{"symbol": symbol, "name": name}]

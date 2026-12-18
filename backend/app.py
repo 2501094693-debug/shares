@@ -33,6 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from agent.api import router as ai_router
 from company.api import router as company_router
 from company.statistics.dividend.api import router as dividend_router
+from company.statistics.financing.api import router as financing_router
 from company.statistics.fundflow.api import router as fundflow_router
 from company.statistics.holdings.api import router as holdings_router
 from company.statistics.margintrading.api import router as margintrading_router
@@ -237,6 +238,7 @@ app.include_router(fundflow_router)
 app.include_router(holdings_router)
 app.include_router(margintrading_router)
 app.include_router(dividend_router)
+app.include_router(financing_router)
 app.include_router(financialreport_router)
 app.include_router(financial_views_router)
 app.include_router(competition_router)

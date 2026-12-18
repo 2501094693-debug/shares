@@ -28,6 +28,8 @@ _BOARD_TTL = 12 * 3600
 _theme_cache = TtlCache(_THEME_TTL)
 _key_cache = TtlCache(_KEY_TTL)
 _board_cache = TtlCache(_BOARD_TTL)
+_stock_cache = TtlCache(_BOARD_TTL)
+_inline_cache = TtlCache(_BOARD_TTL)
 _quote_cache = TtlCache(60)
 
 
@@ -71,9 +73,52 @@ def _quote_cached(board: str) -> dict[str, Any]:
 
 
 def _concept_quote(cid: int) -> tuple[str, dict[str, Any]]:
-    """单个题材：cid → 板块代码 → 板块实时快照。"""
+    """单个题材：cid → 板块代码 → 板块实时快照；无板块指数时兜底内嵌涨跌幅。"""
     board = _board_cached(cid)
-    return board, (_quote_cached(board) if board else {})
+    if board:
+        return board, _quote_cached(board)
+    change = _inline_change_cached(cid)
+    if change is not None:
+        return "", {"199112": str(change)}
+    return "", {}
+
+
+def _inline_change_cached(cid: int) -> float | None:
+    """老式概念页（无 88xxxx 板块指数）内嵌的「板块涨幅」兜底，带缓存。"""
+    key = f"inline:{cid}"
+    hit = _inline_cache.get(key)
+    if isinstance(hit, dict):
+        return hit.get("change")
+    change: float | None = None
+    try:
+        change = source.inline_concept_change(cid)
+    except Exception as exc:  # noqa: BLE001
+        source.logger.info("题材 %s 内嵌涨跌幅失败: %s", cid, exc)
+        change = None
+    if change is not None:
+        _inline_cache.put(key, {"change": change})
+    return change
+
+
+def _constituents_cached(cid: int) -> list[dict[str, Any]]:
+    """题材成分股（概念详情页首屏），用于 leader 缺失时兜底。"""
+    key = f"stocks:{cid}"
+    hit = _stock_cache.get(key)
+    if isinstance(hit, list):
+        return hit
+    rows: list[dict[str, Any]] = []
+    for attempt in range(2):
+        try:
+            rows = source.constituents_of(cid)
+        except Exception as exc:  # noqa: BLE001
+            source.logger.info("题材 %s 成分股失败: %s", cid, exc)
+            rows = []
+        if rows:
+            break
+        time.sleep(0.3 * (attempt + 1))
+    if rows:
+        _stock_cache.put(key, rows)
+    return rows
 
 
 def _resolve_concepts(cids: list[int]) -> dict[int, tuple[str, dict[str, Any]]]:
@@ -198,6 +243,26 @@ def get_theme(
                     leader["price"] = row["price"]
                     leader["zdf"] = row["zdf"]
                     leader["change"] = row["change"]
+
+    # 同花顺对部分题材（如「海南旅游岛」）conceptdetail 不给 leader，
+    # 回退到概念详情页的「成分股涨跌排行」，让这类题材也能列出相关股票。
+    for it in items:
+        if it["leaders"] or not it["cid"]:
+            continue
+        stocks = _constituents_cached(it["cid"])
+        if stocks:
+            it["leaders"] = [
+                {
+                    "group": "成分股",
+                    "code": safe_str(s.get("code")),
+                    "name": safe_str(s.get("name")),
+                    "marketid": "",
+                    "price": None,
+                    "zdf": safe_str(s.get("zdf")),
+                    "change": source._num(s.get("zdf")),
+                }
+                for s in stocks
+            ]
 
     pack = {
         "code": stock,

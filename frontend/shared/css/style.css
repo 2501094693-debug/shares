@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   /* Orbital console ? aerospace HUD, not neon-purple cyberpunk */
   --bg: #070b12;
   --bg-elevated: rgba(11, 18, 30, 0.9);
@@ -5079,7 +5079,8 @@ html.company-charts-on .company-panel[data-panel="news"][data-news-source="repor
 }
 
 .ths-load-more,
-.xq-load-more {
+.xq-load-more,
+.em-load-more {
   margin: 4px 2px 8px;
   text-align: center;
   font-size: 0.8rem;
@@ -5106,7 +5107,8 @@ html.company-charts-on .company-panel[data-panel="news"][data-news-source="repor
 }
 
 .company-panel[data-panel="others"][data-others-view="lhb"] .others-view[data-others-view="lhb"],
-.company-panel[data-panel="others"][data-others-view="holders"] .others-view[data-others-view="holders"] {
+.company-panel[data-panel="others"][data-others-view="holders"] .others-view[data-others-view="holders"],
+.company-panel[data-panel="others"][data-others-view="financing"] .others-view[data-others-view="financing"] {
   display: flex !important;
 }
 
@@ -18656,6 +18658,91 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   font-variant-numeric: tabular-nums;
 }
 
+/* 筹码指标卡 · 坐庄档位卡（自适应铺满，无空格） */
+
+.speculation-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.speculation-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid rgba(70, 210, 190, 0.16);
+  border-radius: 10px;
+  background: rgba(7, 11, 18, 0.4);
+  min-width: 0;
+}
+
+.speculation-metric span {
+  color: var(--muted);
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+}
+
+.speculation-metric strong {
+  color: var(--ink);
+  font-size: 1.04rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.speculation-sit-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.speculation-sit-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(70, 210, 190, 0.16);
+  border-radius: 10px;
+  background: rgba(7, 11, 18, 0.4);
+  min-width: 0;
+}
+
+.speculation-sit-tile-name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.speculation-sit-tile-name em {
+  color: var(--accent);
+  font-style: normal;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.speculation-sit-tile-nums {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.speculation-sit-tile-nums span {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.speculation-sit-tile-nums strong {
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 /* 股东 · KPI */
 
 .speculation-fund-summary {
@@ -18714,11 +18801,11 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   gap: 6px;
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 3;
   margin: 0;
   padding: 9px 12px;
   border-bottom: 1px solid rgba(70, 210, 190, 0.18);
-  background: rgba(12, 20, 32, 0.96);
+  background: #0c1420;
   color: var(--muted);
   font-size: 0.74rem;
   font-weight: 600;
@@ -18740,10 +18827,13 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 }
 
 .speculation-table th {
+  position: sticky;
+  top: 36px;
+  z-index: 2;
   padding: 8px 12px;
   text-align: left;
   border-bottom: 1px solid rgba(70, 210, 190, 0.14);
-  background: rgba(12, 20, 32, 0.6);
+  background: #0c1420;
   color: var(--muted);
   font-size: 0.7rem;
   font-weight: 600;
@@ -18867,6 +18957,417 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   font-size: 0.78rem;
 }
 
+/* 社区热度 · 列表（按日期对比三源） */
+
+.speculation-heat-table {
+  font-size: 0.78rem;
+}
+
+.speculation-heat-table thead th {
+  text-align: center;
+}
+
+.speculation-heat-table thead th.speculation-heat-src {
+  color: var(--ink);
+  font-weight: 600;
+  border-left: 1px solid rgba(70, 210, 190, 0.14);
+}
+
+.speculation-heat-table tbody td.speculation-heat-date {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.speculation-heat-table tbody td:nth-child(2),
+.speculation-heat-table tbody td:nth-child(4),
+.speculation-heat-table tbody td:nth-child(6) {
+  border-left: 1px solid rgba(70, 210, 190, 0.09);
+}
+
+.speculation-heat-table tbody td.num {
+  text-align: right;
+}
+
+/* 社区热度 · 概览卡 + 趋势 sparkline */
+
+.spec-heat-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.spec-heat-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 8px;
+  border: 1px solid rgba(70, 210, 190, 0.16);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(12, 20, 32, 0.7), rgba(7, 11, 18, 0.55));
+}
+
+.spec-heat-kpi-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spec-heat-kpi-head strong {
+  font-size: 0.86rem;
+  color: var(--ink);
+}
+
+.spec-heat-kpi-head span {
+  font-size: 0.74rem;
+  color: var(--accent);
+}
+
+.spec-heat-kpi-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.spec-heat-kpi-foot strong {
+  font-family: var(--mono);
+  font-size: 0.98rem;
+  color: var(--ink);
+}
+
+.spec-heat-spark {
+  width: 100%;
+  height: 32px;
+  display: block;
+  overflow: visible;
+}
+
+/* 社区热度 · 评论条 */
+
+.spec-heat-table-wrap {
+  max-height: 460px;
+}
+
+.spec-heat-cmtcell {
+  position: relative;
+  overflow: hidden;
+}
+
+.spec-heat-bar {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  height: 68%;
+  border-radius: 3px;
+  opacity: 0.16;
+  pointer-events: none;
+}
+
+.spec-heat-cmt {
+  position: relative;
+  z-index: 1;
+}
+
+/* 社区热度 · 表头吸顶 */
+
+.spec-heat-table thead th {
+  position: sticky;
+  z-index: 2;
+  background: rgba(13, 21, 33, 0.98);
+}
+
+.spec-heat-table thead tr:first-child th {
+  top: 0;
+}
+
+.spec-heat-table thead tr:nth-child(2) th {
+  top: 31px;
+}
+
+/* 社区热度 · 走势图 */
+
+.spec-heat-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.spec-heat-chart {
+  border: 1px solid rgba(70, 210, 190, 0.16);
+  border-radius: 10px;
+  background: rgba(7, 11, 18, 0.5);
+  padding: 10px 12px 8px;
+}
+
+.spec-heat-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.spec-heat-chart-head strong {
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+.spec-heat-legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.spec-heat-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.spec-heat-legend-item i {
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.spec-heat-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.spec-heat-grid-line {
+  stroke: rgba(120, 140, 160, 0.14);
+  stroke-width: 1;
+}
+
+.spec-heat-axis-y,
+.spec-heat-axis-x {
+  fill: var(--muted);
+  font-size: 10px;
+  font-family: var(--mono);
+}
+
+.spec-heat-chart-empty {
+  padding: 28px 0;
+  text-align: center;
+  font-size: 0.8rem;
+}
+
+/* 社区热度 · 三源一行紧凑卡 */
+
+.spec-heat-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.spec-heat-heatrow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.spec-heat-trend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 8px;
+  border: 1px solid rgba(70, 210, 190, 0.16);
+  border-radius: 10px;
+  background: rgba(7, 11, 18, 0.5);
+  min-width: 0;
+}
+
+.spec-heat-trend-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spec-heat-trend-head strong {
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+.spec-heat-trend-hint {
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.spec-heat-trend-wrap {
+  position: relative;
+  aspect-ratio: 260 / 100;
+  min-width: 0;
+}
+
+.spec-heat-trend-wrap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.spec-heat-trend-tip {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  background: rgba(12, 20, 32, 0.96);
+  border: 1px solid rgba(70, 210, 190, 0.28);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.72rem;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.spec-heat-trend-tip-d {
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+
+.spec-heat-trend-tip-v b {
+  color: var(--accent);
+  font-family: var(--mono);
+}
+
+.spec-heat-card[data-source="xueqiu"] {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.spec-heat-card[data-source="xueqiu"] .spec-heat-today {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0;
+}
+
+.spec-heat-card[data-source="xueqiu"] .spec-heat-today-num {
+  font-size: 1.6rem;
+}
+
+.spec-heat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 8px;
+  border: 1px solid rgba(70, 210, 190, 0.16);
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(12, 20, 32, 0.7), rgba(7, 11, 18, 0.55));
+  min-width: 0;
+}
+
+.spec-heat-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spec-heat-card-head strong {
+  font-size: 0.84rem;
+  color: var(--ink);
+}
+
+.spec-heat-card-head span {
+  font-size: 0.72rem;
+  color: var(--accent);
+}
+
+.spec-heat-card-chart {
+  position: relative;
+  aspect-ratio: 260 / 100;
+  min-width: 0;
+}
+
+.spec-heat-card-chart canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.spec-heat-bars {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.spec-heat-bar-val {
+  fill: var(--muted);
+  font-family: var(--mono);
+}
+
+.spec-heat-bar-date {
+  fill: var(--muted);
+  font-family: var(--mono);
+}
+
+.spec-heat-today {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 22px 0 10px;
+}
+
+.spec-heat-today-num {
+  font-family: var(--mono);
+  font-size: 2.1rem;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.spec-heat-today .muted {
+  font-size: 0.74rem;
+}
+
+.spec-heat-mini-empty {
+  padding: 24px 0;
+  text-align: center;
+  font-size: 0.76rem;
+}
+
+.spec-heat-card-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.spec-heat-card-foot strong {
+  font-family: var(--mono);
+  font-size: 0.96rem;
+  color: var(--ink);
+}
+
+@media (max-width: 720px) {
+  .spec-heat-cards {
+    grid-template-columns: 1fr;
+  }
+}
+
 .speculation-empty {
   margin: 18px 0;
   text-align: center;
@@ -18877,18 +19378,19 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 
 .speculation-theme-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(224px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
 }
 
 .speculation-theme-chip {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  padding: 10px 12px;
+  height: 100%;
+  padding: 12px 14px;
   border: 1px solid rgba(70, 210, 190, 0.16);
-  border-radius: 10px;
+  border-radius: 12px;
   background: rgba(7, 11, 18, 0.5);
   transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
@@ -18911,9 +19413,11 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 
 .speculation-theme-chip-top {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(70, 210, 190, 0.1);
 }
 
 .speculation-theme-name {
@@ -18960,27 +19464,58 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 .speculation-theme-leaders {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 12px;
+  gap: 4px 14px;
   margin: 0;
-  padding: 7px 0 0;
+  padding: 0;
   list-style: none;
-  border-top: 1px dashed rgba(70, 210, 190, 0.12);
+}
+
+.speculation-theme-leader-group {
+  padding-top: 8px;
+  border-top: 1px dashed rgba(70, 210, 190, 0.14);
+}
+
+.speculation-theme-leader-group + .speculation-theme-leader-group {
+  margin-top: 8px;
+}
+
+.speculation-theme-leader-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 5px;
+  color: #7fd7c8;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+.speculation-theme-leader-title::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px rgba(42, 212, 184, 0.6);
 }
 
 .speculation-theme-leader {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  justify-content: space-between;
   gap: 6px;
   min-width: 0;
+  padding: 1px 0;
   font-size: 0.74rem;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
 .speculation-theme-leader-name {
   min-width: 0;
   color: #c7d3e2;
-  word-break: break-word;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .speculation-theme-leader-zdf {
@@ -19003,8 +19538,9 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 }
 
 .speculation-theme-detail {
-  padding-top: 7px;
-  border-top: 1px dashed rgba(70, 210, 190, 0.12);
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(70, 210, 190, 0.14);
 }
 
 .speculation-theme-detail > summary {
@@ -19588,5 +20124,126 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
   .judgment-shares-pane-scroll table {
     min-width: 640px;
   }
+}
+
+/* ===== 融资分红（公司详情 · 其他） ===== */
+.company-panel[data-panel="others"] .others-view[data-others-view="financing"] .financing-layout {
+  flex: 1 1 0%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.financing-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex: 0 0 auto;
+}
+
+.financing-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+  flex: 0 0 auto;
+  align-content: start;
+}
+
+.financing-card {
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--panel, rgba(255, 255, 255, 0.02));
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.financing-card-label {
+  font-size: 0.78rem;
+  color: var(--muted, #8a94a6);
+}
+
+.financing-card-value {
+  font-family: "Oxanium", "JetBrains Mono", monospace;
+  font-size: 1.28rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.financing-card-sub {
+  font-size: 0.74rem;
+  color: var(--muted, #8a94a6);
+}
+
+.financing-card-value.is-up {
+  color: var(--up, #e63946);
+}
+
+.financing-card-value.is-down {
+  color: var(--down, #2a9d8f);
+}
+
+.financing-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.financing-section > .section-head {
+  flex: 0 0 auto;
+}
+
+.financing-table-wrap {
+  overflow: auto;
+  flex: 1 1 0;
+  min-height: 0;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.08));
+  border-radius: 10px;
+}
+
+.financing-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.financing-note {
+  font-size: 0.76rem;
+  line-height: 1.6;
+  flex: 0 0 auto;
+}
+
+.financing-table-wrap {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(42, 212, 184, 0.45) rgba(7, 11, 18, 0.35);
+}
+
+.financing-table-wrap::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.financing-table-wrap::-webkit-scrollbar-track {
+  background: rgba(7, 11, 18, 0.35);
+  border-radius: 4px;
+}
+
+.financing-table-wrap::-webkit-scrollbar-thumb {
+  background: rgba(42, 212, 184, 0.45);
+  border-radius: 4px;
+}
+
+.financing-table-wrap::-webkit-scrollbar-thumb:hover {
+  background: rgba(42, 212, 184, 0.7);
+}
+
+.financing-table-wrap::-webkit-scrollbar-corner {
+  background: transparent;
 }
 

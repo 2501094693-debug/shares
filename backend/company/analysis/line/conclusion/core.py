@@ -225,6 +225,26 @@ def _cum_diff(rows: Sequence[dict[str, Any]], period: int) -> float | None:
     return total
 
 
+def _mean_accel(rows: Sequence[dict[str, Any]], period: int) -> float | None:
+    """最近 ``period`` 个交易日加速度（``accel_{period}``）的算术平均。
+
+    单日加速度（隔日斜率差）噪声较大，取该周期近 ``period`` 日均值更稳定；
+    窗口沿用周期自身天数，与「站稳」行（最近 p 日累计）保持一致。
+    窗口内任一日的加速度不可用则返回 None。
+    """
+    vals: list[float] = []
+    for row in reversed(list(rows)):
+        v = _num(row.get(f"accel_{period}"))
+        if v is None:
+            break
+        vals.append(v)
+        if len(vals) >= period:
+            break
+    if len(vals) < period:
+        return None
+    return sum(vals) / len(vals)
+
+
 def ma_conclusion(result: dict[str, Any] | None, periods: Sequence[int] = (3, 5, 10, 20, 60)) -> dict[str, Any]:
     latest = _latest(result)
     rows = _rows(result)
@@ -234,6 +254,8 @@ def ma_conclusion(result: dict[str, Any] | None, periods: Sequence[int] = (3, 5,
     direction: dict[str, str] = {}
     slope_days: dict[str, int] = {}
     hold: dict[str, str] = {}
+    accel: dict[str, float | None] = {}
+    accel_mean: dict[str, float | None] = {}
     for p in periods:
         s = _num(latest.get(f"slope_{p}"))
         dv = _num(latest.get(f"diff_{p}"))
@@ -249,6 +271,10 @@ def ma_conclusion(result: dict[str, Any] | None, periods: Sequence[int] = (3, 5,
             hold[str(p)] = "数据不足"
         else:
             hold[str(p)] = "站稳" if dv >= 0 else "跌破"
+        # 加速度 = 隔日斜率差（accel_t = slope_t − slope_{t−1}），取最新一根
+        accel[str(p)] = _r(_num(latest.get(f"accel_{p}")), 8)
+        # 加速度均值：各周期分别取自身近 p 日加速度的平均
+        accel_mean[str(p)] = _r(_mean_accel(rows, p), 8)
     up = [str(p) for p in periods if direction.get(str(p)) == "向上"]
     down = [str(p) for p in periods if direction.get(str(p)) == "向下"]
     flat = [str(p) for p in periods if direction.get(str(p)) == "走平"]
@@ -266,6 +292,8 @@ def ma_conclusion(result: dict[str, Any] | None, periods: Sequence[int] = (3, 5,
         "direction": direction,
         "slope_days": slope_days,
         "hold": hold,
+        "accel": accel,
+        "accel_mean": accel_mean,
         "signal": "，".join(parts) if parts else "数据不足",
     }
 

@@ -39,6 +39,16 @@ _OG_TITLE_RE = re.compile(
     r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)["\']',
     re.I,
 )
+# 可抓正文的详情页地址：``/用户id/状态id`` 或 ``/S/代码/状态id``。
+_PAGE_RE = re.compile(r"xueqiu\.com/(?:S/[^/]+/|\d+)/\d{6,}/?(?:[?#].*)?$", re.I)
+
+
+def _friendly_http_error(exc: Exception) -> str:
+    text = safe_str(str(exc)).strip()
+    low = text.lower()
+    if "404" in text or "not found" in low:
+        return "帖子不存在或已被删除"
+    return text or "抓取正文失败"
 
 
 def _extract_div(html: str, start_match: re.Match[str]) -> str:
@@ -161,13 +171,21 @@ def fetch_article(target_or_url: str) -> dict[str, Any]:
             error=last_error or "缺少文章地址",
             article_id=sid,
         )
+    # 只有状态 id 无法拼出合法的详情页（需要用户 id），别去撞一个必然 404 的地址。
+    if not _PAGE_RE.search(url):
+        return empty_pack(
+            channel="article",
+            error=last_error or "缺少帖子完整链接（需 /用户id/状态id），无法抓取正文",
+            page=url,
+            article_id=sid,
+        )
     try:
         html = get_html(url, headers=headers_for(url))
     except Exception as exc:  # noqa: BLE001
         logger.debug("雪球正文页失败 %s: %s", url, exc)
         return empty_pack(
             channel="article",
-            error=str(exc) or last_error,
+            error=last_error or _friendly_http_error(exc),
             page=url,
             article_id=sid,
         )
