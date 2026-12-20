@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 import traceback
@@ -223,6 +224,31 @@ def read_report(filename: str) -> str:
     if not path.exists():
         raise FileNotFoundError(f"报告不存在: {safe}")
     return path.read_text(encoding="utf-8")
+
+
+def read_report_pack(filename: str) -> dict[str, Any]:
+    """读取报告：正文 Markdown + 若存在同名 .json sidecar 则带上结构化数据。"""
+    safe = Path(filename).name
+    path = REPORTS_DIR / safe
+    if not path.exists():
+        raise FileNotFoundError(f"报告不存在: {safe}")
+    pack: dict[str, Any] = {
+        "filename": safe,
+        "content": path.read_text(encoding="utf-8"),
+    }
+    sidecar = path.with_suffix(".json")
+    if sidecar.exists():
+        try:
+            data = json.loads(sidecar.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            data = None
+        if isinstance(data, dict):
+            pack["stock_name"] = data.get("stock_name") or ""
+            pack["stock_code"] = data.get("stock_code") or ""
+            pack["data_cutoff_date"] = data.get("data_cutoff_date") or ""
+            pack["themes"] = data.get("themes") or []
+            pack["key_points"] = data.get("key_points") or []
+    return pack
 
 
 def _coerce_themes(raw: Any) -> list[dict[str, Any]]:

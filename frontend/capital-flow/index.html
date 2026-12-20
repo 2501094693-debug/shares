@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="app-shell-root">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ORBIT · 资金动向</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/css/style.css?v=20261210-mode-hide" />
+  <link rel="stylesheet" href="/css/capital-flow.css?v=20261221-cf6" />
+</head>
+<body class="app-shell company-page-root capital-flow-page" data-nav="capital-flow">
+  <nav class="app-rail" id="appRail" aria-label="主导航"></nav>
+
+  <div class="app-stage">
+    <div class="app company-page capital-flow-page">
+      <header class="topbar company-topbar">
+        <div class="brand">
+          <div>
+            <h1>资金动向</h1>
+            <p class="company-page-sub" id="cfSub">国家队（汇金 / 证金 / 社保等）不披露每日持仓，这里通过头部宽基 ETF 的份额申赎间接推算其借道 ETF 的动向。份额净申购为估算值，可能混入普通投资者申赎，仅供参考。</p>
+          </div>
+        </div>
+        <div class="top-actions">
+          <button id="cfRefreshBtn" class="btn" type="button">刷新（实时抓取）</button>
+        </div>
+      </header>
+
+      <div class="market-toolbar">
+        <div id="cfSummaryBar" class="market-summary"></div>
+        <div class="market-toolbar-tail">
+          <span id="cfLiveDot" class="market-live" data-state="idle">IDLE</span>
+          <span id="cfMeta" class="muted market-meta"></span>
+        </div>
+      </div>
+
+      <div id="cfNotice" class="cf-notice hidden"></div>
+
+      <!-- 概览卡 -->
+      <div id="cfCards" class="cf-grid"></div>
+
+      <!-- 护盘信号 -->
+      <section class="cf-block">
+        <header class="cf-block-head">
+          <h2>护盘信号</h2>
+          <span id="cfSignalHint" class="cf-hint"></span>
+        </header>
+        <div id="cfSignals" class="cf-signals"></div>
+      </section>
+
+      <!-- 区间资金对比：时间段 + 基金多选 + 柱状图 -->
+      <section class="cf-block">
+        <header class="cf-block-head">
+          <h2>区间资金对比</h2>
+          <span class="cf-hint">选择时间段，对比各基金份额净申购与成交额</span>
+        </header>
+        <div class="cf-range-controls">
+          <div class="cf-range-dates">
+            <label class="field">
+              <span class="field-label">起始</span>
+              <input id="cfRangeStart" type="date" class="field-input" />
+            </label>
+            <label class="field">
+              <span class="field-label">截止</span>
+              <input id="cfRangeEnd" type="date" class="field-input" />
+            </label>
+            <div class="cf-range-presets">
+              <button type="button" data-days="7" class="cf-chip">近一周</button>
+              <button type="button" data-days="30" class="cf-chip is-active">近一月</button>
+              <button type="button" data-days="90" class="cf-chip">近三月</button>
+            </div>
+            <button id="cfRangeBtn" class="btn" type="button">计算</button>
+          </div>
+          <div class="cf-fund-picker-head">
+            <span>基金选择</span>
+            <button type="button" id="cfFundAll" class="cf-mini-btn">全选</button>
+            <button type="button" id="cfFundNone" class="cf-mini-btn">清空</button>
+          </div>
+          <div id="cfFundPicker" class="cf-fund-picker"></div>
+        </div>
+        <div class="cf-range-hint" id="cfRangeHint"></div>
+        <div class="cf-charts">
+          <div class="cf-chart-pane">
+            <h3>区间份额净申购（亿元）</h3>
+            <div id="cfChartNet" class="cf-chart"></div>
+          </div>
+          <div class="cf-chart-pane">
+            <h3>区间成交额（亿元）</h3>
+            <div id="cfChartAmount" class="cf-chart"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 主体两栏 -->
+      <div class="cf-two-col">
+        <div class="cf-col-main">
+          <section class="cf-block">
+            <header class="cf-block-head">
+              <h2>ETF 份额明细</h2>
+              <span id="cfEtfHint" class="cf-hint"></span>
+            </header>
+            <div class="cf-table-scroll">
+              <table class="cf-table" id="cfEtfTable">
+                <thead>
+                  <tr>
+                    <th>代码</th>
+                    <th>名称</th>
+                    <th>板块</th>
+                    <th class="num">份额变化%</th>
+                    <th class="num">今日净申购(亿)</th>
+                    <th class="num">累计推算(亿)</th>
+                    <th class="num">占规模</th>
+                    <th class="num">总市值(亿)</th>
+                  </tr>
+                </thead>
+                <tbody id="cfEtfBody">
+                  <tr><td colspan="8" class="cf-empty">加载中…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="cf-block">
+            <header class="cf-block-head">
+              <h2>板块资金流向</h2>
+              <span class="cf-hint">按今日净申购排序</span>
+            </header>
+            <div id="cfSectors" class="cf-sectors"></div>
+          </section>
+        </div>
+
+        <div class="cf-col-side">
+          <section class="cf-block">
+            <header class="cf-block-head">
+              <h2>基金层面累计持仓</h2>
+              <span id="cfImpliedHint" class="cf-hint"></span>
+            </header>
+            <div class="cf-table-scroll">
+              <table class="cf-table" id="cfImpliedTable">
+                <thead>
+                  <tr>
+                    <th>代码</th>
+                    <th class="num">今日净申购(亿)</th>
+                    <th class="num">累计推算(亿)</th>
+                    <th class="num">占规模</th>
+                  </tr>
+                </thead>
+                <tbody id="cfImpliedBody">
+                  <tr><td colspan="4" class="cf-empty">加载中…</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="cfImpliedFoot" class="cf-implied-foot"></div>
+          </section>
+
+          <section class="cf-block">
+            <header class="cf-block-head">
+              <h2 id="cfTrendTitle">每日份额 / 成交走势</h2>
+              <span id="cfTrendHint" class="cf-hint">点击左侧 ETF 行，查看每日份额与成交额柱状走势</span>
+            </header>
+            <div id="cfTrend" class="cf-spark"><p class="cf-empty">未选择 ETF</p></div>
+          </section>
+        </div>
+      </div>
+
+      <!-- 季报持仓穿透（折叠） -->
+      <section class="cf-block cf-collapse">
+        <header class="cf-block-head cf-collapse-head" id="cfHoldHead" role="button" tabindex="0" aria-expanded="false">
+          <h2>季报持仓穿透 ＜底仓核实＞</h2>
+          <span class="cf-hint">扫描十大流通股东，识别汇金/证金/社保等（季度级，滞后披露）</span>
+        </header>
+        <div id="cfHoldBody" class="cf-collapse-body hidden">
+          <div class="cf-hold-form">
+            <label class="field">
+              <span class="field-label">股票代码</span>
+              <input id="cfHoldCodes" class="field-input" type="text" placeholder="逗号分隔，如 601398,600036,601318" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span class="field-label">口径</span>
+              <select id="cfHoldScope" class="field-input">
+                <option value="free">十大流通股东</option>
+                <option value="holders">十大股东</option>
+              </select>
+            </label>
+            <button id="cfHoldBtn" class="btn" type="button">扫描</button>
+          </div>
+          <div id="cfHoldResult" class="cf-hold-result"></div>
+        </div>
+      </section>
+
+      <div id="cfError" class="error hidden"></div>
+    </div>
+  </div>
+
+  <script src="/js/shared/orbit-http.js?v=prefetch-20260912"></script>
+  <script src="/js/shared/nav.js?v=20261201-limit-mode"></script>
+  <script src="/js/capital-flow.js?v=20261221-cf6"></script>
+</body>
+</html>

@@ -615,6 +615,19 @@
     );
   }
 
+  // 打开一份历史报告：若带结构化数据（同名 .json sidecar）则还原卡片，否则回退 Markdown
+  function reportPayloadHtml(data) {
+    const content = data?.content || data?.markdown || "";
+    const structured = state.mode === "theme" && themeHasData(data);
+    if (structured) {
+      return {
+        html: themeResultHtml(data),
+        key: `theme|${data.filename}|${(data.themes || []).length}|${(data.key_points || []).length}`,
+      };
+    }
+    return { html: renderMarkdown(content), key: `${data?.filename}|${content.length}` };
+  }
+
   function renderResult(result) {
     const cfg = getConfig();
     const ms = getModeState();
@@ -2212,10 +2225,9 @@
           setBoardMode("result");
           if ($("reportTitle")) $("reportTitle").textContent = file.filename.replace(/\.md$/i, "");
           if ($("reportMeta")) $("reportMeta").textContent = cfg.historyMeta;
-          if ($("reportView")) {
-            $("reportView").innerHTML = renderMarkdown(file.content || file.markdown || "");
-          }
-          ms.renderedReportKey = `${btn.dataset.file}|${(file.content || "").length}`;
+          const ph = reportPayloadHtml(file);
+          if ($("reportView")) $("reportView").innerHTML = ph.html;
+          ms.renderedReportKey = ph.key;
           ms.ready = true;
           highlightActiveReport();
           showError("");
@@ -2251,9 +2263,10 @@
         setBoardMode("result");
         if ($("reportTitle")) $("reportTitle").textContent = data.filename.replace(/\.md$/i, "");
         if ($("reportMeta")) $("reportMeta").textContent = cfg.historyMeta;
+        const ph = reportPayloadHtml(data);
         if ($("reportView")) {
-          $("reportView").innerHTML = renderMarkdown(data.content || data.markdown || "");
-          ms.renderedReportKey = `${ms.activeReportFile}|${(data.content || "").length}`;
+          $("reportView").innerHTML = ph.html;
+          ms.renderedReportKey = ph.key;
         }
         highlightActiveReport();
         showError("");
@@ -2550,10 +2563,11 @@
         setBoardMode("result");
         if ($("reportTitle")) $("reportTitle").textContent = data.filename.replace(/\.md$/i, "");
         if ($("reportMeta")) $("reportMeta").textContent = latest.modified_at ? `已保存 · ${latest.modified_at}` : cfg.historyMeta;
+        const ph = reportPayloadHtml(data);
         if ($("reportView")) {
-          $("reportView").innerHTML = renderMarkdown(data.content || data.markdown || "");
+          $("reportView").innerHTML = ph.html;
         }
-        ms.renderedReportKey = `${latest.filename}|${(data.content || "").length}`;
+        ms.renderedReportKey = ph.key;
         highlightActiveReport();
         showError("");
         setLive("live");

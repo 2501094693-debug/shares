@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/css/style.css?v=20261218-speculation15" />
+  <link rel="stylesheet" href="/css/style.css?v=20261219-blocktrade" />
   <link rel="stylesheet" href="/css/ai-page.css?v=20261219-themecards" />
 </head>
 <body class="app-shell company-page-root company-charts-on">
@@ -1515,6 +1515,7 @@
             <button type="button" class="emotion-source-btn is-active" data-source="lhb" aria-selected="true">龙虎榜</button>
             <button type="button" class="emotion-source-btn" data-source="holders" aria-selected="false">持股信息</button>
             <button type="button" class="emotion-source-btn" data-source="financing" aria-selected="false">融资分红</button>
+            <button type="button" class="emotion-source-btn" data-source="blocktrade" aria-selected="false">大宗交易</button>
           </nav>
           <div class="others-view" data-others-view="lhb">
             <div class="lhb-layout company-lhb-layout">
@@ -1726,6 +1727,34 @@
               <p id="financingNote" class="muted financing-note"></p>
             </div>
           </div>
+          <div class="others-view" data-others-view="blocktrade">
+            <div class="financing-layout">
+              <header class="section-head financing-head">
+                <div>
+                  <h2 id="blocktradeTitle">大宗交易</h2>
+                  <p id="blocktradeMeta" class="muted">切换到本页后加载</p>
+                </div>
+                <button id="blocktradeRefreshBtn" class="btn ghost sm" type="button">刷新</button>
+              </header>
+              <p id="blocktradeError" class="error hidden" role="alert"></p>
+
+              <div id="blocktradeSummary" class="financing-summary" aria-live="polite">
+                <p class="muted">正在加载大宗交易…</p>
+              </div>
+
+              <section class="financing-section company-section">
+                <div class="section-head">
+                  <h3>成交明细</h3>
+                  <p id="blocktradeCountMeta" class="muted news-hub-meta"></p>
+                </div>
+                <div id="blocktradeTable" class="financing-table-wrap" tabindex="0">
+                  <p class="muted" style="padding:12px">加载中…</p>
+                </div>
+              </section>
+
+              <p id="blocktradeNote" class="muted financing-note"></p>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1754,9 +1783,9 @@
   <script src="/js/shared/nav.js?v=nav-industry-20261001"></script>
   <script src="/js/shared/mine-add-group.js?v=mine-add-fix-20261023"></script>
   <script src="/js/shared/ai-modes.js?v=20261219-theme"></script>
-  <script src="/js/shared/company-analysis.js?v=20261219-themecards2"></script>
+  <script src="/js/shared/company-analysis.js?v=20261219-themecards3"></script>
   <script src="/js/shared/line-compare.js?v=20261129-no-trader"></script>
   <script src="/js/company/ths-auth.js?v=ths-auth-20261117-deal-stats"></script>
-  <script src="/js/company.js?v=20261219-theme"></script>
+  <script src="/js/company.js?v=20261219-blocktrade"></script>
 </body>
 </html>

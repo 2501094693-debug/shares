@@ -11,7 +11,7 @@ from agent.theme_analyzer.service import (
     get_job,
     list_jobs,
     list_reports,
-    read_report,
+    read_report_pack,
     start_theme_analysis,
 )
 from core.api import err, ok
@@ -54,8 +54,7 @@ def ai_list_theme_reports():
 @router.get("/api/ai/theme-analysis/reports/{filename}")
 def ai_get_theme_report(filename: str):
     try:
-        content = read_report(filename)
-        return ok({"filename": filename, "content": content})
+        return ok(read_report_pack(filename))
     except FileNotFoundError as exc:
         return err(str(exc), 404)
     except Exception as exc:  # noqa: BLE001

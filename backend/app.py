@@ -32,6 +32,7 @@ from fastapi.staticfiles import StaticFiles
 
 from agent.api import router as ai_router
 from company.api import router as company_router
+from company.statistics.blocktrade.api import router as blocktrade_router
 from company.statistics.dividend.api import router as dividend_router
 from company.statistics.financing.api import router as financing_router
 from company.statistics.fundflow.api import router as fundflow_router
@@ -82,7 +83,8 @@ from market.industry.api import router as industry_router
 from market.industry.service import service as industry_service
 from market.funds.fund.service import service as fund_service
 from market.futures.service import service as futures_service
-from company.statistics.list.api import router as list_router
+from money.eastmoney.api import router as list_router
+from money.national_team.api import router as national_team_router
 from market.api import router as market_router
 from world.api import router as world_router
 from exponent.api import router as exponent_router
@@ -90,6 +92,7 @@ from analysis.api import router as screen_router
 from market.funds.otc_fund.api import router as otc_fund_router
 from market.funds.otc_fund.service import service as otc_fund_service
 from mine.api import router as mine_router
+from money.tonghuashun.api import router as money_ths_router
 
 ROOT = _BACKEND_DIR.parent
 FRONTEND = ROOT / "frontend"
@@ -237,6 +240,7 @@ app.include_router(company_router)
 app.include_router(fundflow_router)
 app.include_router(holdings_router)
 app.include_router(margintrading_router)
+app.include_router(blocktrade_router)
 app.include_router(dividend_router)
 app.include_router(financing_router)
 app.include_router(financialreport_router)
@@ -284,6 +288,8 @@ app.include_router(futures_router)
 app.include_router(ai_router)
 app.include_router(screen_router)
 app.include_router(mine_router)
+app.include_router(money_ths_router)
+app.include_router(national_team_router)
 try:
     from mine.synchro.api import router as mine_synchro_router
 
@@ -432,6 +438,24 @@ def analysis_page():
 def js_analysis():
     return FileResponse(
         FRONTEND / "analysis" / "app.js",
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
+
+
+@app.get("/capital-flow")
+@app.get("/capital-flow.html")
+def capital_flow_page():
+    return FileResponse(
+        FRONTEND / "capital-flow" / "index.html",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
+
+
+@app.get("/js/capital-flow.js")
+def js_capital_flow():
+    return FileResponse(
+        FRONTEND / "capital-flow" / "app.js",
         media_type="application/javascript",
         headers={"Cache-Control": "no-store, max-age=0"},
     )

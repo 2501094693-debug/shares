@@ -437,6 +437,13 @@ const els = {
   financingDividends: document.getElementById("financingDividends"),
   financingDividendsMeta: document.getElementById("financingDividendsMeta"),
   financingNote: document.getElementById("financingNote"),
+  blocktradeRefreshBtn: document.getElementById("blocktradeRefreshBtn"),
+  blocktradeMeta: document.getElementById("blocktradeMeta"),
+  blocktradeError: document.getElementById("blocktradeError"),
+  blocktradeSummary: document.getElementById("blocktradeSummary"),
+  blocktradeCountMeta: document.getElementById("blocktradeCountMeta"),
+  blocktradeTable: document.getElementById("blocktradeTable"),
+  blocktradeNote: document.getElementById("blocktradeNote"),
   refreshHoldersBtn: document.getElementById("refreshHoldersBtn"),
   holdersTitle: document.getElementById("holdersTitle"),
   holdersMeta: document.getElementById("holdersMeta"),
@@ -504,6 +511,12 @@ const financingState = {
   loading: false,
   financing: null,
   dividend: null,
+  error: "",
+};
+let blocktradeBootstrapped = false;
+const blocktradeState = {
+  loading: false,
+  data: null,
   error: "",
 };
 const holdersState = {
@@ -1060,6 +1073,15 @@ function normalizeJudgmentSubTab(view) {
 
 function normalizeOthersSubTab(view) {
   const raw = String(view || "").trim().toLowerCase();
+  if (
+    raw === "blocktrade" ||
+    raw === "block-trade" ||
+    raw === "dazong" ||
+    raw === "dzjy" ||
+    raw === "block"
+  ) {
+    return "blocktrade";
+  }
   if (
     raw === "financing" ||
     raw === "finance" ||
@@ -6683,7 +6705,6 @@ function syncOthersRefreshButtons() {
     els.refreshHoldersBtn.hidden = !onOthers || othersSubTab !== "holders";
   }
 }
-
 function syncOthersSubTabUi() {
   const view = othersSubTab;
   if (els.panelOthers) {
@@ -6717,6 +6738,11 @@ function bootstrapOthersSubTab(view = othersSubTab) {
     if (!financingBootstrapped) {
       financingBootstrapped = true;
       loadFinancing({ refresh: false });
+    }
+  } else if (view === "blocktrade") {
+    if (!blocktradeBootstrapped) {
+      blocktradeBootstrapped = true;
+      loadBlockTrade({ refresh: false });
     }
   }
 }
@@ -14045,6 +14071,128 @@ function setupFinancingBox() {
     els.financingRefreshBtn.dataset.bound = "1";
     els.financingRefreshBtn.addEventListener("click", () =>
       loadFinancing({ refresh: true })
+    );
+  }
+}
+
+function paintBlockTradeSummary(data) {
+  if (!els.blocktradeSummary) return;
+  const s = (data && data.summary) || null;
+  if (!s || !data || !data.count) {
+    if (blocktradeState.loading) {
+      els.blocktradeSummary.innerHTML = Array.from({ length: 6 }, () =>
+        financingCard("—", "—", "—")
+      ).join("");
+    } else {
+      els.blocktradeSummary.innerHTML = `<p class="muted">暂无大宗交易记录</p>`;
+    }
+    return;
+  }
+  const avg = Number(s.avg_premium);
+  const avgTone = !Number.isFinite(avg) ? "" : avg > 0 ? "up" : avg < 0 ? "down" : "";
+  const rangeSub = [s.first_day, s.last_day].filter(Boolean).join(" ~ ");
+  const cards = [
+    financingCard("成交笔数", `${s.count || 0} 笔`, `${s.trade_days || 0} 个交易日`),
+    financingCard("累计成交额", s.total_amount_fmt || "—", "区间成交金额合计"),
+    financingCard("累计成交量", s.total_volume_fmt || "—", "成交股数合计"),
+    financingCard(
+      "溢价 / 折价 / 平价",
+      `${s.premium_count || 0} / ${s.discount_count || 0} / ${s.flat_count || 0}`,
+      "笔数分布"
+    ),
+    financingCard("平均折溢价", s.avg_premium_fmt || "—", "成交价相对收盘价", avgTone),
+    financingCard("统计区间", rangeSub || "—", "记录覆盖范围"),
+  ];
+  els.blocktradeSummary.innerHTML = cards.join("");
+}
+
+function paintBlockTradeTable(data) {
+  if (!els.blocktradeTable) return;
+  const items = Array.isArray(data && data.items) ? data.items : [];
+  if (els.blocktradeCountMeta) {
+    els.blocktradeCountMeta.textContent = items.length
+      ? `共 ${data.count || items.length} 笔${data.name ? " · " + data.name : ""}`
+      : "";
+  }
+  if (!items.length) {
+    els.blocktradeTable.innerHTML = `<p class="muted" style="padding:12px">暂无大宗交易记录</p>`;
+    return;
+  }
+  const rows = items
+    .slice()
+    .reverse()
+    .map((it) => {
+      const pn = Number(it.premium);
+      const premCls = Number.isFinite(pn) ? (pn > 0 ? " is-up" : pn < 0 ? " is-down" : "") : "";
+      return `<tr class="is-row">
+        <td>${escapeHtml(displayValue(it.time))}</td>
+        <td class="num">${escapeHtml(displayValue(it.price_fmt))}</td>
+        <td class="num"><span class="bt-prem${premCls}">${escapeHtml(displayValue(it.premium_fmt))}</span></td>
+        <td class="num">${escapeHtml(displayValue(it.volume_fmt))}</td>
+        <td class="num">${escapeHtml(displayValue(it.amount_fmt))}</td>
+        <td>${escapeHtml(displayValue(it.buyer))}</td>
+        <td>${escapeHtml(displayValue(it.seller))}</td>
+      </tr>`;
+    })
+    .join("");
+  els.blocktradeTable.innerHTML = `<table class="market-table">
+    <thead><tr><th>日期</th><th class="num">成交价</th><th class="num">折溢价</th><th class="num">成交量</th><th class="num">成交额</th><th>买方营业部</th><th>卖方营业部</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+}
+
+function paintBlockTrade() {
+  const data = blocktradeState.data;
+  if (els.blocktradeMeta) {
+    if (blocktradeState.loading) {
+      els.blocktradeMeta.textContent = "正在加载…";
+    } else {
+      const bits = [];
+      if (data && data.name) bits.push(data.name);
+      if (data && data.summary && data.summary.last_day) bits.push(`最新 ${data.summary.last_day}`);
+      if (data && data.updated_at) bits.push(`更新 ${data.updated_at}`);
+      els.blocktradeMeta.textContent = bits.join(" · ") || "大宗交易";
+    }
+  }
+  if (els.blocktradeError) {
+    els.blocktradeError.textContent = blocktradeState.error || "";
+    els.blocktradeError.classList.toggle("hidden", !blocktradeState.error);
+  }
+  if (blocktradeState.loading && !data) {
+    if (els.blocktradeSummary) els.blocktradeSummary.innerHTML = `<p class="muted">正在加载大宗交易…</p>`;
+    return;
+  }
+  paintBlockTradeSummary(data);
+  paintBlockTradeTable(data);
+  if (els.blocktradeNote) {
+    els.blocktradeNote.textContent =
+      "大宗交易为盘后场外协议成交（含机构专用 / 营业部撮合），成交价可与当日收盘价存在折溢价，仅供研究参考。";
+  }
+}
+
+async function loadBlockTrade({ refresh = false } = {}) {
+  if (!code || blocktradeState.loading) return;
+  blocktradeState.loading = true;
+  blocktradeState.error = "";
+  paintBlockTrade();
+  try {
+    const qs = new URLSearchParams({ code, limit: "500" });
+    if (refresh) qs.set("refresh", "1");
+    const res = await api(`/api/stocks/block-trade?${qs.toString()}`);
+    blocktradeState.data = res.data || null;
+  } catch (err) {
+    blocktradeState.error = (err && err.message) || String(err);
+  } finally {
+    blocktradeState.loading = false;
+    paintBlockTrade();
+  }
+}
+
+function setupBlockTradeBox() {
+  if (els.blocktradeRefreshBtn && els.blocktradeRefreshBtn.dataset.bound !== "1") {
+    els.blocktradeRefreshBtn.dataset.bound = "1";
+    els.blocktradeRefreshBtn.addEventListener("click", () =>
+      loadBlockTrade({ refresh: true })
     );
   }
 }
@@ -25761,6 +25909,7 @@ setupFinancialsBox();
 setupCompanyListBox();
 setupOthersSubTabs();
 setupFinancingBox();
+setupBlockTradeBox();
 setupJudgmentSubTabs();
 setupNewsFolding();
 setupMainTabs();

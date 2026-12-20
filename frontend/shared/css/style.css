@@ -5108,7 +5108,8 @@ html.company-charts-on .company-panel[data-panel="news"][data-news-source="repor
 
 .company-panel[data-panel="others"][data-others-view="lhb"] .others-view[data-others-view="lhb"],
 .company-panel[data-panel="others"][data-others-view="holders"] .others-view[data-others-view="holders"],
-.company-panel[data-panel="others"][data-others-view="financing"] .others-view[data-others-view="financing"] {
+.company-panel[data-panel="others"][data-others-view="financing"] .others-view[data-others-view="financing"],
+.company-panel[data-panel="others"][data-others-view="blocktrade"] .others-view[data-others-view="blocktrade"] {
   display: flex !important;
 }
 
@@ -20127,7 +20128,8 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 }
 
 /* ===== 融资分红（公司详情 · 其他） ===== */
-.company-panel[data-panel="others"] .others-view[data-others-view="financing"] .financing-layout {
+.company-panel[data-panel="others"] .others-view[data-others-view="financing"] .financing-layout,
+.company-panel[data-panel="others"] .others-view[data-others-view="blocktrade"] .financing-layout {
   flex: 1 1 0%;
   min-height: 0;
   display: flex;
@@ -20185,6 +20187,19 @@ html.company-charts-on .company-panel[data-panel="judgment"] .judgment-view > .d
 }
 
 .financing-card-value.is-down {
+  color: var(--down, #2a9d8f);
+}
+
+/* 大宗交易折溢价：溢价(正)红、折价(负)绿，沿用 A 股涨跌色 */
+.bt-prem {
+  font-variant-numeric: tabular-nums;
+}
+
+.bt-prem.is-up {
+  color: var(--up, #e63946);
+}
+
+.bt-prem.is-down {
   color: var(--down, #2a9d8f);
 }
 

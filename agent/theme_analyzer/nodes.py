@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import date
@@ -339,5 +340,22 @@ def save_report(state: ThemeAnalyzerState) -> dict:
 
     emit_progress("ta_save", "正在保存解析报告…", phase="save_file", status="running")
     path.write_text(state.get("report_markdown") or "", encoding="utf-8")
+
+    # 同目录写一份结构化 JSON（同名 .json），供前端「回看历史」时还原卡片样式
+    sidecar = path.with_suffix(".json")
+    try:
+        payload = {
+            "stock_name": state.get("stock_name") or "",
+            "stock_code": state.get("stock_code") or "",
+            "data_cutoff_date": state.get("data_cutoff_date") or "",
+            "themes": state.get("analysis_themes") or [],
+            "key_points": state.get("analysis_points") or [],
+        }
+        sidecar.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.info("题材热点解析 JSON sidecar 写入失败 %s: %s", sidecar.name, exc)
+
     emit_progress("ta_save", f"已保存至 {path.name}", phase="done", status="done")
     return {"report_path": str(path)}

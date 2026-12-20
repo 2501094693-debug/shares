@@ -4,6 +4,7 @@
     { key: "shares", href: "/shares", title: "个股行情 · 涨幅排序", ico: "▤", label: "个股行情" },
     { key: "steep", href: "/steep", title: "涨跌停 · 多日名单", ico: "↕", label: "涨跌停" },
     { key: "analysis", href: "/analysis", title: "行情研判 · 轮动 / 涨跌停", ico: "▥", label: "行情研判" },
+    { key: "capital-flow", href: "/capital-flow", title: "资金动向 · 国家队监控", ico: "⛁", label: "资金动向" },
     { key: "industry", href: "/industry", title: "行业树 · 地图与分类", ico: "◈", label: "行业树" },
     { key: "fund", href: "/fund", title: "基金 · ETF / LOF / 开放式", ico: "◉", label: "基金" },
     { key: "futures", href: "/futures", title: "期货 · 商品 / 金融六所", ico: "⬡", label: "期货" },
@@ -18,6 +19,7 @@
     if (path.startsWith("/market")) return "market";
     if (path.startsWith("/shares")) return "shares";
     if (path.startsWith("/analysis") || path.startsWith("/screen")) return "analysis";
+    if (path.startsWith("/capital-flow")) return "capital-flow";
     if (path.startsWith("/steep")) return "steep";
     if (path.startsWith("/mine")) return "mine";
     if (path.startsWith("/industry")) return "industry";
