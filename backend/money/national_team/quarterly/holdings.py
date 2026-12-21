@@ -1,8 +1,8 @@
 """国家队季报持仓穿透：扫描十大股东，统计累计持仓。
 
 国家队不披露每日持仓，只能通过季报「十大股东 / 十大流通股东」推断。本模块对
-一个股票池逐只拉取股东列表，用 :mod:`money.national_team.entities` 匹配国家队系
-机构，再按报告期 / 实体聚合出"累计持仓市值、持仓只数、环比增减"。
+一个股票池逐只拉取股东列表，用 :mod:`money.national_team.quarterly.entities` 匹配
+国家队系机构，再按报告期 / 实体聚合出"累计持仓市值、持仓只数、环比增减"。
 
 局限（务必知悉）：
 - 只能看到**前十大**股东里的国家队；若持仓未进前十则看不到，会低估；
@@ -16,7 +16,7 @@ from typing import Any
 
 from company.statistics.holdings.holders import fetch_top_holders
 
-from money.national_team.entities import ENTITY_LABELS, classify_holder
+from money.national_team.quarterly.entities import ENTITY_LABELS, classify_holder
 
 
 def _match(code: str, stock_name: str, items: list[dict[str, Any]], date: str) -> list[dict[str, Any]]:

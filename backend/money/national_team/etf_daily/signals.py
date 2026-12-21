@@ -22,11 +22,12 @@ REVERSAL_INDEX_DROP = -1.0
 def evaluate(items: list[dict[str, Any]], index_pct: float | None = None) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
 
-    total_inflow = sum((it.get("est_net_buy") or 0) for it in items if (it.get("est_net_buy") or 0) > 0)
-    core_inflow = sum(
+    # 与概览口径保持一致：用净额（流入-流出）判断，而不是只加总流入项
+    total_net = sum((it.get("est_net_buy") or 0) for it in items)
+    core_net = sum(
         (it.get("est_net_buy") or 0)
         for it in items
-        if it.get("priority") == 0 and (it.get("est_net_buy") or 0) > 0
+        if it.get("priority") == 0
     )
 
     # 1) 单只 ETF 份额突变
@@ -47,26 +48,26 @@ def evaluate(items: list[dict[str, Any]], index_pct: float | None = None) -> lis
             )
 
     # 2) 全宽基合计大额净申购
-    if total_inflow >= BIG_INFLOW:
+    if total_net >= BIG_INFLOW:
         out.append(
             {
                 "type": "big_inflow",
                 "level": "high",
                 "confidence": 0.85,
-                "message": f"头部宽基 ETF 合计净申购约 {total_inflow / 1e8:.1f} 亿元，疑似国家队入场",
-                "amount_yi": round(total_inflow / 1e8, 2),
+                "message": f"头部宽基 ETF 合计净申购约 {total_net / 1e8:.1f} 亿元，疑似国家队入场",
+                "amount_yi": round(total_net / 1e8, 2),
             }
         )
 
     # 3) 核心通道大额净申购
-    if core_inflow >= CORE_BIG_INFLOW and total_inflow < BIG_INFLOW:
+    if core_net >= CORE_BIG_INFLOW and total_net < BIG_INFLOW:
         out.append(
             {
                 "type": "core_inflow",
                 "level": "medium",
                 "confidence": 0.8,
-                "message": f"核心护盘通道（沪深300/上证50/中证500）净申购约 {core_inflow / 1e8:.1f} 亿元",
-                "amount_yi": round(core_inflow / 1e8, 2),
+                "message": f"核心护盘通道（各宽基主力 ETF）净申购约 {core_net / 1e8:.1f} 亿元",
+                "amount_yi": round(core_net / 1e8, 2),
             }
         )
 
@@ -74,7 +75,7 @@ def evaluate(items: list[dict[str, Any]], index_pct: float | None = None) -> lis
     if (
         index_pct is not None
         and index_pct <= REVERSAL_INDEX_DROP
-        and total_inflow > 0
+        and total_net > 0
     ):
         out.append(
             {
@@ -83,9 +84,9 @@ def evaluate(items: list[dict[str, Any]], index_pct: float | None = None) -> lis
                 "confidence": 0.9,
                 "message": (
                     f"沪深300 当日 {index_pct:+.2f}% 下跌，但宽基 ETF 仍净申购 "
-                    f"{total_inflow / 1e8:.1f} 亿元，呈逆势护盘特征"
+                    f"{total_net / 1e8:.1f} 亿元，呈逆势护盘特征"
                 ),
-                "amount_yi": round(total_inflow / 1e8, 2),
+                "amount_yi": round(total_net / 1e8, 2),
             }
         )
 

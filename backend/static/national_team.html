@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>国家队 ETF · 资金动向</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/capital-flow.css">
+</head>
+<body>
+  <div class="cf-bg" aria-hidden="true">
+    <span class="cf-orb cf-orb-a"></span>
+    <span class="cf-orb cf-orb-b"></span>
+    <span class="cf-grid"></span>
+  </div>
+
+  <div class="cf-wrap cf-dashboard">
+    <header class="cf-topbar">
+      <div>
+        <p class="cf-kicker">NATIONAL TEAM · ETF FLOW</p>
+        <h1>国家队 ETF 资金动向</h1>
+        <p class="cf-meta" id="cfMeta">正在读取交易所每日份额…</p>
+      </div>
+      <div class="cf-topbar-right">
+        <span class="cf-live"><span class="cf-live-dot" id="cfLiveDot"></span><span id="cfLiveText">加载中</span></span>
+        <button class="cf-refresh" id="cfRefreshBtn" type="button">
+          <span class="cf-refresh-icon">↻</span>
+          <span>刷新数据</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="cf-notice" id="cfNotice">
+      <strong>口径说明</strong>
+      净申购 = 相邻交易日 ETF 总份额差 × 当日收盘价（交易所每日披露）；假设份额增量全部归因国家队，
+      属于上限估算，可能混入普通投资者申赎，仅供参考，非官方持仓。
+    </div>
+
+    <div class="cf-error" id="cfError" hidden></div>
+
+    <section class="cf-panel cf-section" id="sec-raw">
+      <div class="cf-sec-head">
+        <div class="cf-sec-title">
+          <span class="cf-sec-no">01</span>
+          <div>
+            <h2>原始数据 · 每只 ETF 的每日成交量与份额</h2>
+            <p>逐只 ETF 柱状图 · 点击任意卡片可在下方聚焦</p>
+          </div>
+        </div>
+        <div class="cf-sec-tools">
+          <div class="cf-seg" id="cfRangeTabs" role="tablist" aria-label="统计窗口">
+            <button type="button" data-days="30">30日</button>
+            <button type="button" data-days="60" class="is-active">60日</button>
+            <button type="button" data-days="120">120日</button>
+            <button type="button" data-days="250">250日</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="cf-raw-cards" id="cfRawGrid">
+        <p class="cf-empty">正在读取每只 ETF 的每日成交量与份额…</p>
+      </div>
+      <p class="cf-footnote">
+        成交量来自腾讯日 K（换算为亿份，1 手 = 100 份）；总份额来自沪深交易所每日披露。
+        <span id="cfWindowHint"></span>
+      </p>
+    </section>
+
+    <section class="cf-panel cf-section" id="sec-net">
+      <div class="cf-sec-head">
+        <div class="cf-sec-title">
+          <span class="cf-sec-no">02</span>
+          <div>
+            <h2>每日净申购走势</h2>
+            <p>份额变化 × 收盘价 · 全体合计与所选 ETF 柱状图</p>
+          </div>
+        </div>
+        <div class="cf-sec-tools">
+          <select class="cf-select" id="cfFundSelect" aria-label="选择 ETF"></select>
+        </div>
+      </div>
+
+      <div class="cf-net-grid">
+        <div class="cf-chart-pane">
+          <div class="cf-chart-head">
+            <span>全体监控 ETF 合计</span>
+            <em>单位：亿元 · 红涨绿跌</em>
+          </div>
+          <div class="cf-stat-row cf-stat-row-sm" id="cfTotalNetStats"></div>
+          <div class="cf-chart cf-chart-tall" id="cfNetTotalChart"></div>
+        </div>
+        <div class="cf-chart-pane">
+          <div class="cf-chart-head">
+            <span id="cfNetFundTag">所选 ETF</span>
+            <em>单位：亿元 · 红涨绿跌</em>
+          </div>
+          <div class="cf-stat-row cf-stat-row-sm" id="cfNetStats"></div>
+          <div class="cf-chart cf-chart-tall" id="cfNetChart"></div>
+        </div>
+      </div>
+      <p class="cf-footnote" id="cfNetNote">净流入为红色、净流出为绿色；窗口与 01 一致。</p>
+    </section>
+
+    <section class="cf-panel cf-section" id="sec-sector">
+      <div class="cf-sec-head">
+        <div class="cf-sec-title">
+          <span class="cf-sec-no">03</span>
+          <div>
+            <h2>各板块 ETF 累计净申购</h2>
+            <p>按板块汇总 · 附每只 ETF 明细</p>
+          </div>
+        </div>
+        <div class="cf-sec-tools">
+          <span class="cf-tag" id="cfSectorWindow">近 60 交易日</span>
+        </div>
+      </div>
+
+      <div class="cf-sector-meta" id="cfSectorMeta"></div>
+      <div class="cf-hbar-list" id="cfSectorBars"></div>
+      <div class="cf-sector-grid" id="cfSectorCards"></div>
+      <p class="cf-footnote">
+        板块与 ETF 均按窗口内累计净申购排序；点击任意 ETF 可在 02 查看其每日净申购走势。
+      </p>
+    </section>
+
+    <section class="cf-panel cf-section cf-summary-section" id="sec-total">
+      <div class="cf-sec-head">
+        <div class="cf-sec-title">
+          <span class="cf-sec-no">04</span>
+          <div>
+            <h2>国家队累计申购汇总</h2>
+            <p>全部监控 ETF 加总 · 板块 / ETF 构成饼图</p>
+          </div>
+        </div>
+        <div class="cf-sec-tools">
+          <span class="cf-tag cf-tag-strong" id="cfTotalWindow">近 60 交易日</span>
+        </div>
+      </div>
+
+      <div class="cf-summary-grid">
+        <div class="cf-summary-card">
+          <p class="cf-total-label">国家队累计申购量（估算 · 净流入日合计）</p>
+          <div class="cf-total" id="cfTotalValue">--</div>
+          <p class="cf-total-sub" id="cfTotalDate"></p>
+          <div class="cf-total-stats" id="cfTotalStats"></div>
+        </div>
+
+        <div class="cf-pie-wrap">
+          <div class="cf-pie-head">
+            <div>
+              <span class="cf-pie-title">累计申购构成</span>
+              <em id="cfPieSub">按板块</em>
+            </div>
+            <div class="cf-seg cf-seg-sm" id="cfPieMode">
+              <button type="button" data-mode="sector" class="is-active">按板块</button>
+              <button type="button" data-mode="etf">按 ETF</button>
+            </div>
+          </div>
+          <div class="cf-pie-body">
+            <div class="cf-pie" id="cfPie"></div>
+            <div class="cf-legend" id="cfPieLegend"></div>
+          </div>
+          <p class="cf-footnote" id="cfPieNote"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="cf-panel cf-section cf-holdings">
+      <button class="cf-hold-head" id="cfHoldHead" type="button" aria-expanded="false">
+        <span>附 · 季报持仓穿透（国家队十大股东）</span>
+        <span class="cf-hold-toggle">展开</span>
+      </button>
+      <div class="cf-hold-body" id="cfHoldBody" hidden>
+        <div class="cf-hold-form">
+          <input class="cf-input" id="cfHoldCodes" type="text" placeholder="股票代码，逗号分隔，如 601398,600036,601318">
+          <select class="cf-select cf-select-sm" id="cfHoldScope">
+            <option value="free">十大流通股东</option>
+            <option value="holders">十大股东</option>
+          </select>
+          <button class="cf-btn" id="cfHoldBtn" type="button">扫描</button>
+        </div>
+        <div class="cf-hold-result" id="cfHoldResult">
+          <p class="cf-empty">输入股票代码后扫描，只覆盖前十大股东中可见的国家队，季度快照。</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="cf-footer">
+      <span>数据源：腾讯证券日 K · 上交所 / 深交所每日份额 · 东方财富季报</span>
+      <span>仅供研究参考，不构成投资建议</span>
+    </footer>
+  </div>
+
+  <script src="/static/js/capital-flow.js"></script>
+</body>
+</html>

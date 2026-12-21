@@ -1,7 +1,8 @@
 """国家队监控 HTTP 路由（FastAPI）。
 
 通过头部宽基 ETF 的份额申赎，推断国家队（汇金 / 证金 / 社保等）借道 ETF 的
-动向。份额净申购为按"每日快照差分"的估算，可能混入普通投资者申赎，仅供参考。
+动向。净申购优先按沪深交易所每日披露份额差分估算（交易所不可用时退回本地快照），
+可能混入普通投资者申赎，仅供参考。
 """
 
 from __future__ import annotations
@@ -10,7 +11,9 @@ from fastapi import APIRouter, Query
 
 from core.api import err, ok
 
-from money.national_team import etf_implied, holdings, service, universe
+from money.national_team.etf_daily import etf_implied, service, universe
+from money.national_team.pnl import service as pnl_service
+from money.national_team.quarterly import holdings
 
 router = APIRouter(prefix="/api/money/national-team", tags=["money-national-team"])
 
@@ -51,6 +54,21 @@ def etf_dashboard(
         return err(str(exc), 500)
 
 
+@router.get("/matrix")
+def etf_daily_matrix(
+    limit: int = Query(250, ge=30, le=400, description="每个 ETF 返回的交易日根数"),
+    refresh: str = Query("0", description="1=清空进程内缓存并重新取最新数据"),
+):
+    """全部监控 ETF 的每日原始数据矩阵（成交量、份额、估算净申购）。
+
+    一次性供前端绘制：各 ETF 成交量/份额柱状图、每日净申购、板块累计与总量饼图。
+    """
+    try:
+        return ok(service.daily_matrix(limit=limit, refresh=refresh == "1"))
+    except Exception as exc:  # noqa: BLE001
+        return err(str(exc), 500)
+
+
 @router.get("/etf/{code}")
 def etf_history(
     code: str,
@@ -70,7 +88,7 @@ def etf_daily_history(
     code: str,
     limit: int = Query(320, ge=20, le=1000, description="历史日K根数"),
 ):
-    """单只 ETF 的长历史：成交额（腾讯日K，多年）+ 份额（本地快照累积）。"""
+    """单只 ETF 的长历史：成交额（腾讯日K，多年）+ 份额（沪深交易所每日披露）。"""
     try:
         return ok(service.daily_history(code, limit=limit))
     except ValueError as exc:
@@ -85,7 +103,10 @@ def etf_range(
     end: str = Query("", description="截止日期 YYYY-MM-DD，留空取最近快照日"),
     codes: str = Query("", description="ETF代码，逗号分隔；留空统计全部监控基金"),
 ):
-    """区间统计：各基金份额变化、区间净申购、累计成交额（用于柱状图对比）。"""
+    """区间统计：各基金份额变化、区间净申购、累计成交额（用于柱状图对比）。
+
+    优先使用交易所每日披露份额 + 腾讯日K收盘价逐日差分；交易所不可用时退回本地快照。
+    """
     try:
         code_list = [c.strip() for c in (codes or "").split(",") if c.strip()] or None
         return ok(
@@ -145,9 +166,33 @@ def etf_implied_positions(
     codes: str = Query("", description="ETF代码，逗号分隔，如 510300,510050；留空监控全部"),
     date: str = Query("", description="日期 YYYY-MM-DD，留空取今日"),
 ):
-    """国家队借道ETF的基金层面持仓推算（各ETF今日净变化 + 累计推算持仓）。"""
+    """国家队借道ETF的基金层面持仓推算（各ETF今日净变化 + 近250交易日累计推算）。"""
     try:
         code_list = [c.strip() for c in (codes or "").split(",") if c.strip()] or None
         return ok(etf_implied.fund_positions(date=date.strip() or None, codes=code_list))
+    except Exception as exc:  # noqa: BLE001
+        return err(str(exc), 500)
+
+
+@router.get("/pnl")
+def etf_pnl(
+    start: str = Query("", description="基线日 YYYY-MM-DD，留空取数据可及最早日"),
+    codes: str = Query("", description="ETF代码，逗号分隔；留空监控全部"),
+    min_day_yi: float = Query(1.0, description="护盘批次判定：单日净申购阈值（亿元）"),
+):
+    """国家队 ETF 推算持仓的浮动盈亏（加权平均成本净持仓 + 护盘批次明细）。
+
+    基于 ETF 每日总份额净申赎 + 前复权收盘价做成本记账，输出单 ETF / 板块 / 组合三级的
+    成本、当前市值、浮动盈亏，以及每一波护盘批次的买入成本与当前浮盈。
+    """
+    try:
+        code_list = [c.strip() for c in (codes or "").split(",") if c.strip()] or None
+        return ok(
+            pnl_service.report(
+                start=start.strip() or None,
+                codes=code_list,
+                min_day_yi=min_day_yi,
+            )
+        )
     except Exception as exc:  # noqa: BLE001
         return err(str(exc), 500)
