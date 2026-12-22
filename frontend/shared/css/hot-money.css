@@ -1,0 +1,206 @@
+/* ============================================================================
+   资金动向 · 游资动向模块（前缀 cf-hm-）
+   ---------------------------------------------------------------
+   复用 foreign-seat.css 的 cf-fs-* 组件（面板 / 表格 / 卡片 / 空态 / 徽标）；
+   此处补齐配色令牌，并补充游资专用样式（顶部工具条、KPI、榜单排名、
+   胜率条、席位明细）。
+   ============================================================================ */
+
+#cfModuleHotMoney {
+  --fs-accent: #2ad4b8;
+  --fs-up: #ff5d6c;
+  --fs-down: #3dd68c;
+  --fs-ink: #e8eef7;
+  --fs-muted: #8494a8;
+  --fs-line: rgba(70, 210, 190, 0.18);
+  --fs-line-soft: rgba(140, 170, 200, 0.1);
+  --fs-panel-bg: linear-gradient(180deg, rgba(13, 21, 34, 0.92), rgba(8, 13, 22, 0.88));
+  --fs-card-bg: rgba(7, 11, 18, 0.5);
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* ---------- 顶部工具条 ---------- */
+.cf-hm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 18px;
+  margin: 2px 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--fs-line);
+  border-radius: 10px;
+  background: var(--fs-panel-bg);
+}
+.cf-hm-bar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cf-hm-bar-label {
+  font-size: 11.5px;
+  color: var(--fs-muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.cf-hm-bar .cf-seg {
+  border-color: var(--fs-line);
+  border-radius: 8px;
+}
+.cf-hm-bar .cf-seg button {
+  padding: 6px 13px;
+  font-size: 12px;
+}
+.cf-hm-spacer {
+  flex: 1 1 auto;
+}
+
+/* ---------- KPI 概览 ---------- */
+.cf-hm-kpis {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 16px;
+}
+@media (max-width: 900px) {
+  .cf-hm-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .cf-hm-kpis { grid-template-columns: 1fr; }
+}
+.cf-hm-kpis .cf-fs-stat {
+  justify-content: center;
+}
+.cf-hm-kpis .cf-fs-stat-v {
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.25;
+}
+.cf-hm-kpis .cf-fs-stat-v.is-small {
+  font-size: 15px;
+  font-weight: 600;
+}
+.cf-fs-stat-s {
+  font-size: 11px;
+  color: var(--fs-muted);
+  line-height: 1.4;
+}
+
+/* ---------- 榜单块 ---------- */
+.cf-hm-board {
+  padding: 4px 18px 16px;
+}
+.cf-hm-table {
+  font-size: 12px;
+}
+.cf-hm-board .cf-fs-dept {
+  max-width: 320px;
+}
+.cf-hm-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--fs-muted);
+  background: rgba(255, 255, 255, 0.05);
+}
+.cf-hm-rank.is-top {
+  color: #0b1320;
+  background: linear-gradient(135deg, var(--fs-accent), #5b8def);
+}
+.cf-hm-row {
+  cursor: pointer;
+}
+.cf-hm-row:hover td {
+  background: rgba(42, 212, 184, 0.06);
+}
+.cf-hm-row:hover .cf-fs-dept {
+  color: var(--fs-accent);
+}
+.cf-hm-gauge {
+  min-width: 64px;
+  height: 8px;
+}
+
+/* 榜单标题类型小标签 */
+.cf-hm-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  border: 1px solid transparent;
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.cf-hm-tag.is-volume {
+  color: var(--fs-accent);
+  border-color: rgba(42, 212, 184, 0.4);
+  background: rgba(42, 212, 184, 0.1);
+}
+.cf-hm-tag.is-win-top {
+  color: #f0b429;
+  border-color: rgba(240, 180, 41, 0.4);
+  background: rgba(240, 180, 41, 0.1);
+}
+.cf-hm-tag.is-win-bottom {
+  color: #a06bff;
+  border-color: rgba(160, 107, 255, 0.42);
+  background: rgba(160, 107, 255, 0.12);
+}
+
+/* ---------- 席位明细 ---------- */
+.cf-hm-detail-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 20px 8px;
+}
+.cf-hm-detail-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 20px 14px;
+}
+.cf-hm-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 4px 11px;
+  border: 1px solid var(--fs-line-soft);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 11.5px;
+  color: var(--fs-muted);
+  white-space: nowrap;
+}
+.cf-hm-chip b {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fs-ink);
+}
+.cf-hm-chip b.cf-fs-up { color: var(--fs-up); }
+.cf-hm-chip b.cf-fs-down { color: var(--fs-down); }
+
+.btn.cf-hm-close {
+  padding: 4px 12px;
+  font-size: 11.5px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--fs-line-soft);
+  color: var(--fs-muted);
+  border-radius: 6px;
+}
+.btn.cf-hm-close:hover {
+  color: var(--fs-ink);
+  border-color: rgba(42, 212, 184, 0.4);
+}

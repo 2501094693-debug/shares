@@ -85,6 +85,8 @@ from market.funds.fund.service import service as fund_service
 from market.futures.service import service as futures_service
 from money.eastmoney.api import router as list_router
 from money.national_team.api import router as national_team_router
+from money.foreign_seat.api import router as foreign_seat_router
+from money.hot_money.api import router as hot_money_router
 from market.api import router as market_router
 from world.api import router as world_router
 from exponent.api import router as exponent_router
@@ -290,6 +292,8 @@ app.include_router(screen_router)
 app.include_router(mine_router)
 app.include_router(money_ths_router)
 app.include_router(national_team_router)
+app.include_router(foreign_seat_router)
+app.include_router(hot_money_router)
 try:
     from mine.synchro.api import router as mine_synchro_router
 

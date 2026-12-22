@@ -1,0 +1,692 @@
+/* ============================================================================
+   资金动向 · 外资龙虎榜席位模块样式（前缀 cf-fs-）
+   ---------------------------------------------------------------
+   重新设计版：玻璃拟态 + 金融终端质感，布局与视觉整体重构
+   内容字段、文案、交互逻辑保持不变
+   ============================================================================ */
+
+/* ---------- 变量与配色令牌 ---------- */
+#cfModuleForeign {
+  --fs-accent: #2ad4b8;
+  --fs-up: #ff5d6c;
+  --fs-down: #3dd68c;
+  --fs-ink: #e8eef7;
+  --fs-muted: #8494a8;
+  --fs-line: rgba(70, 210, 190, 0.18);
+  --fs-line-soft: rgba(140, 170, 200, 0.1);
+  --fs-panel-bg: linear-gradient(180deg, rgba(13, 21, 34, 0.92), rgba(8, 13, 22, 0.88));
+  --fs-card-bg: rgba(7, 11, 18, 0.5);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cf-fs-up { color: var(--fs-up); }
+.cf-fs-down { color: var(--fs-down); }
+
+/* ---------- 二级子标签栏 ---------- */
+.cf-fs-subtabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 2px 0 16px;
+}
+.cf-fs-subtabs-bar .cf-seg {
+  border-color: var(--fs-line);
+  border-radius: 8px;
+}
+.cf-fs-subtabs-bar .cf-seg button {
+  padding: 7px 22px;
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+}
+
+/* ---------- 面板容器 ---------- */
+.cf-fs-panel.cf-panel {
+  margin-bottom: 16px;
+  position: relative;
+  border-color: var(--fs-line);
+  background: var(--fs-panel-bg);
+  overflow: hidden;
+  border-radius: 10px;
+}
+.cf-fs-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(42, 212, 184, 0.35), transparent);
+  opacity: 0.6;
+  pointer-events: none;
+}
+.cf-fs-panel > .cf-sec-head {
+  padding: 14px 20px;
+}
+
+/* ============================================================================
+   1) 实体画像 Hero 区
+   ============================================================================ */
+.cf-fs-hero {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.82fr) minmax(0, 1.55fr);
+  gap: 16px;
+  align-items: stretch;
+  padding: 16px 20px 20px;
+}
+@media (max-width: 820px) {
+  .cf-fs-hero { grid-template-columns: 1fr; }
+}
+
+/* 主视觉：当日净额 */
+.cf-fs-hero-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  justify-content: center;
+  padding: 18px 20px;
+  border: 1px solid var(--fs-line);
+  border-radius: 12px;
+  background:
+    radial-gradient(130% 150% at 0% 0%, rgba(42, 212, 184, 0.14), transparent 58%),
+    rgba(7, 14, 24, 0.66);
+  box-shadow: inset 0 0 0 1px rgba(42, 212, 184, 0.05), 0 14px 34px rgba(0, 0, 0, 0.34);
+  overflow: hidden;
+}
+.cf-fs-hero-main::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: linear-gradient(180deg, var(--fs-accent), rgba(42, 212, 184, 0.08));
+}
+.cf-fs-hero-main.cf-fs-up {
+  background:
+    radial-gradient(130% 150% at 0% 0%, rgba(255, 93, 108, 0.16), transparent 58%),
+    rgba(7, 14, 24, 0.66);
+}
+.cf-fs-hero-main.cf-fs-up::before { background: linear-gradient(180deg, var(--fs-up), rgba(255, 93, 108, 0.08)); }
+.cf-fs-hero-main.cf-fs-down {
+  background:
+    radial-gradient(130% 150% at 0% 0%, rgba(61, 214, 140, 0.16), transparent 58%),
+    rgba(7, 14, 24, 0.66);
+}
+.cf-fs-hero-main.cf-fs-down::before { background: linear-gradient(180deg, var(--fs-down), rgba(61, 214, 140, 0.08)); }
+
+.cf-fs-hero-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cf-fs-hero-kicker {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--fs-accent);
+  opacity: 0.92;
+}
+.cf-fs-hero-date {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--fs-muted);
+  padding: 2px 9px;
+  border: 1px solid var(--fs-line-soft);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.cf-fs-hero .cf-fs-net,
+.cf-fs-net {
+  font-family: var(--display);
+  font-size: clamp(34px, 5vw, 46px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: var(--fs-ink);
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.cf-fs-net.cf-fs-up { color: var(--fs-up); }
+.cf-fs-net.cf-fs-down { color: var(--fs-down); }
+.cf-fs-net .cf-fs-unit {
+  font-family: var(--font);
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--fs-muted);
+  letter-spacing: 0;
+}
+
+.cf-fs-hero-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cf-fs-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border: 1px solid var(--fs-line-soft);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 11.5px;
+  color: var(--fs-muted);
+  white-space: nowrap;
+}
+.cf-fs-pill b {
+  font-family: var(--mono);
+  font-weight: 600;
+  color: var(--fs-ink);
+  font-size: 13px;
+}
+
+/* 右侧画像统计 */
+.cf-fs-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 560px) {
+  .cf-fs-stats { grid-template-columns: 1fr; }
+}
+.cf-fs-stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--fs-line-soft);
+  border-radius: 12px;
+  background: var(--fs-card-bg);
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+  min-width: 0;
+  overflow: hidden;
+}
+.cf-fs-stat::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fs-accent);
+  box-shadow: 0 0 8px rgba(42, 212, 184, 0.6);
+  opacity: 0.7;
+}
+.cf-fs-stat:hover {
+  border-color: rgba(42, 212, 184, 0.42);
+  background: rgba(42, 212, 184, 0.06);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
+}
+.cf-fs-stat-k {
+  font-size: 11.5px;
+  color: var(--fs-muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cf-fs-stat-v {
+  font-family: var(--display);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.05;
+  color: var(--fs-ink);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+/* ============================================================================
+   2) 表格（当日明细 / 三分明细通用）
+   ============================================================================ */
+.cf-fs-table-wrap {
+  overflow-x: auto;
+  margin: 0;
+  max-width: 100%;
+  min-width: 0;
+}
+#cfModuleForeign .cf-panel {
+  min-width: 0;
+  max-width: 100%;
+}
+#cfModuleForeign .cf-fs-panel > .cf-fs-table-wrap {
+  padding: 4px 18px 16px;
+}
+
+.cf-fs-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+}
+.cf-fs-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  text-align: left;
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--fs-muted);
+  background: rgba(9, 15, 25, 0.98);
+  border-bottom: 1px solid rgba(70, 210, 190, 0.22);
+  padding: 11px 12px;
+  white-space: nowrap;
+}
+.cf-fs-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--fs-line-soft);
+  color: var(--fs-ink);
+  vertical-align: middle;
+}
+.cf-fs-table tbody tr {
+  transition: background 0.14s ease;
+}
+.cf-fs-table tbody tr:hover {
+  background: rgba(42, 212, 184, 0.06);
+}
+.cf-fs-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* 行级方向色条 */
+.cf-fs-tr.is-buy td:first-child { box-shadow: inset 3px 0 0 var(--fs-up); }
+.cf-fs-tr.is-sell td:first-child { box-shadow: inset 3px 0 0 var(--fs-down); }
+
+.cf-fs-table th.num,
+.cf-fs-table td.num {
+  text-align: right;
+  font-family: var(--mono);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.cf-fs-table td.num.cf-fs-up { color: var(--fs-up); font-weight: 500; }
+.cf-fs-table td.num.cf-fs-down { color: var(--fs-down); font-weight: 500; }
+
+.cf-fs-mono {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--fs-muted);
+  letter-spacing: 0.01em;
+}
+.cf-fs-name {
+  display: block;
+  font-weight: 500;
+  color: var(--fs-ink);
+}
+.cf-fs-dept {
+  max-width: 250px;
+  color: var(--fs-muted);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: normal;
+}
+.cf-fs-reason {
+  max-width: 200px;
+  color: var(--fs-muted);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: normal;
+}
+
+/* 买/卖方向徽标 */
+.cf-fs-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.cf-fs-badge.buy {
+  color: var(--fs-up);
+  border-color: rgba(255, 93, 108, 0.45);
+  background: rgba(255, 93, 108, 0.12);
+}
+.cf-fs-badge.sell {
+  color: var(--fs-down);
+  border-color: rgba(61, 214, 140, 0.45);
+  background: rgba(61, 214, 140, 0.12);
+}
+
+.cf-fs-empty {
+  text-align: center;
+  color: var(--fs-muted);
+  padding: 30px 8px;
+  font-size: 12.5px;
+}
+
+/* ============================================================================
+   3) 龙虎榜三分：胜率摘要卡 + 明细块
+   ============================================================================ */
+.cf-fs-flow-body {
+  padding: 6px 20px 20px;
+}
+
+.cf-fs-flow-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 10px 0 20px;
+}
+@media (max-width: 900px) {
+  .cf-fs-flow-cards { grid-template-columns: 1fr; }
+}
+
+.cf-fs-flow-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--fs-line-soft);
+  border-radius: 14px;
+  padding: 16px 18px 16px;
+  background: var(--fs-card-bg);
+  min-width: 0;
+  overflow: hidden;
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+.cf-fs-flow-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--fs-accent);
+}
+.cf-fs-flow-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.36);
+}
+
+/* 按类型着色：纯买偏红、纯卖偏绿、混合偏青 */
+.cf-fs-flow-card.is-pure_buy {
+  background: linear-gradient(150deg, rgba(255, 93, 108, 0.1), rgba(7, 11, 18, 0.5) 58%);
+  border-color: rgba(255, 93, 108, 0.3);
+}
+.cf-fs-flow-card.is-pure_buy::before { background: var(--fs-up); }
+.cf-fs-flow-card.is-pure_sell {
+  background: linear-gradient(150deg, rgba(61, 214, 140, 0.1), rgba(7, 11, 18, 0.5) 58%);
+  border-color: rgba(61, 214, 140, 0.3);
+}
+.cf-fs-flow-card.is-pure_sell::before { background: var(--fs-down); }
+.cf-fs-flow-card.is-mixed {
+  background: linear-gradient(150deg, rgba(42, 212, 184, 0.1), rgba(7, 11, 18, 0.5) 58%);
+  border-color: rgba(42, 212, 184, 0.3);
+}
+.cf-fs-flow-card.is-mixed::before { background: var(--fs-accent); }
+
+.cf-fs-flow-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cf-fs-flow-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--fs-ink);
+  letter-spacing: 0.01em;
+}
+.cf-fs-flow-sub {
+  font-size: 11px;
+  color: var(--fs-muted);
+  white-space: nowrap;
+}
+
+/* 胜率大数字 + 进度条 */
+.cf-fs-flow-win-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 8px 0 4px;
+}
+.cf-fs-flow-win {
+  font-family: var(--display);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--fs-ink);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.cf-fs-flow-win.cf-fs-up { color: var(--fs-up); }
+.cf-fs-flow-win.cf-fs-down { color: var(--fs-down); }
+.cf-fs-flow-gauge {
+  flex: 1 1 auto;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  min-width: 40px;
+}
+.cf-fs-flow-gauge i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.4s ease;
+}
+.cf-fs-flow-gauge i.cf-fs-up { background: linear-gradient(90deg, rgba(255, 93, 108, 0.4), var(--fs-up)); }
+.cf-fs-flow-gauge i.cf-fs-down { background: linear-gradient(90deg, rgba(61, 214, 140, 0.4), var(--fs-down)); }
+.cf-fs-flow-gauge i:not(.cf-fs-up):not(.cf-fs-down) { background: rgba(132, 148, 168, 0.4); }
+
+/* 卡片底部三项指标 */
+.cf-fs-flow-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--fs-line-soft);
+}
+.cf-fs-flow-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.cf-fs-flow-metrics .k {
+  font-size: 10px;
+  color: var(--fs-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cf-fs-flow-metrics .v {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fs-ink);
+  white-space: nowrap;
+}
+
+/* 每个分类的明细块 */
+.cf-fs-flow-block {
+  margin-top: 16px;
+  border: 1px solid var(--fs-line-soft);
+  border-radius: 12px;
+  background: var(--fs-card-bg);
+  overflow: hidden;
+}
+.cf-fs-flow-block:first-child {
+  margin-top: 4px;
+}
+.cf-fs-flow-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--fs-line-soft);
+  background: rgba(9, 15, 25, 0.5);
+  position: relative;
+}
+.cf-fs-flow-block-head::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--fs-accent);
+}
+.cf-fs-flow-block.is-pure_buy .cf-fs-flow-block-head::before { background: var(--fs-up); }
+.cf-fs-flow-block.is-pure_sell .cf-fs-flow-block-head::before { background: var(--fs-down); }
+.cf-fs-flow-block.is-mixed .cf-fs-flow-block-head::before { background: var(--fs-accent); }
+.cf-fs-flow-block-head strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fs-ink);
+  padding-left: 4px;
+}
+.cf-fs-flow-block-head .cf-hint {
+  color: var(--fs-muted);
+  font-size: 11px;
+}
+.cf-fs-flow-block .cf-fs-table-wrap { padding: 0 4px 6px; }
+.cf-fs-flow-block .cf-fs-table {
+  font-size: 11.5px;
+}
+.cf-fs-flow-block .cf-fs-table thead th {
+  padding: 9px 12px;
+  background: rgba(9, 15, 25, 0.4);
+}
+.cf-fs-flow-block .cf-fs-table td {
+  padding: 8px 12px;
+}
+
+/* ============================================================================
+   4) 工具条（区间切换 + 回补按钮）
+   ============================================================================ */
+.cf-fs-panel .cf-net-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.btn.cf-fs-backfill {
+  padding: 5px 13px;
+  font-size: 11.5px;
+  background: rgba(42, 212, 184, 0.08);
+  border: 1px solid rgba(42, 212, 184, 0.3);
+  color: var(--fs-accent);
+  border-radius: 6px;
+}
+.btn.cf-fs-backfill:hover {
+  background: rgba(42, 212, 184, 0.16);
+  border-color: rgba(42, 212, 184, 0.55);
+}
+.btn.cf-fs-backfill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 空/加载态 */
+.cf-fs-panel > .cf-fs-empty,
+.cf-fs-flow-body > .cf-fs-empty {
+  padding: 34px 18px;
+  text-align: center;
+}
+
+/* ============================================================================
+   5) 向后兼容：保留历史类名（当前视图未使用，避免其它入口失效）
+   ============================================================================ */
+.cf-fs-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+.cf-fs-card {
+  border: 1px solid var(--fs-line-soft);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--fs-card-bg);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.cf-fs-card:hover { border-color: rgba(42, 212, 184, 0.5); background: rgba(42, 212, 184, 0.075); }
+.cf-fs-card.is-active {
+  border-color: rgba(42, 212, 184, 0.75);
+  box-shadow: 0 0 0 1px rgba(42, 212, 184, 0.35) inset;
+  background: rgba(42, 212, 184, 0.1);
+}
+.cf-fs-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cf-fs-card-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fs-ink);
+  letter-spacing: 0.01em;
+}
+.cf-fs-org {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--fs-muted);
+  opacity: 0.85;
+}
+.cf-fs-kv {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--fs-line-soft);
+}
+.cf-fs-kv .k {
+  display: block;
+  font-size: 10.5px;
+  color: var(--fs-muted);
+}
+.cf-fs-kv .v {
+  display: block;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fs-ink);
+  margin-top: 1px;
+}
+.cf-fs-meta {
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--fs-muted);
+  line-height: 1.55;
+}
+.cf-fs-kv-3,
+.cf-fs-kv-4 {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+  flex: 1 1 360px;
+}
+.cf-fs-kv-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cf-fs-kv-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cf-fs-kv-flow {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+@media (max-width: 900px) {
+  .cf-fs-kv-3,
+  .cf-fs-kv-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cf-fs-kv-flow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .cf-fs-kv { grid-template-columns: 1fr; }
+  .cf-fs-net { font-size: 32px; }
+}

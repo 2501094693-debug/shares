@@ -9,6 +9,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/css/style.css?v=20261210-mode-hide" />
   <link rel="stylesheet" href="/css/capital-flow.css?v=20261224-pnl5" />
+  <link rel="stylesheet" href="/css/foreign-seat.css?v=20261223-redesign" />
+  <link rel="stylesheet" href="/css/hot-money.css?v=20261226-hotmoney" />
   <style>
     .cf-date-range-group { flex-wrap: wrap; }
     .cf-date-input { height: 30px; min-width: 132px; padding: 2px 8px; color-scheme: dark; }
@@ -26,6 +28,8 @@
       <div class="cf-module-bar">
         <nav class="cf-module-tabs" id="cfModuleTabs" aria-label="资金动向模块">
           <button class="cf-module-tab is-active" type="button" data-module="national">国家队</button>
+          <button class="cf-module-tab" type="button" data-module="foreign" title="外资席位 · 高盛 / 瑞银 / 摩根大通">外资</button>
+          <button class="cf-module-tab" type="button" data-module="hotmoney" title="游资营业部席位 · 成交额榜 / 胜率榜">游资</button>
         </nav>
         <div class="cf-module-actions">
           <span id="cfLiveDot" class="market-live" data-state="idle">IDLE</span>
@@ -195,6 +199,54 @@
       </section>
       </div><!-- /cfModuleNational -->
 
+      <!-- ===== 模块：外资（高盛 / 瑞银 / 摩根大通 二级子标签） ===== -->
+      <div class="cf-module hidden" id="cfModuleForeign" data-module="foreign">
+        <div class="cf-fs-subtabs-bar">
+          <div class="cf-seg cf-seg-sm" id="cfForeignSubTabs" aria-label="外资实体">
+            <button type="button" class="is-active" data-fs-entity="gs">高盛</button>
+            <button type="button" data-fs-entity="ubs">瑞银</button>
+            <button type="button" data-fs-entity="jpm">摩根大通</button>
+          </div>
+        </div>
+        <div id="cfForeignBody"></div>
+      </div><!-- /cfModuleForeign -->
+
+      <!-- ===== 模块：游资（基于东财龙虎榜营业部席位） ===== -->
+      <div class="cf-module hidden" id="cfModuleHotMoney" data-module="hotmoney">
+        <div class="cf-hm-bar">
+          <div class="cf-hm-bar-group">
+            <span class="cf-hm-bar-label">统计区间</span>
+            <div class="cf-seg cf-seg-sm" id="cfHmDays" aria-label="统计区间">
+              <button type="button" data-hm-days="10" class="is-active">近10日</button>
+              <button type="button" data-hm-days="20">近20日</button>
+              <button type="button" data-hm-days="40">近40日</button>
+              <button type="button" data-hm-days="60">近60日</button>
+            </div>
+          </div>
+          <div class="cf-hm-bar-group">
+            <span class="cf-hm-bar-label">胜率期限</span>
+            <div class="cf-seg cf-seg-sm" id="cfHmHorizon" aria-label="胜率期限">
+              <button type="button" data-hm-horizon="d1" class="is-active">次日</button>
+              <button type="button" data-hm-horizon="d2">2日</button>
+              <button type="button" data-hm-horizon="d5">5日</button>
+              <button type="button" data-hm-horizon="d10">10日</button>
+            </div>
+          </div>
+          <div class="cf-hm-bar-group">
+            <span class="cf-hm-bar-label">胜率最小样本</span>
+            <div class="cf-seg cf-seg-sm" id="cfHmSamples" aria-label="胜率最小样本">
+              <button type="button" data-hm-samples="5" class="is-active">≥5</button>
+              <button type="button" data-hm-samples="10">≥10</button>
+              <button type="button" data-hm-samples="20">≥20</button>
+            </div>
+          </div>
+          <div class="cf-hm-spacer"></div>
+          <button class="btn cf-fs-backfill" id="cfHmBackfill" type="button" title="按交易日回补东财龙虎榜游资席位（可能较慢）">回补历史</button>
+        </div>
+        <div id="cfHmBody"><div class="cf-fs-empty">加载中…</div></div>
+        <div id="cfHmDetail"></div>
+      </div><!-- /cfModuleHotMoney -->
+
       <div id="cfError" class="cf-error hidden"></div>
     </div>
   </div>
@@ -202,6 +254,6 @@
   <script src="/js/shared/vendor/echarts.min.js?v=5.5.1"></script>
   <script src="/js/shared/orbit-http.js?v=prefetch-20260912"></script>
   <script src="/js/shared/nav.js?v=20261201-limit-mode"></script>
-  <script src="/js/shared/capital-flow.js?v=20261224-pnl3"></script>
+  <script src="/js/shared/capital-flow.js?v=20261226-hotmoney"></script>
 </body>
 </html>

@@ -97,6 +97,868 @@
     }
   }
 
+  // ===== 外资龙虎榜席位：三个子模块（高盛 / 瑞银 / 摩根大通） =====
+  const FS_API = "/api/money/foreign-seat";
+  const FS_ENTITIES = [
+    { entity: "gs", label: "高盛", full: "高盛(中国)证券" },
+    { entity: "ubs", label: "瑞银", full: "瑞银证券" },
+    { entity: "jpm", label: "摩根大通", full: "摩根大通证券(中国)" },
+  ];
+  const fsState = {
+    loaded: false,
+    loading: null,
+    entity: "gs",
+    days: 5,
+    overview: null,
+    movers: null,
+    nationalMeta: undefined,
+  };
+
+  function fsToneClass(v) {
+    const n = num(v);
+    if (n === null || n === 0) return "";
+    return n > 0 ? "cf-fs-up" : "cf-fs-down";
+  }
+
+  function fsYi(v, digits) {
+    const n = num(v);
+    if (n === null) return "—";
+    const d = digits === undefined ? 3 : digits;
+    return fmtSigned(n / 1e8, d);
+  }
+
+  function fsYiCell(v, digits) {
+    const n = num(v);
+    const d = digits === undefined ? 3 : digits;
+    const cls = fsToneClass(n);
+    return '<td class="num' + (cls ? " " + cls : "") + '">' +
+      esc(fmtSigned(n === null ? null : n / 1e8, d)) + "</td>";
+  }
+
+  function fsEntityMeta(ent) {
+    return FS_ENTITIES.find((x) => x.entity === ent) || { entity: ent, label: ent, full: ent };
+  }
+
+  function fsProfileOf(ov, ent) {
+    return ((ov && ov.profiles) || []).find((p) => p && p.entity === ent && !p.error) || {};
+  }
+
+  function fsSummaryOf(ov, ent) {
+    const sums = ((ov && ov.daily) || {}).summary || [];
+    return sums.find((s) => s && s.entity === ent) || {};
+  }
+
+  function fsRowsOf(ov, ent) {
+    const rows = ((ov && ov.daily) || {}).rows || [];
+    return rows.filter((r) => r && r.entity === ent);
+  }
+
+  const FS_FLOW_KEYS = [
+    { key: "pure_buy", label: "基本上纯买" },
+    { key: "pure_sell", label: "基本上纯卖" },
+    { key: "mixed", label: "买卖都有" },
+  ];
+
+  function fsBuckets() {
+    return ((fsState.movers || {}).buckets) || {};
+  }
+
+  function fsBucketOf(key) {
+    return fsBuckets()[key] || {};
+  }
+
+  function fsPctTxt(v, digits) {
+    const n = num(v);
+    if (n === null) return "—";
+    const d = digits === undefined ? 2 : digits;
+    const sign = n > 0 ? "+" : "";
+    return sign + n.toFixed(d) + "%";
+  }
+
+  function fsWinRateTxt(v) {
+    const n = num(v);
+    return n === null ? "—" : n.toFixed(1) + "%";
+  }
+
+  function fsFollowOf(p, key) {
+    const item = (p.follow_success || {})[key];
+    if (!item) return "—";
+    const n = num(item.follow_success_rate);
+    return n === null ? "—" : n.toFixed(1) + "%";
+  }
+
+  function fsFollowCount(p, key) {
+    const item = (p.follow_success || {})[key];
+    const n = item ? num(item.main_buy_count) : null;
+    return n === null ? "" : "（" + n + "次）";
+  }
+
+  function fsDaysTabsHtml() {
+    const items = [5, 20, 60];
+    return '<div class="cf-seg cf-seg-sm" aria-label="统计区间">' +
+      items.map((d) => '<button type="button" data-fs-days="' + d + '"' +
+        (fsState.days === d ? ' class="is-active"' : "") + ">近" + d + "日</button>").join("") +
+      "</div>";
+  }
+
+  function fsFlowBucketTable(bucket) {
+    const rows = (bucket && bucket.rows) || [];
+    return '<div class="cf-fs-table-wrap"><table class="cf-fs-table"><thead><tr>' +
+      "<th>日期</th><th>代码</th><th>名称</th>" +
+      '<th class="num">买入(亿)</th><th class="num">卖出(亿)</th><th class="num">净额(亿)</th>' +
+      '<th class="num">次日涨跌</th>' +
+      "</tr></thead><tbody>" +
+      (rows.length
+        ? rows.map((r) => {
+            const d1 = num(r.d1);
+            return "<tr>" +
+              '<td class="cf-fs-mono">' + esc(r.date || "") + "</td>" +
+              '<td class="cf-fs-mono">' + esc(r.code || "") + "</td>" +
+              '<td><span class="cf-fs-name">' + esc(r.stock_name || "") + "</span></td>" +
+              fsYiCell(r.buy) + fsYiCell(r.sell) + fsYiCell(r.net) +
+              '<td class="num' + (fsToneClass(d1) ? " " + fsToneClass(d1) : "") + '">' +
+                esc(fsPctTxt(d1)) + "</td>" +
+            "</tr>";
+          }).join("")
+        : '<tr><td colspan="7" class="cf-fs-empty">暂无数据（可点「回补历史」或「刷新数据」）</td></tr>') +
+      "</tbody></table></div>";
+  }
+
+  function fsFlowSectionHtml() {
+    const mv = fsState.movers || {};
+    const thr = num(mv.threshold);
+    const thrTxt = thr === null ? "90%" : Math.round(thr * 100) + "%";
+    const thrLow = thr === null ? "10%" : Math.round((1 - thr) * 100) + "%";
+    let total = 0;
+    FS_FLOW_KEYS.forEach((x) => { total += num(fsBucketOf(x.key).count) || 0; });
+    const hint = "近" + (num(mv.days) || fsState.days) + " 个有落盘交易日 · 共 " + total +
+      " 条 · 买占比≥" + thrTxt + " 算纯买 / ≤" + thrLow + " 算纯卖 · 次日买入胜率按 d1>0";
+
+    const cards = '<div class="cf-fs-flow-cards">' +
+      FS_FLOW_KEYS.map((x) => {
+        const b = fsBucketOf(x.key);
+        const win = num(b.win_rate);
+        const winCls = win === null ? "" : (win >= 50 ? "cf-fs-up" : "cf-fs-down");
+        const winW = win === null ? 0 : Math.max(0, Math.min(100, win));
+        return '<div class="cf-fs-flow-card is-' + esc(x.key) + '" data-flow="' + esc(x.key) + '">' +
+          '<div class="cf-fs-flow-card-top">' +
+            '<div class="cf-fs-flow-label">' + esc(b.label || x.label) + "</div>" +
+            '<div class="cf-fs-flow-sub">次日买入胜率</div>' +
+          "</div>" +
+          '<div class="cf-fs-flow-win-row">' +
+            '<div class="cf-fs-flow-win ' + winCls + '">' + esc(fsWinRateTxt(b.win_rate)) + "</div>" +
+            '<div class="cf-fs-flow-gauge"><i class="' + winCls + '" style="width:' + winW.toFixed(1) + '%"></i></div>' +
+          "</div>" +
+          '<div class="cf-fs-flow-metrics">' +
+            '<div><span class="k">上榜条数</span><span class="v">' +
+              esc(String(num(b.count) || 0)) + "</span></div>" +
+            '<div><span class="k">有效样本</span><span class="v">' +
+              esc(String(num(b.sample_n) || 0)) +
+              (num(b.win_n) !== null ? " / 胜 " + (num(b.win_n) || 0) : "") +
+              "</span></div>" +
+            '<div><span class="k">平均次日</span><span class="v ' + fsToneClass(b.avg_d1) + '">' +
+              esc(fsPctTxt(b.avg_d1, 2)) + "</span></div>" +
+          "</div></div>";
+      }).join("") +
+      "</div>";
+
+    const tables = '<div class="cf-fs-flow-blocks">' +
+      FS_FLOW_KEYS.map((x) => {
+        const b = fsBucketOf(x.key);
+        return '<div class="cf-fs-flow-block is-' + esc(x.key) + '">' +
+          '<div class="cf-fs-flow-block-head">' +
+            "<strong>" + esc(b.label || x.label) + "</strong>" +
+            '<span class="cf-hint">' + esc(String(num(b.count) || 0)) + " 条 · 胜率 " +
+              esc(fsWinRateTxt(b.win_rate)) + "</span>" +
+          "</div>" +
+          fsFlowBucketTable(b) +
+        "</div>";
+      }).join("") +
+      "</div>";
+
+    return { hint: hint, body: cards + tables };
+  }
+
+  function fsPanelHtml(ent) {
+    const meta = fsEntityMeta(ent);
+    const ov = fsState.overview || {};
+    const daily = ov.daily || {};
+    const p = fsProfileOf(ov, ent);
+    const s = fsSummaryOf(ov, ent);
+    const rows = fsRowsOf(ov, ent);
+    const dayHint = daily.date || "";
+    const org = p.orgcode || "";
+    const dept = p.department_name || "";
+    const heroNote = dept
+      ? "营业部：" + esc(dept) + (org ? "（" + esc(org) + "）" : "")
+      : (org ? "orgcode：" + esc(org) : "");
+    const dailyMatched = num(daily.matched) || 0;
+    const flow = fsFlowSectionHtml();
+
+    const hero =
+      '<div class="cf-fs-hero">' +
+        '<div class="cf-fs-hero-main ' + fsToneClass(s.net_amt) + '">' +
+          '<div class="cf-fs-hero-head">' +
+            '<span class="cf-fs-hero-kicker">当日净额</span>' +
+            (dayHint ? '<span class="cf-fs-hero-date">' + esc(dayHint) + '</span>' : "") +
+          "</div>" +
+          '<div class="cf-fs-net ' + fsToneClass(s.net_amt) + '">' + esc(fsYi(s.net_amt, 3)) +
+            '<span class="cf-fs-unit">亿</span></div>' +
+          '<div class="cf-fs-hero-pills">' +
+            '<span class="cf-fs-pill">命中 <b>' + esc(String(num(s.hit_count) || 0)) + '</b> 条</span>' +
+            '<span class="cf-fs-pill"><b>' + esc(String(num(s.stock_count) || 0)) + '</b> 只个股</span>' +
+          "</div>" +
+        "</div>" +
+        '<div class="cf-fs-stats">' +
+          '<div class="cf-fs-stat"><span class="cf-fs-stat-k">近1年上榜次数</span><span class="cf-fs-stat-v">' +
+            esc(num(p.year_list_count) === null ? "—" : String(p.year_list_count)) + "</span></div>" +
+          '<div class="cf-fs-stat"><span class="cf-fs-stat-k">跟买成功率(近1年)</span><span class="cf-fs-stat-v">' +
+            esc(fsFollowOf(p, "1y")) + esc(fsFollowCount(p, "1y")) + "</span></div>" +
+          '<div class="cf-fs-stat"><span class="cf-fs-stat-k">跟买成功率(近3月)</span><span class="cf-fs-stat-v">' +
+            esc(fsFollowOf(p, "3m")) + esc(fsFollowCount(p, "3m")) + "</span></div>" +
+        "</div>" +
+      "</div>";
+
+    const dailyTable =
+      '<div class="cf-fs-table-wrap"><table class="cf-fs-table"><thead><tr>' +
+        "<th>代码</th><th>名称</th><th>行业</th><th>席位营业部</th><th>方向</th>" +
+        '<th class="num">买入(亿)</th><th class="num">卖出(亿)</th><th class="num">净额(亿)</th><th>上榜原因</th>' +
+      "</tr></thead><tbody>" +
+      (rows.length
+        ? rows.map((r) => {
+            const sideTxt = r.side === "buy" ? "买入榜" : "卖出榜";
+            const sideCls = r.side === "buy" ? "buy" : "sell";
+            return '<tr class="cf-fs-tr is-' + sideCls + '">' +
+              '<td class="cf-fs-mono">' + esc(r.code || "") + "</td>" +
+              '<td><span class="cf-fs-name">' + esc(r.stock_name || "") + "</span></td>" +
+              "<td>" + esc(r.industry || "—") + "</td>" +
+              '<td class="cf-fs-dept">' + esc(r.dept || "") + "</td>" +
+              '<td><span class="cf-fs-badge ' + sideCls + '">' + sideTxt + "</span></td>" +
+              fsYiCell(r.buy) + fsYiCell(r.sell) + fsYiCell(r.net) +
+              '<td class="cf-fs-reason">' + esc(r.reason || "") + "</td>" +
+            "</tr>";
+          }).join("")
+        : '<tr><td colspan="9" class="cf-fs-empty">' +
+          esc(dailyMatched === 0 ? "当日暂无命中（非交易日或龙虎榜尚未披露）" : "该实体当日无命中记录") +
+          "</td></tr>") +
+      "</tbody></table></div>";
+
+    return "" +
+      '<section class="cf-panel cf-fs-panel">' +
+        '<header class="cf-sec-head">' +
+          '<div class="cf-sec-title"><h2>' + esc(meta.full) + " · 龙虎榜席位</h2>" +
+            '<span class="cf-hint">' + heroNote + " · 仅近似追踪该外资券商营业部通道，非机构本体持仓，仅供参考</span></div>" +
+        "</header>" +
+        hero +
+      "</section>" +
+      '<section class="cf-panel cf-fs-panel">' +
+        '<header class="cf-sec-head"><div class="cf-sec-title"><h2>当日命中明细</h2>' +
+          '<span class="cf-hint">' + esc(dayHint || "最新交易日") + " · 命中 " + rows.length + " 条</span></div></header>" +
+        dailyTable +
+      "</section>" +
+      '<section class="cf-panel cf-fs-panel">' +
+        '<header class="cf-sec-head"><div class="cf-sec-title"><h2>龙虎榜 · 三分类 + 次日买入胜率</h2>' +
+          '<span class="cf-hint">' + esc(flow.hint) + "</span></div>" +
+          '<div class="cf-net-tools">' + fsDaysTabsHtml() +
+            '<button class="btn cf-fs-backfill" type="button" title="按交易日回补东财龙虎榜命中（单次最多 10 日，可能较慢）">回补历史</button>' +
+          "</div></header>" +
+        '<div class="cf-fs-flow-body">' + flow.body + "</div>" +
+      "</section>";
+  }
+
+  function fsRenderSubTabs() {
+    const tabs = $("cfForeignSubTabs");
+    if (!tabs) return;
+    tabs.querySelectorAll("button[data-fs-entity]").forEach((b) => {
+      b.classList.toggle("is-active", (b.dataset.fsEntity || "") === fsState.entity);
+    });
+  }
+
+  function fsRenderAll() {
+    fsRenderSubTabs();
+    const box = $("cfForeignBody");
+    if (!box) return;
+    if (!fsState.overview) {
+      box.innerHTML = '<div class="cf-fs-empty">加载中…</div>';
+      return;
+    }
+    box.innerHTML = fsPanelHtml(fsState.entity);
+  }
+
+  function fsRenderMeta() {
+    const ov = fsState.overview || {};
+    const daily = ov.daily || {};
+    const metaEl = $("cfMeta");
+    if (!metaEl) return;
+    const bits = ["外资席位 · " + fsEntityMeta(fsState.entity).label];
+    if (daily.date) bits.unshift("交易日 " + daily.date);
+    metaEl.textContent = bits.join(" · ");
+  }
+
+  async function fsFetchOverview(refresh) {
+    const ov = await getJson(FS_API + "/overview" + (refresh ? "?refresh=1" : ""));
+    fsState.overview = ov || {};
+    fsRenderAll();
+    fsRenderMeta();
+  }
+
+  async function fsFetchMovers(refresh) {
+    const q = "days=" + encodeURIComponent(fsState.days) +
+      "&entity=" + encodeURIComponent(fsState.entity || "") +
+      (refresh ? "&refresh=1" : "");
+    const mv = await getJson(FS_API + "/movers?" + q);
+    fsState.movers = mv || {};
+    fsRenderAll();
+  }
+
+  async function fsLoadAll(refresh) {
+    try {
+      clearError();
+      setLive("SYNC", "idle");
+      await Promise.all([fsFetchOverview(refresh), fsFetchMovers(refresh)]);
+      fsState.loaded = true;
+      setLive("LIVE", "ok");
+    } catch (err) {
+      setLive("ERR", "err");
+      const msg = err && err.message ? err.message : String(err);
+      showError("外资席位加载失败: " + msg);
+      const failBox = $("cfForeignBody");
+      if (failBox) failBox.innerHTML = '<div class="cf-fs-empty">加载失败：' + esc(msg) + "</div>";
+    } finally {
+      fsState.loading = null;
+    }
+  }
+
+  function fsEnsureLoaded(refresh) {
+    if (fsState.loaded && !refresh) return Promise.resolve();
+    if (fsState.loading && !refresh) return fsState.loading;
+    fsState.loading = fsLoadAll(refresh);
+    return fsState.loading;
+  }
+
+  function fsBackfill(btn) {
+    if (!btn || btn.disabled) return;
+    const days = Math.max(1, Math.min(fsState.days, 10));
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "回补中…";
+    getJson(FS_API + "/backfill?days=" + days)
+      .then(() => {
+        fsState.loaded = false;
+        return fsLoadAll(false);
+      })
+      .catch((err) => {
+        const msg = err && err.message ? err.message : String(err);
+        showError("回补历史失败: " + msg);
+      })
+      .finally(() => {
+        btn.disabled = false;
+        btn.textContent = old;
+      });
+  }
+
+  function fsBind() {
+    const foreignPanel = $("cfModuleForeign");
+    if (foreignPanel) {
+      foreignPanel.addEventListener("click", (ev) => {
+        const subBtn = ev.target.closest("#cfForeignSubTabs button[data-fs-entity]");
+        if (subBtn) {
+          const ent = subBtn.dataset.fsEntity || "gs";
+          if (ent === fsState.entity) return;
+          fsState.entity = ent;
+          fsRenderAll();
+          fsRenderMeta();
+          fsFetchMovers(false).catch((err) => {
+            const msg = err && err.message ? err.message : String(err);
+            showError("外资龙虎榜加载失败: " + msg);
+          });
+          return;
+        }
+        const daysBtn = ev.target.closest("button[data-fs-days]");
+        if (daysBtn) {
+          const days = Number(daysBtn.dataset.fsDays) || 5;
+          if (days === fsState.days) return;
+          fsState.days = days;
+          fsRenderAll();
+          fsFetchMovers(false).catch((err) => {
+            const msg = err && err.message ? err.message : String(err);
+            showError("外资龙虎榜加载失败: " + msg);
+          });
+          return;
+        }
+        const backfillBtn = ev.target.closest(".cf-fs-backfill");
+        if (backfillBtn) fsBackfill(backfillBtn);
+      });
+    }
+
+    const moduleTabs = $("cfModuleTabs");
+    if (moduleTabs) {
+      moduleTabs.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".cf-module-tab");
+        if (!btn) return;
+        const mod = btn.dataset.module || "";
+        if (mod === "foreign") {
+          const metaEl = $("cfMeta");
+          if (metaEl && fsState.nationalMeta === undefined) {
+            fsState.nationalMeta = metaEl.textContent || "";
+          }
+          fsEnsureLoaded(false);
+        } else if (mod === "national") {
+          const metaEl = $("cfMeta");
+          if (metaEl) metaEl.textContent = fsState.nationalMeta || "";
+        }
+      });
+    }
+
+    const refreshBtn = $("cfRefreshBtn");
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", () => {
+        const panel = $("cfModuleForeign");
+        if (panel && !panel.classList.contains("hidden")) fsEnsureLoaded(true);
+      });
+    }
+  }
+
+  function fsInit() {
+    fsBind();
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", fsInit);
+  } else {
+    fsInit();
+  }
+
+  // ===== 游资动向（东财龙虎榜营业部席位）=====
+  const HM_API = "/api/money/hot-money";
+  const HM_HORIZONS = [
+    { key: "d1", label: "次日" },
+    { key: "d2", label: "2日" },
+    { key: "d5", label: "5日" },
+    { key: "d10", label: "10日" },
+  ];
+  const hmState = {
+    loaded: false,
+    loading: null,
+    days: 10,
+    horizon: "d1",
+    minSamples: 5,
+    top: 20,
+    data: null,
+    detailDept: "",
+    detail: null,
+    detailLoading: false,
+  };
+
+  function hmHorizonLabel(h) {
+    const f = HM_HORIZONS.find((x) => x.key === h);
+    return f ? f.label : "次日";
+  }
+  function hmShortDept(name) {
+    let t = String(name || "");
+    t = t.replace(/股份有限公司/g, "").replace(/有限责任公司/g, "").replace(/有限公司/g, "");
+    return t || String(name || "");
+  }
+  function hmWinText(v) {
+    const n = num(v);
+    return n === null ? "—" : n.toFixed(1) + "%";
+  }
+  function hmWinCls(v) {
+    const n = num(v);
+    if (n === null) return "";
+    return n >= 50 ? "cf-fs-up" : "cf-fs-down";
+  }
+  function hmAmtCell(yi) {
+    const n = num(yi);
+    return '<td class="num">' + (n === null ? "—" : fmtSigned(n, 2)) + "</td>";
+  }
+  function hmNetCell(yi) {
+    const n = num(yi);
+    const cls = n === null || n === 0 ? "" : (n > 0 ? "cf-fs-up" : "cf-fs-down");
+    return '<td class="num' + (cls ? " " + cls : "") + '">' + (n === null ? "—" : fmtSigned(n, 2)) + "</td>";
+  }
+  function hmYiCell(v, digits) {
+    const n = num(v);
+    const d = digits === undefined ? 3 : digits;
+    const cls = n === null || n === 0 ? "" : (n > 0 ? "cf-fs-up" : "cf-fs-down");
+    return '<td class="num' + (cls ? " " + cls : "") + '">' + (n === null ? "—" : fmtSigned(n / 1e8, d)) + "</td>";
+  }
+  function hmPctCell(v) {
+    const n = num(v);
+    const cls = n === null || n === 0 ? "" : (n > 0 ? "cf-fs-up" : "cf-fs-down");
+    return '<td class="num' + (cls ? " " + cls : "") + '">' + (n === null ? "—" : fmtSigned(n, 2) + "%") + "</td>";
+  }
+  function hmWinGauge(v) {
+    const n = num(v);
+    const w = n === null ? 0 : Math.max(0, Math.min(100, n));
+    const cls = hmWinCls(v);
+    return '<td><div class="cf-fs-flow-gauge cf-hm-gauge"><i class="' + cls + '" style="width:' + w.toFixed(1) + '%"></i></div></td>';
+  }
+
+  function hmBoardTable(rows, kind) {
+    const isWin = kind !== "volume";
+    const head = isWin
+      ? '<th>#</th><th>游资营业部</th><th class="num">胜率</th><th>胜率条</th>' +
+        '<th class="num">样本</th><th class="num">上榜</th>' +
+        '<th class="num">成交额(亿)</th><th class="num">净额(亿)</th>'
+      : '<th>#</th><th>游资营业部</th><th class="num">成交额(亿)</th><th class="num">净额(亿)</th>' +
+        '<th class="num">上榜</th><th class="num">胜率</th><th class="num">样本</th>';
+    const body = (rows || []).map((s, i) => {
+      const dept = esc(s.dept || "");
+      const rank = '<span class="cf-hm-rank' + (i < 3 ? " is-top" : "") + '">' + (i + 1) + "</span>";
+      if (isWin) {
+        return '<tr class="cf-hm-row" data-hm-dept="' + dept + '">' +
+          "<td>" + rank + "</td>" +
+          '<td class="cf-fs-dept">' + dept + "</td>" +
+          '<td class="num ' + hmWinCls(s.win_rate) + '">' + esc(hmWinText(s.win_rate)) + "</td>" +
+          hmWinGauge(s.win_rate) +
+          '<td class="num">' + esc(String(num(s.sample) ?? 0)) + "</td>" +
+          '<td class="num">' + esc(String(num(s.appear) ?? 0)) + "</td>" +
+          hmAmtCell(s.amount_yi) + hmNetCell(s.net_yi) +
+          "</tr>";
+      }
+      return '<tr class="cf-hm-row" data-hm-dept="' + dept + '">' +
+        "<td>" + rank + "</td>" +
+        '<td class="cf-fs-dept">' + dept + "</td>" +
+        hmAmtCell(s.amount_yi) + hmNetCell(s.net_yi) +
+        '<td class="num">' + esc(String(num(s.appear) ?? 0)) + "</td>" +
+        '<td class="num ' + hmWinCls(s.win_rate) + '">' + esc(hmWinText(s.win_rate)) + "</td>" +
+        '<td class="num">' + esc(String(num(s.sample) ?? 0)) + "</td>" +
+        "</tr>";
+    }).join("");
+    const empty = '<tr><td colspan="8" class="cf-fs-empty">暂无数据（可点「回补历史」或「刷新数据」）</td></tr>';
+    return '<div class="cf-fs-table-wrap"><table class="cf-fs-table cf-hm-table"><thead><tr>' +
+      head + "</tr></thead><tbody>" + (body || empty) + "</tbody></table></div>";
+  }
+
+  function hmBoardSection(title, tagKey, tagText, hint, rows, kind) {
+    return '<section class="cf-fs-panel cf-panel">' +
+      '<header class="cf-sec-head"><div class="cf-sec-title"><h2>' + esc(title) +
+        '<span class="cf-hm-tag is-' + tagKey + '">' + esc(tagText) + "</span></h2>" +
+        '<span class="cf-hint">' + esc(hint) + "</span></div></header>" +
+      '<div class="cf-hm-board">' + hmBoardTable(rows, kind) + "</div>" +
+      "</section>";
+  }
+
+  function hmRenderAll() {
+    hmRenderMeta();
+    const box = $("cfHmBody");
+    if (!box) return;
+    const d = hmState.data;
+    if (!d) {
+      box.innerHTML = '<div class="cf-fs-empty">加载中…</div>';
+      return;
+    }
+    const dates = d.dates || [];
+    const rangeTxt = dates.length ? dates[0] + " ~ " + dates[dates.length - 1] : "—";
+    const vol0 = (d.volume_top || [])[0];
+    const win0 = (d.win_top || [])[0];
+    const kpis = [
+      { k: "统计区间", v: dates.length ? "近 " + dates.length + " 日" : "—", s: rangeTxt },
+      { k: "覆盖游资席位", v: (num(d.matched_seats) ?? 0) + " 家", s: "按营业部席位统计 · 已剔除机构/陆股通" },
+      {
+        k: "成交额榜首", small: true,
+        v: vol0 ? hmShortDept(vol0.dept) : "—",
+        s: vol0 ? ("成交 " + (num(vol0.amount_yi) ?? 0).toFixed(2) + " 亿 · 胜率 " + hmWinText(vol0.win_rate)) : "暂无数据",
+      },
+      {
+        k: "胜率榜首（≥" + (num(d.min_samples) ?? hmState.minSamples) + "）", small: true,
+        v: win0 ? hmWinText(win0.win_rate) : "—",
+        s: win0 ? (hmShortDept(win0.dept) + " · 样本 " + (num(win0.sample) ?? 0)) : "样本不足",
+      },
+    ];
+    const kpiHtml = '<div class="cf-fs-stats cf-hm-kpis">' + kpis.map((k) =>
+      '<div class="cf-fs-stat"><span class="cf-fs-stat-k">' + esc(k.k) + "</span>" +
+      '<span class="cf-fs-stat-v' + (k.small ? " is-small" : "") + '">' + esc(k.v) + "</span>" +
+      '<span class="cf-fs-stat-s">' + esc(k.s || "") + "</span></div>"
+    ).join("") + "</div>";
+
+    const hLabel = hmHorizonLabel(d.horizon || hmState.horizon);
+    const minS = num(d.min_samples) ?? hmState.minSamples;
+    const volSection = hmBoardSection(
+      "成交额最大的游资", "volume", "成交额榜",
+      "按席位累计成交额（买+卖）降序 · 附" + hLabel + "胜率",
+      d.volume_top, "volume"
+    );
+    const winTopSection = hmBoardSection(
+      "胜率最高的游资", "win-top", "胜率榜 · 高",
+      "净买入后" + hLabel + "涨跌幅 > 0 的占比降序 · 样本 ≥ " + minS,
+      d.win_top, "winTop"
+    );
+    const winBottomSection = hmBoardSection(
+      "胜率最低的游资", "win-bottom", "胜率榜 · 低",
+      "净买入后" + hLabel + "涨跌幅 > 0 的占比升序 · 样本 ≥ " + minS,
+      d.win_bottom, "winBottom"
+    );
+
+    box.innerHTML = kpiHtml + volSection + winTopSection + winBottomSection;
+    hmRenderDetail();
+  }
+
+  function hmRenderDetail() {
+    const box = $("cfHmDetail");
+    if (!box) return;
+    if (!hmState.detailDept) {
+      box.innerHTML = "";
+      return;
+    }
+    const dept = hmState.detailDept;
+    const closeBtn = '<button class="btn cf-hm-close" type="button" data-hm-close="1">关闭明细</button>';
+    if (hmState.detailLoading || !hmState.detail) {
+      box.innerHTML = '<section class="cf-fs-panel cf-panel">' +
+        '<div class="cf-hm-detail-head"><div class="cf-sec-title"><h2>' + esc(hmShortDept(dept)) +
+        '</h2><span class="cf-hint">席位明细 · 加载中…</span></div>' + closeBtn + "</div>" +
+        '<div class="cf-fs-empty">加载中…</div></section>';
+      return;
+    }
+    const dt = hmState.detail;
+    if (dt.error) {
+      box.innerHTML = '<section class="cf-fs-panel cf-panel">' +
+        '<div class="cf-hm-detail-head"><div class="cf-sec-title"><h2>' + esc(hmShortDept(dept)) +
+        '</h2><span class="cf-hint">席位明细</span></div>' + closeBtn + "</div>" +
+        '<div class="cf-fs-empty">加载失败：' + esc(dt.error) + "</div></section>";
+      return;
+    }
+    const stat = dt.stat || {};
+    const rows = dt.rows || [];
+    const chips = [
+      { k: "成交额", v: (num(stat.amount_yi) ?? 0).toFixed(2) + " 亿", cls: "" },
+      { k: "上榜次数", v: String(num(stat.appear) ?? 0), cls: "" },
+      { k: "覆盖股票", v: String(num(stat.stock_count) ?? 0), cls: "" },
+      { k: "胜率（样本 " + (num(stat.sample) ?? 0) + "）", v: hmWinText(stat.win_rate), cls: hmWinCls(stat.win_rate) },
+      { k: "平均" + (hmHorizonLabel(dt.horizon || hmState.horizon)) + "涨跌", v: hmPctTxt(stat.avg_fwd), cls: num(stat.avg_fwd) === null ? "" : (num(stat.avg_fwd) > 0 ? "cf-fs-up" : (num(stat.avg_fwd) < 0 ? "cf-fs-down" : "")) },
+    ];
+    const chipHtml = '<div class="cf-hm-detail-chips">' + chips.map((c) =>
+      '<span class="cf-hm-chip">' + esc(c.k) + ' <b class="' + c.cls + '">' + esc(c.v) + "</b></span>"
+    ).join("") + "</div>";
+    const tableHead = "<th>日期</th><th>代码</th><th>名称</th><th>方向</th>" +
+      '<th class="num">买入(亿)</th><th class="num">卖出(亿)</th><th class="num">净额(亿)</th>' +
+      '<th class="num">次日</th><th class="num">5日</th><th>上榜原因</th>';
+    const tableBody = rows.length
+      ? rows.map((r) => {
+          const sideTxt = r.side === "buy" ? "买入榜" : (r.side === "sell" ? "卖出榜" : "—");
+          const sideCls = r.side === "buy" ? "buy" : (r.side === "sell" ? "sell" : "");
+          const badge = sideCls ? '<span class="cf-fs-badge ' + sideCls + '">' + sideTxt + "</span>" : "—";
+          return "<tr>" +
+            '<td class="cf-fs-mono">' + esc(r.date || "") + "</td>" +
+            '<td class="cf-fs-mono">' + esc(r.code || "") + "</td>" +
+            '<td><span class="cf-fs-name">' + esc(r.stock_name || "") + "</span></td>" +
+            "<td>" + badge + "</td>" +
+            hmYiCell(r.buy) + hmYiCell(r.sell) + hmYiCell(r.net) +
+            hmPctCell(r.d1) + hmPctCell(r.d5) +
+            '<td class="cf-fs-reason">' + esc(r.reason || "") + "</td>" +
+            "</tr>";
+        }).join("")
+      : '<tr><td colspan="10" class="cf-fs-empty">该席位近 ' + (num(dt.days) ?? 0) + " 日无明细记录</td></tr>";
+    box.innerHTML = '<section class="cf-fs-panel cf-panel">' +
+      '<div class="cf-hm-detail-head"><div class="cf-sec-title"><h2>' + esc(hmShortDept(dept)) +
+      '</h2><span class="cf-hint">近 ' + (num(dt.days) ?? 0) + " 日席位明细 · 共 " + rows.length + " 条</span></div>" +
+      closeBtn + "</div>" + chipHtml +
+      '<div class="cf-fs-table-wrap" style="padding:0 18px 16px"><table class="cf-fs-table cf-hm-table">' +
+      "<thead><tr>" + tableHead + "</tr></thead><tbody>" + tableBody + "</tbody></table></div>" +
+      "</section>";
+  }
+  function hmPctTxt(v) {
+    const n = num(v);
+    return n === null ? "—" : fmtSigned(n, 2) + "%";
+  }
+
+  function hmRenderMeta() {
+    const metaEl = $("cfMeta");
+    if (!metaEl) return;
+    const d = hmState.data || {};
+    const dates = d.dates || [];
+    const bits = ["游资 · 近" + (dates.length || hmState.days) + "日", "胜率 " + hmHorizonLabel(d.horizon || hmState.horizon)];
+    if (dates.length) bits.unshift("区间 " + dates[0] + " ~ " + dates[dates.length - 1]);
+    metaEl.textContent = bits.join(" · ");
+  }
+
+  async function hmFetchRankings(refresh) {
+    const q = "days=" + encodeURIComponent(hmState.days) +
+      "&top=" + encodeURIComponent(hmState.top) +
+      "&horizon=" + encodeURIComponent(hmState.horizon) +
+      "&min_samples=" + encodeURIComponent(hmState.minSamples) +
+      (refresh ? "&refresh=1" : "");
+    const d = await getJson(HM_API + "/rankings?" + q);
+    hmState.data = d || {};
+    hmRenderAll();
+  }
+
+  async function hmLoadAll(refresh) {
+    try {
+      clearError();
+      setLive("SYNC", "idle");
+      await hmFetchRankings(refresh);
+      hmState.loaded = true;
+      setLive("LIVE", "ok");
+    } catch (err) {
+      setLive("ERR", "err");
+      const msg = err && err.message ? err.message : String(err);
+      showError("游资数据加载失败: " + msg);
+      const box = $("cfHmBody");
+      if (box) box.innerHTML = '<div class="cf-fs-empty">加载失败：' + esc(msg) + "</div>";
+    } finally {
+      hmState.loading = null;
+    }
+  }
+
+  function hmEnsureLoaded(refresh) {
+    if (hmState.loaded && !refresh) return Promise.resolve();
+    if (hmState.loading && !refresh) return hmState.loading;
+    hmState.loading = hmLoadAll(refresh);
+    return hmState.loading;
+  }
+
+  async function hmLoadDetail(dept) {
+    if (!dept) return;
+    hmState.detailDept = dept;
+    hmState.detail = null;
+    hmState.detailLoading = true;
+    hmRenderDetail();
+    const el = $("cfHmDetail");
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    const days = hmState.days;
+    try {
+      const dt = await getJson(
+        HM_API + "/seat/" + encodeURIComponent(dept) +
+        "?days=" + days + "&horizon=" + encodeURIComponent(hmState.horizon)
+      );
+      if (hmState.detailDept !== dept) return;
+      hmState.detail = dt || {};
+    } catch (err) {
+      if (hmState.detailDept !== dept) return;
+      hmState.detail = { error: err && err.message ? err.message : String(err), rows: [] };
+    } finally {
+      if (hmState.detailDept === dept) {
+        hmState.detailLoading = false;
+        hmRenderDetail();
+      }
+    }
+  }
+
+  function hmBackfill(btn) {
+    if (!btn || btn.disabled) return;
+    const days = Math.min(hmState.days, 20);
+    const old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "回补中…";
+    getJson(HM_API + "/scan?days=" + days + "&force=1")
+      .then(() => {
+        hmState.loaded = false;
+        return hmLoadAll(false);
+      })
+      .catch((err) => {
+        showError("游资回补失败: " + (err && err.message ? err.message : String(err)));
+      })
+      .finally(() => {
+        btn.disabled = false;
+        btn.textContent = old;
+      });
+  }
+
+  function hmSyncTabs() {
+    const days = $("cfHmDays");
+    if (days) days.querySelectorAll("button[data-hm-days]").forEach((b) => {
+      b.classList.toggle("is-active", Number(b.dataset.hmDays) === hmState.days);
+    });
+    const hz = $("cfHmHorizon");
+    if (hz) hz.querySelectorAll("button[data-hm-horizon]").forEach((b) => {
+      b.classList.toggle("is-active", b.dataset.hmHorizon === hmState.horizon);
+    });
+    const sm = $("cfHmSamples");
+    if (sm) sm.querySelectorAll("button[data-hm-samples]").forEach((b) => {
+      b.classList.toggle("is-active", Number(b.dataset.hmSamples) === hmState.minSamples);
+    });
+  }
+
+  function hmReloadWithLoading() {
+    hmFetchRankings(false).catch((err) => {
+      showError("游资加载失败: " + (err && err.message ? err.message : String(err)));
+    });
+  }
+
+  function hmBind() {
+    const panel = $("cfModuleHotMoney");
+    if (panel) {
+      panel.addEventListener("click", (ev) => {
+        const daysBtn = ev.target.closest("button[data-hm-days]");
+        if (daysBtn) {
+          const d = Number(daysBtn.dataset.hmDays) || 10;
+          if (d === hmState.days) return;
+          hmState.days = d;
+          hmSyncTabs();
+          hmReloadWithLoading();
+          return;
+        }
+        const hzBtn = ev.target.closest("button[data-hm-horizon]");
+        if (hzBtn) {
+          const h = hzBtn.dataset.hmHorizon || "d1";
+          if (h === hmState.horizon) return;
+          hmState.horizon = h;
+          hmSyncTabs();
+          hmReloadWithLoading();
+          if (hmState.detailDept) hmLoadDetail(hmState.detailDept);
+          return;
+        }
+        const sBtn = ev.target.closest("button[data-hm-samples]");
+        if (sBtn) {
+          const s = Number(sBtn.dataset.hmSamples) || 5;
+          if (s === hmState.minSamples) return;
+          hmState.minSamples = s;
+          hmSyncTabs();
+          hmReloadWithLoading();
+          return;
+        }
+        const backfillBtn = ev.target.closest("#cfHmBackfill");
+        if (backfillBtn) {
+          hmBackfill(backfillBtn);
+          return;
+        }
+        if (ev.target.closest("[data-hm-close]")) {
+          hmState.detailDept = "";
+          hmState.detail = null;
+          hmRenderDetail();
+          return;
+        }
+        const row = ev.target.closest(".cf-hm-row");
+        if (row) {
+          hmLoadDetail(row.dataset.hmDept || "");
+          return;
+        }
+      });
+    }
+
+    const moduleTabs = $("cfModuleTabs");
+    if (moduleTabs) {
+      moduleTabs.addEventListener("click", (ev) => {
+        const btn = ev.target.closest(".cf-module-tab");
+        if (!btn) return;
+        if ((btn.dataset.module || "") === "hotmoney") {
+          const metaEl = $("cfMeta");
+          if (metaEl && fsState.nationalMeta === undefined) fsState.nationalMeta = metaEl.textContent || "";
+          hmEnsureLoaded(false);
+        }
+      });
+    }
+
+    const refreshBtn = $("cfRefreshBtn");
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", () => {
+        const p = $("cfModuleHotMoney");
+        if (p && !p.classList.contains("hidden")) hmEnsureLoaded(true);
+      });
+    }
+  }
+
+  function hmInit() {
+    hmSyncTabs();
+    hmBind();
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", hmInit);
+  } else {
+    hmInit();
+  }
+
   let echartsReady = null;
   function waitEcharts() {
     if (echartsReady) return echartsReady;
