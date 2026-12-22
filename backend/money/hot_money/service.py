@@ -140,6 +140,10 @@ def _aggregate(rows: list[dict], horizon: str = "d1") -> list[dict]:
         dept = r.get("dept") or ""
         if not dept:
             continue
+        # 读取层兜底过滤：即便历史落盘事件由旧代码/脏数据写入，这里也再挡一次
+        # 机构专用 / 沪深股通 / 自然人 / 中小投资者 等非游资营业部标签。
+        if not is_hot_seat(dept, r.get("dept_type") or ""):
+            continue
         a = agg.get(dept)
         if a is None:
             a = agg[dept] = {
