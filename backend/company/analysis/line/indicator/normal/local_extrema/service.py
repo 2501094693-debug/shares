@@ -443,7 +443,7 @@ def _fetch_day_range(
     end_iso: str,
     adjust: str = "qfq",
 ) -> dict[str, Any]:
-    from company.line.fetcher import fetch_kline
+    from company.analysis.line.day_data import fetch_kline_shared as fetch_kline
 
     pack = fetch_kline(
         code,

@@ -1,4 +1,4 @@
-"""均线三维分析：数据接入 + 主入口。
+"""均线组与排列：数据接入 + 主入口。
 
 日线统一走 ``company.line.fetcher.fetch_kline``（默认前复权）。
 暖机按最长均线 + 斜率/加速度隔日差分所需余量估算。
@@ -48,7 +48,7 @@ def _fetch_day_range(
     warmup_days: int = 160,
 ) -> dict[str, Any]:
     """拉日线：覆盖 [beg, end]，并向前多取暖机数据。"""
-    from company.line.fetcher import fetch_kline
+    from company.analysis.line.day_data import fetch_kline_shared as fetch_kline
 
     pad = (
         datetime.strptime(beg_iso, "%Y-%m-%d") - timedelta(days=int(warmup_days))

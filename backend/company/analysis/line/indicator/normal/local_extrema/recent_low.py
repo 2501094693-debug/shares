@@ -111,7 +111,7 @@ def _both_found(items: list[dict[str, Any]]) -> bool:
 
 def _fetch_history(code: str, *, adjust: str = "qfq") -> dict[str, Any]:
     """从最新交易日往前翻页，收盘/最低都找到更低日即停，否则到上市。"""
-    from company.line.fetcher import fetch_kline
+    from company.analysis.line.day_data import fetch_kline_shared as fetch_kline
 
     items: list[dict[str, Any]] = []
     source = ""

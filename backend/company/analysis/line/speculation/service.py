@@ -35,7 +35,7 @@ def _fetch_day_range(
     end_iso: str,
     adjust: str = DEFAULT_ADJUST,
 ) -> dict[str, Any]:
-    from company.line.fetcher import fetch_kline
+    from company.analysis.line.day_data import fetch_kline_shared as fetch_kline
 
     pad = (
         datetime.strptime(beg_iso, "%Y-%m-%d") - timedelta(days=_PREV_PAD_DAYS)

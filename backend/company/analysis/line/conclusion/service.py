@@ -14,7 +14,7 @@ from typing import Any, Callable
 
 from core.codes import normalize_code
 
-from company.line.fetcher import fetch_kline
+from company.analysis.line.day_data import fetch_kline_shared as fetch_kline
 
 # 基础 / 趋势 / 动量 / 量能 / 波动 指标纯函数
 from company.analysis.line.indicator.normal.average_line.core import compute_ma_alignment

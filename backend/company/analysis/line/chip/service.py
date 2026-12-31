@@ -31,7 +31,7 @@ from company.analysis.line.chip.core import (
     normalize_peak,
     run_chip,
 )
-from company.line.fetcher import fetch_kline
+from company.analysis.line.day_data import fetch_kline_shared as fetch_kline
 from company.line.session import cn_now
 from core.codes import normalize_code
 from core.fmt import to_float

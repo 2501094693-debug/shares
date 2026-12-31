@@ -41,7 +41,7 @@ def _fetch_day_range(
     warmup_days: int = DEFAULT_WARMUP_CALENDAR_DAYS,
 ) -> dict[str, Any]:
     """拉日线：覆盖 [beg, end]，并向前多取暖机数据。"""
-    from company.line.fetcher import fetch_kline
+    from company.analysis.line.day_data import fetch_kline_shared as fetch_kline
 
     pad = (
         datetime.strptime(beg_iso, "%Y-%m-%d") - timedelta(days=int(warmup_days))

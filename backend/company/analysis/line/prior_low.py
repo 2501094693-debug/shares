@@ -129,7 +129,7 @@ def _all_found(items: list[dict[str, Any]], target_iso: str) -> bool:
 
 def _fetch_history(code: str, *, end_iso: str, adjust: str = "qfq") -> dict[str, Any]:
     """从该交易日往前翻页拉日线，四价都找到更早低点即停，否则到上市为止。"""
-    from company.line.fetcher import fetch_kline
+    from company.analysis.line.day_data import fetch_kline_shared as fetch_kline
 
     end_compact = end_iso.replace("-", "")
     items: list[dict[str, Any]] = []

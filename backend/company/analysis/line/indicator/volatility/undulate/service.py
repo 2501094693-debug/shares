@@ -159,7 +159,7 @@ def _fetch_day_range(
     adjust: str = "qfq",
 ) -> dict[str, Any]:
     """拉日线：覆盖 [beg, end]，并多取 beg 前若干根以拿到基准收盘。"""
-    from company.line.fetcher import fetch_kline
+    from company.analysis.line.day_data import fetch_kline_shared as fetch_kline
 
     # 向前多取约 30 个自然日，确保有基准前收；不够再翻页
     pad = (

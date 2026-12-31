@@ -13,8 +13,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 _BACKEND = Path(__file__).resolve().parents[4]
 if str(_BACKEND) not in sys.path:
@@ -36,6 +38,52 @@ _F10_HEADERS = {
 }
 
 _DC_HEADERS = {"Referer": "https://data.eastmoney.com/"}
+
+# 自由流通股本/股本数据来自 F10，按季度变化，可长缓存；现价/市值短缓存。
+_CALC_TTL = 60.0
+_EQUITY_TTL = 12 * 3600.0
+_CAPITAL_TTL = 12 * 3600.0
+_MISS_TTL = 120.0
+
+_cache_entries: dict[str, tuple[float, dict[str, Any]]] = {}
+_cache_guard = threading.Lock()
+_key_locks: dict[str, threading.Lock] = {}
+
+
+def _key_lock(key: str) -> threading.Lock:
+    with _cache_guard:
+        lock = _key_locks.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _key_locks[key] = lock
+        return lock
+
+
+def _cached_dict(
+    key: str,
+    ttl: float,
+    loader: Callable[[], dict[str, Any]],
+) -> dict[str, Any]:
+    """按 key 缓存字典；同一 key 并发请求只放一个进去取数（single-flight）。"""
+    now = time.time()
+    with _cache_guard:
+        entry = _cache_entries.get(key)
+        if entry is not None and now < entry[0]:
+            return dict(entry[1])
+    with _key_lock(key):
+        now = time.time()
+        with _cache_guard:
+            entry = _cache_entries.get(key)
+            if entry is not None and now < entry[0]:
+                return dict(entry[1])
+        try:
+            data = loader() or {}
+        except Exception:  # noqa: BLE001
+            data = {}
+        lifetime = ttl if data else min(ttl, _MISS_TTL)
+        with _cache_guard:
+            _cache_entries[key] = (time.time() + lifetime, data)
+        return dict(data)
 
 
 def _first_dict(node: Any) -> dict[str, Any]:
@@ -117,6 +165,28 @@ def _capital(code: str) -> dict[str, Any]:
     return _first_dict(payload.get("gbjg"))
 
 
+def _push2_cached(code: str) -> dict[str, Any]:
+    return _cached_dict(f"push2:{code}", 15.0, lambda: _push2(code))
+
+
+def _equity_cached(code: str) -> dict[str, Any]:
+    return _cached_dict(f"equity:{code}", _EQUITY_TTL, lambda: _equity(code))
+
+
+def _capital_cached(code: str) -> dict[str, Any]:
+    return _cached_dict(f"capital:{code}", _CAPITAL_TTL, lambda: _capital(code))
+
+
+def free_float_shares(code: str) -> float | None:
+    """只取自由流通股（股），不请求现价；供技术指标/成交量占比使用。"""
+    code = normalize_code(code)
+    if not code:
+        return None
+    equity = _equity_cached(code)
+    shares = to_float(equity.get("FREELIQCI_SHARES"))
+    return shares if shares and shares > 0 else None
+
+
 def _free_mcap(
     free: float | None,
     price: float | None,
@@ -137,10 +207,13 @@ def calc(code: str) -> dict[str, Any]:
     code = normalize_code(code)
     if not code:
         raise ValueError("无效股票代码")
+    return _cached_dict(f"calc:{code}", _CALC_TTL, lambda: _calc_uncached(code))
 
-    quote = _push2(code)
-    equity = _equity(code)
-    capital = {} if equity else _capital(code)
+
+def _calc_uncached(code: str) -> dict[str, Any]:
+    quote = _push2_cached(code)
+    equity = _equity_cached(code)
+    capital = {} if equity else _capital_cached(code)
 
     listed_a = to_float(equity.get("LISTED_A_SHARES")) or to_float(capital.get("LISTED_A_SHARES"))
     unlimited = to_float(equity.get("UNLIMITED_SHARES")) or to_float(capital.get("UNLIMITED_SHARES"))

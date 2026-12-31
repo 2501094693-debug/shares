@@ -569,7 +569,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--workers", type=int, default=DEFAULT_WORKERS, help="缺缓存需联网时的并发数")
     parser.add_argument("--force", action="store_true", help="强制联网刷新行业成分股缓存（忽略索引）")
     parser.add_argument("--offline", action="store_true", help="只用索引/成分股缓存，不联网")
-    parser.add_argument("--refresh-tree", action="store_true", help="强制重建申万行业树（需要 akshare）")
+    parser.add_argument("--refresh-tree", action="store_true", help="强制重建申万行业树（联网乐咕）")
     parser.add_argument("--mine", action="store_true", help="把结果写入「我的」分组（默认关闭）")
     parser.add_argument("--group", default=DEFAULT_GROUP, help="写入分组名（需配合 --mine）")
     parser.add_argument("--no-replace", dest="replace", action="store_false", help="写分组时不清空、只追加")

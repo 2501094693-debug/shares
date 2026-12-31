@@ -3,41 +3,38 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 import time
 from typing import Any
 
-import akshare as ak
 import pandas as pd
 from pandas import DataFrame
 
 from core.paths import TREE_CACHE, ensure_cache_dirs
+from market.industry.tree.legu import fetch_sw_frames
+
+logger = logging.getLogger(__name__)
 
 _FETCH_RETRIES = 3
 _FETCH_RETRY_SLEEP_SEC = 2.0
 
 
-def _fetch_sw_frames() -> tuple[DataFrame, DataFrame, DataFrame] | None:
-    """从乐咕乐股拉取申万一/二/三级表；站点过载时 HTML 无节点会触发 AttributeError。"""
+def _fetch_sw_frames() -> tuple[DataFrame, DataFrame, DataFrame]:
+    """从乐咕乐股拉取申万一/二/三级表。二、三级走 items 接口，不依赖总览页内嵌节点。"""
+    last_exc: Exception | None = None
     for attempt in range(1, _FETCH_RETRIES + 1):
         try:
-            l1_df = ak.sw_index_first_info()
-            l2_df = ak.sw_index_second_info()
-            l3_df = ak.sw_index_third_info()
-            if l1_df is None or l1_df.empty or l2_df is None or l2_df.empty or l3_df is None or l3_df.empty:
+            l1_df, l2_df, l3_df = fetch_sw_frames()
+            if l1_df.empty or l2_df.empty or l3_df.empty:
                 raise RuntimeError("申万行业接口返回空表")
             return l1_df, l2_df, l3_df
-        except AttributeError as exc:
-            msg = (
-                "乐咕乐股申万行业页暂不可用或页面结构变化"
-                "（未找到 level1/2/3Items 节点）"
-            )
-            if attempt >= _FETCH_RETRIES:
-                raise RuntimeError(msg) from exc
         except Exception as exc:  # noqa: BLE001
+            last_exc = exc
             if attempt >= _FETCH_RETRIES:
                 raise RuntimeError(f"拉取申万行业分类失败: {exc}") from exc
         time.sleep(_FETCH_RETRY_SLEEP_SEC * attempt)
+    raise RuntimeError(f"拉取申万行业分类失败: {last_exc}")
 
 
 class IndustryTree:
@@ -146,16 +143,34 @@ class IndustryTree:
         self.get_tree()
         return self._flat_l3.get(code.strip())
 
+    def _load_cache(self) -> list[dict[str, Any]] | None:
+        if not TREE_CACHE.exists():
+            return None
+        data = json.loads(TREE_CACHE.read_text(encoding="utf-8"))
+        tree = data.get("tree")
+        flat = data.get("flat_l3")
+        if not isinstance(tree, list) or not isinstance(flat, list) or not tree or not flat:
+            return None
+        self._tree = tree
+        self._flat_l3 = {item["code"]: item for item in flat}
+        return self._tree
+
     def get_tree(self, force_refresh: bool = False) -> list[dict[str, Any]]:
         with self._lock:
             if self._tree is not None and not force_refresh:
                 return self._tree
-            if TREE_CACHE.exists() and not force_refresh:
-                data = json.loads(TREE_CACHE.read_text(encoding="utf-8"))
-                self._tree = data["tree"]
-                self._flat_l3 = {item["code"]: item for item in data["flat_l3"]}
-                return self._tree
-            return self._build_tree()
+            if not force_refresh:
+                cached = self._load_cache()
+                if cached is not None:
+                    return cached
+            try:
+                return self._build_tree()
+            except Exception:
+                cached = self._tree if self._tree is not None else self._load_cache()
+                if cached:
+                    logger.warning("申万行业树重建失败，继续使用本地缓存", exc_info=True)
+                    return cached
+                raise
 
     def search(self, keyword: str, limit: int = 500) -> list[dict[str, Any]]:
         """三级行业子串搜索（名称 / 上下级名 / 代码）。"""

@@ -12,7 +12,6 @@ from datetime import datetime, timedelta
 from typing import Any, Sequence
 
 from core.codes import normalize_code
-from core.fmt import to_float
 
 from company.analysis.line.indicator.normal.volume.core import (
     DEFAULT_CUM_PERIODS,
@@ -53,7 +52,7 @@ def _fetch_day_range(
     warmup_days: int = 160,
 ) -> dict[str, Any]:
     """拉日线：覆盖 [beg, end]，并向前多取暖机数据。"""
-    from company.line.fetcher import fetch_kline
+    from company.analysis.line.day_data import fetch_kline_shared as fetch_kline
 
     pad = (
         datetime.strptime(beg_iso, "%Y-%m-%d") - timedelta(days=int(warmup_days))
@@ -124,15 +123,14 @@ def _fetch_day_range(
 
 
 def _fetch_free_float_shares(code: str) -> float | None:
-    """自由流通股（股）；取不到返回 None。"""
+    """自由流通股（股）；取不到返回 None。结果在 free_float 模块内长缓存。"""
     try:
-        from company.statistics.quote.fetch.free_float import calc as free_float_calc
+        from company.statistics.quote.fetch.free_float import free_float_shares
 
-        data = free_float_calc(code) or {}
+        shares = free_float_shares(code)
     except Exception as exc:  # noqa: BLE001
         logger.info("volume free float %s failed: %s", code, exc)
         return None
-    shares = to_float(data.get("free_float_shares"))
     if shares is None or shares <= 0:
         logger.info("volume free float %s missing/invalid: %r", code, shares)
         return None

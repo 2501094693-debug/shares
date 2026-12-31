@@ -284,7 +284,7 @@ def fetch_stock_day(code: str, *, beg: str, end: str = "") -> dict[str, Any]:
     腾讯等源单页约 640 根；长区间按 end 往前翻页，直到覆盖 beg（与行情日 K
     loadOlder 同策略），避免股指对比只算出近两年。
     """
-    from company.line.fetcher import fetch_kline
+    from company.analysis.line.day_data import fetch_kline_shared as fetch_kline
 
     beg_s = _ymd(beg)
     end_s = _ymd(end) or _today_ymd()
